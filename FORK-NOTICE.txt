@@ -1,0 +1,7 @@
+Fae
+
+Fae est un fork de valsbrowser (VALXXII), sous licence MIT.
+Fae is a fork of valsbrowser (VALXXII), under the MIT License.
+
+Le texte de la licence et le copyright d'origine sont dans Fae-LICENSE.txt.
+The licence text and the original copyright notice are in Fae-LICENSE.txt.

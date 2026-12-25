@@ -1,0 +1,43 @@
+// fae-theme.json — Fae's personalisation file (the « userChrome » of Fae).
+// Fae's interface is drawn natively, not in CSS: this file gives its colours, font, corners and frame image.
+// It is read again as soon as it is saved. Order: this file > the Chrome theme (Réglages › Apparence › Thème)
+// > Nuit violette. Every key is optional: remove the « // » in front of a line to use it. Comments (// and /* */)
+// and a trailing comma are allowed. Colours: "#RRGGBB" (or [r, g, b]).
+// To start again: delete this file (Fae goes back to the theme, or to Nuit violette).
+{
+  "colors": {
+    // --- The three bases: every other colour of the interface is mixed from them -------------------------------
+    // "frame": "#1A1522",          // the top bar (tab row, toolbar, bookmarks bar) and the window's background
+    // "active_tab": "#2B2340",     // the selected tab's plate (and the brand tile)
+    // "text": "#F1ECF6",           // the text; muted / secondary texts are mixes of it with the frame
+    // "field": "#1A1522",          // the address field and the panels' search fields
+
+    // --- Finer levels (each one pins one step of the ramp) ----------------------------------------------------
+    // "panel": "#211A2B",          // panels, menus, dialogs
+    // "back_forward": "#221C2C",   // the Back / Forward pair
+    // "tab_hover": "#28232F",      // an inactive tab under the pointer
+    // "hover": "#362C4D",          // a button under the pointer
+    // "pressed": "#41375A",        // a pressed button
+    // "muted_text": "#9C92AB",     // inactive tab titles, hints
+    // "secondary_text": "#A79EB5", // the address, secondary lines
+    // "bookmark_text": "#D4CCDD",  // the bookmarks bar's names
+
+    // --- Inks --------------------------------------------------------------------------------------------------
+    // "icon": "#CFC6DA",           // the toolbar's icons
+    // "accent": "#F7C9A8",         // focus ring, caret, progress, the Fae mark, the filled star
+    // "folder": "#C9B6FF",         // folders and file icons
+  },
+  "font": {
+    // "family": "Segoe UI",        // any font installed on Windows; empty or absent: Geist (bundled)
+    // "scale": 1.0,                // every text size × this (0.5 to 2); the bars keep their height
+  },
+  "radius": {
+    // "control": 8,                // tabs and buttons (0 to 24)
+    // "field": 8,                  // the address field
+    // "panel": 12,                 // panels and menus
+    // "popup": 12,                 // popups
+  },
+  "images": {
+    // "frame": "C:/Users/me/Pictures/bar.png",   // an image tiled under the top bar (like a Chrome theme's theme_frame)
+  },
+}

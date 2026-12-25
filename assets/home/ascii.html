@@ -1,0 +1,1084 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<!-- « ASCII » home page: the finished drawing, not to be changed lightly
+     (layout 9 only). Filled by HomeDocument (src/main.cpp): {{…}} fields, fonts as data: URIs, one nonce'd script.
+     The wind, the four wings and the name are drawn in characters on one canvas; the search field hands its text to
+     Fae (fae-home:<token>:search:<text>). Stops when hidden; one frame per screen refresh while the person acts, 30 a second at rest; a still
+     picture under reduced motion (the browser's setting or the system's). -->
+<style>
+{{FONTS}}
+:root{
+  --cadre:{{PIECE}}; --nuit:#2B2340; --texte:#F1ECF6; --attenue:#9C92AB;
+  --peche:#F7C9A8; --lavande:#C9B6FF;
+  --sortie:cubic-bezier(.16,1,.3,1);
+}
+/* No color-scheme on the root: a dark root makes Chromium show its own dark base #121212 for ~200 ms before
+   the page's first frame in a new tab; the page paints its own night (#1A1522), its field is styled by hand. Fae also sets the engine's base colour to
+   that night for its own documents (PageBaseColor, src/main.cpp). */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--cadre);color:var(--texte);
+  font-family:"Fae Mono",ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+::selection{background:rgba(247,201,168,.3);color:#fff}
+#champ{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.recherche{position:fixed;left:0;top:0;display:flex;align-items:center;gap:12px;
+  padding:0 16px 0 15px;background:var(--cadre);
+  border:1px solid rgba(201,182,255,.22);border-radius:2px;
+  opacity:0;transform:translateY(8px);
+  transition:border-color .18s ease-out,background-color .18s ease-out}
+.recherche.on{opacity:1;transform:none;
+  transition:opacity .8s var(--sortie),transform .8s var(--sortie),border-color .18s ease-out,background-color .18s ease-out}
+.recherche:hover{border-color:rgba(201,182,255,.38)}
+.recherche:focus-within{border-color:var(--peche);background:#1C1724}
+.loupe{flex:none;width:15px;height:15px;color:var(--lavande);opacity:.7;transition:color .18s ease-out,opacity .18s ease-out}
+.recherche:focus-within .loupe{color:var(--peche);opacity:1}
+.recherche input{flex:1;min-width:0;height:100%;padding:0;margin:0;border:0;outline:0;background:none;
+  color:var(--texte);font:inherit;font-size:15px;letter-spacing:.01em;caret-color:var(--peche)}
+.recherche input::placeholder{color:var(--attenue);opacity:1}
+.recherche input::-webkit-search-cancel-button{display:none}
+
+.heure{position:fixed;left:0;top:0;font-size:12px;line-height:1;color:var(--attenue);
+  font-variant-numeric:tabular-nums;white-space:nowrap;opacity:0;transition:opacity 1.2s ease-out}
+.heure.on{opacity:1}
+.heure b{font-weight:400;color:#B9AECB}
+
+.immobile .recherche,.immobile .recherche.on,.immobile .heure{transition:border-color .18s ease-out;transform:none}
+@media (prefers-reduced-motion:reduce){
+  .recherche,.recherche.on,.heure{transition:border-color .18s ease-out;transform:none}
+}
+@media (forced-colors:active){ .recherche{border-color:CanvasText} }
+</style>
+</head>
+<body>
+<h1 class="vh">Fae</h1>
+<canvas id="champ" aria-hidden="true"></canvas>
+
+<form class="recherche" id="recherche" role="search" autocomplete="off">
+  <svg class="loupe" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.9"/><path d="M10.4 10.4 14.2 14.2"/></svg>
+  <input id="q" name="q" type="search" placeholder="{{PLACEHOLDER}}" aria-label="{{LABEL}}" spellcheck="false" enterkeyhint="go" autofocus>
+</form>
+
+<p class="heure" id="heure" aria-live="off"></p>
+
+<script nonce="{{NONCE}}">
+(() => {
+"use strict";
+/* What Fae says about this window: the search message's token, reduced motion, a minimised window
+   (faeHome() updates the last two while the page is open). */
+const CFG = {{CONFIG}};
+let cv = document.getElementById("champ");   // replaced by a fresh 2D canvas if the WebGL context is lost (Render below)
+const form = document.getElementById("recherche");
+const input = document.getElementById("q");
+const heureEl = document.getElementById("heure");
+const mqReduce = matchMedia("(prefers-reduced-motion: reduce)");
+let reduce = mqReduce.matches || CFG.reduce, away = CFG.away;
+document.documentElement.classList.toggle("immobile", reduce);
+/* Layout 9 of the mock-up: the name in the V of the upper wings, the search under the wings. */
+const WING_H = 0.54, GAP = 0.035;
+
+/* ---------- palette (famille Nuit violette) ---------- */
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const HUES = [];
+const H_FIELD = 0, N_FIELD = 8;   // lavande -> pêche
+const H_WING = 8,  N_WING = 7;    // cœur pêche clair -> bord rosé
+const H_NAME = 15, N_NAME = 7;    // cœur blanc lavande -> bord lavande
+const H_HI = 22;                  // étincelle
+for (let i = 0; i < N_FIELD; i++) HUES.push(mix(hex("#A994E6"), hex("#F5BFA2"), i / (N_FIELD - 1)));
+for (let i = 0; i < N_WING; i++)  HUES.push(mix(hex("#FFCDB0"), hex("#EA8A86"), i / (N_WING - 1)));
+for (let i = 0; i < N_NAME; i++)  HUES.push(mix(hex("#F7F2FD"), hex("#B8A1FF"), i / (N_NAME - 1)));
+HUES.push(hex("#FFF4EC"));
+const BG = "{{PIECE}}";
+
+/* ---------- glyphes ---------- */
+let GLYPHS = "";
+for (let c = 33; c < 127; c++) GLYPHS += String.fromCharCode(c);
+GLYPHS += "·¯";
+const GI = {}; for (let i = 0; i < GLYPHS.length; i++) GI[GLYPHS[i]] = i;
+const CHAOS = "/\\|-_=+*:;.,'`^~<>()[]{}#%&@?!";
+const FILL_W = "=+*%#";             // intérieur des ailes, du bord vers le cœur
+const FILL_N = "+*#%";              // intérieur des lettres
+
+/* ---------- logo : quatre ailes (communs/fae-ailes.svg), en géométrie exacte ----------
+   Chaque aile est une amande = intersection de deux disques de même rayon.
+   translate(128 126) scale(1.023) translate(-128 -133) appliqué une fois pour toutes. */
+const LK = 1.023, TX = x => 128 + (x - 128) * LK, TY = y => 126 + (y - 133) * LK;
+const WINGS = [
+  [120, 122, 40, 78, 58.4, 1], [136, 122, 216, 78, 58.4, -1],     // ailes hautes (racine, pointe, rayon, sens)
+  [122, 138, 70, 192, 46.5, -1], [134, 138, 186, 192, 46.5, 1]    // ailes basses
+].map(([ax, ay, bx, by, r, sgn], k) => {
+  const Ax = TX(ax), Ay = TY(ay), Bx = TX(bx), By = TY(by), R = r * LK;
+  const dx = Bx - Ax, dy = By - Ay, L = Math.hypot(dx, dy), h = L / 2;
+  const nx = -dy / L, ny = dx / L, kk = Math.sqrt(R * R - h * h), mx = (Ax + Bx) / 2, my = (Ay + By) / 2;
+  return { k, Ax, Ay, Bx, By, R, L, ux: dx / L, uy: dy / L, half: R - kk, sgn, upper: k < 2,
+           c1x: mx + nx * kk, c1y: my + ny * kk, c2x: mx - nx * kk, c2y: my - ny * kk,
+           cx: mx, cy: my, nx, ny, h, d: kk };
+});
+// distance signée (unités du logo) d'un point à l'aile w tournée de th autour de sa racine
+const SD = { s: 0, nx: 0, ny: 0, ax: 0 };
+function wingSD(w, cs, sn, u, v) {
+  // distance exacte à l'amande (pointes comprises), dans le repère de l'aile au repos
+  const px = u - w.Ax, py = v - w.Ay;
+  const qx = w.Ax + px * cs + py * sn - w.cx, qy = w.Ay - px * sn + py * cs - w.cy;
+  const lx = qx * w.nx + qy * w.ny, ly = qx * w.ux + qy * w.uy;
+  const ax = Math.abs(lx), ay = Math.abs(ly), b = w.h, d = w.d;
+  let gx, gy;
+  if ((ay - b) * d > ax * b) { const dy = ay - b, l = Math.sqrt(ax * ax + dy * dy) + 1e-9; SD.s = l; gx = ax / l; gy = dy / l; }
+  else { const dx = ax + d, l = Math.sqrt(dx * dx + ay * ay) + 1e-9; SD.s = l - w.R; gx = dx / l; gy = ay / l; }
+  if (lx < 0) gx = -gx; if (ly < 0) gy = -gy;
+  const wx = gx * w.nx + gy * w.ux, wy = gx * w.ny + gy * w.uy;
+  SD.nx = wx * cs - wy * sn; SD.ny = wx * sn + wy * cs;
+  SD.ax = (ly + b) / w.L;
+  return SD.s;
+}
+// contour d'une aile (pour les étendues), dans son repère au repos
+function wingOutline(w, n) {
+  const pts = [];
+  for (const [cx, cy] of [[w.c1x, w.c1y], [w.c2x, w.c2y]]) {
+    const a0 = Math.atan2(w.Ay - cy, w.Ax - cx), a1 = Math.atan2(w.By - cy, w.Bx - cx);
+    let da = a1 - a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+    for (let i = 0; i <= n; i++) { const a = a0 + da * i / n; pts.push([cx + w.R * Math.cos(a), cy + w.R * Math.sin(a)]); }
+  }
+  return pts;
+}
+const rot = (w, th, x, y) => { const c = Math.cos(th), s = Math.sin(th), px = x - w.Ax, py = y - w.Ay; return [w.Ax + px * c - py * s, w.Ay + px * s + py * c]; };
+
+/* ---------- le battement : lent, ample, toutes les 11 s ---------- */
+const PERIOD = 11, B0 = 3.0, AMP_U = 9.5 * Math.PI / 180, AMP_L = 7.5 * Math.PI / 180, LAG = 0.24;
+const POSES = [-0.5, 0, 0.35, 0.7, 1];
+function stroke(p) {                      // 0 au repos ; 1 = ailes levées ; -0,5 = fin du coup d'aile
+  if (p <= 0 || p >= 4.3) return 0;
+  if (p < 1.6) return 0.5 - 0.5 * Math.cos(Math.PI * p / 1.6);                         // levée, lente
+  if (p < 2.35) { const s = (p - 1.6) / 0.75, e = s < 0.5 ? 2 * s * s : 1 - 2 * (1 - s) * (1 - s); return 1 - 1.5 * e; } // coup d'aile
+  const s = (p - 2.35) / 1.95; return -0.5 * (0.5 + 0.5 * Math.cos(Math.PI * s));      // retour
+}
+
+/* ---------- bruit simplex 3D (Gustavson) ---------- */
+const perm = new Uint8Array(512);
+{ const p = new Uint8Array(256); for (let i = 0; i < 256; i++) p[i] = i;
+  let s = 19122026; for (let i = 255; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [p[i], p[j]] = [p[j], p[i]]; }
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
+const G3 = Float64Array.of(1,1,0,-1,1,0,1,-1,0,-1,-1,0,1,0,1,-1,0,1,1,0,-1,-1,0,-1,0,1,1,0,-1,1,0,1,-1,0,-1,-1);
+const PG = new Uint8Array(512); for (let i = 0; i < 512; i++) PG[i] = (perm[i] % 12) * 3;   // (perm % 12) * 3, the same index
+function noise3(x, y, z) {
+  const F = 1 / 3, Gc = 1 / 6;
+  const s = (x + y + z) * F, i = Math.floor(x + s), j = Math.floor(y + s), k = Math.floor(z + s);
+  const t = (i + j + k) * Gc, x0 = x - i + t, y0 = y - j + t, z0 = z - k + t;
+  let i1, j1, k1, i2, j2, k2;
+  if (x0 >= y0) { if (y0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=1;k2=0; } else if (x0 >= z0) { i1=1;j1=0;k1=0;i2=1;j2=0;k2=1; } else { i1=0;j1=0;k1=1;i2=1;j2=0;k2=1; } }
+  else { if (y0 < z0) { i1=0;j1=0;k1=1;i2=0;j2=1;k2=1; } else if (x0 < z0) { i1=0;j1=1;k1=0;i2=0;j2=1;k2=1; } else { i1=0;j1=1;k1=0;i2=1;j2=1;k2=0; } }
+  const x1 = x0 - i1 + Gc, y1 = y0 - j1 + Gc, z1 = z0 - k1 + Gc;
+  const x2 = x0 - i2 + 2 * Gc, y2 = y0 - j2 + 2 * Gc, z2 = z0 - k2 + 2 * Gc;
+  const x3 = x0 - 0.5, y3 = y0 - 0.5, z3 = z0 - 0.5;
+  const ii = i & 255, jj = j & 255, kk = k & 255;
+  let n = 0, tt, g;
+  tt = 0.6 - x0*x0 - y0*y0 - z0*z0; if (tt > 0) { g = PG[ii + perm[jj + perm[kk]]]; tt *= tt; n += tt * tt * (G3[g]*x0 + G3[g+1]*y0 + G3[g+2]*z0); }
+  tt = 0.6 - x1*x1 - y1*y1 - z1*z1; if (tt > 0) { g = PG[ii+i1 + perm[jj+j1 + perm[kk+k1]]]; tt *= tt; n += tt * tt * (G3[g]*x1 + G3[g+1]*y1 + G3[g+2]*z1); }
+  tt = 0.6 - x2*x2 - y2*y2 - z2*z2; if (tt > 0) { g = PG[ii+i2 + perm[jj+j2 + perm[kk+k2]]]; tt *= tt; n += tt * tt * (G3[g]*x2 + G3[g+1]*y2 + G3[g+2]*z2); }
+  tt = 0.6 - x3*x3 - y3*y3 - z3*z3; if (tt > 0) { g = PG[ii+1 + perm[jj+1 + perm[kk+1]]]; tt *= tt; n += tt * tt * (G3[g]*x3 + G3[g+1]*y3 + G3[g+2]*z3); }
+  return 32 * n;
+}
+const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+/* ---------- distance euclidienne exacte (Felzenszwalb), en px, grille anisotrope ---------- */
+function edt(src, cols, rows, cw, ch) {
+  const BIG = 1e20, n = Math.max(cols, rows);
+  const f = new Float64Array(n), d = new Float64Array(n), z = new Float64Array(n + 1), v = new Int32Array(n);
+  const out = new Float64Array(cols * rows);
+  for (let i = 0; i < out.length; i++) out[i] = src[i] ? 0 : BIG;
+  const pass = (len, h, get, set) => {
+    for (let q = 0; q < len; q++) f[q] = get(q);
+    let k = 0; v[0] = 0; z[0] = -BIG; z[1] = BIG;
+    const cut = (q, p) => ((f[q] + (q * h) ** 2) - (f[p] + (p * h) ** 2)) / (2 * h * (q - p));
+    for (let q = 1; q < len; q++) {
+      let s = cut(q, v[k]);
+      while (s <= z[k]) { k--; s = cut(q, v[k]); }
+      k++; v[k] = q; z[k] = s; z[k + 1] = BIG;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) { while (z[k + 1] < q * h) k++; d[q] = (q * h - v[k] * h) ** 2 + f[v[k]]; }
+    for (let q = 0; q < len; q++) set(q, d[q]);
+  };
+  for (let r = 0; r < rows; r++) pass(cols, cw, q => out[r * cols + q], (q, x) => { out[r * cols + q] = x; });
+  for (let c = 0; c < cols; c++) pass(rows, ch, q => out[q * cols + c], (q, x) => { out[q * cols + c] = x; });
+  const res = new Float32Array(cols * rows);
+  for (let i = 0; i < res.length; i++) res[i] = Math.sqrt(Math.min(out[i], 1e12));
+  return res;
+}
+
+/* ---------- état ---------- */
+let dpr, W, H, CW, CH, FS, BL, cols, rows, OX, OY, N;
+let sc, CX, CY0, VT;                 // logo : X = CX + (u-128)*sc ; Y = CY0 + (v-VT)*sc
+let S, P, FIX, BV, NZ, DW, DN, FM, TYPE, WL, NAME = [], HALO = [];
+let WS, WNX, WNY, WAX, WK, WD, REG = null;   // champ des ailes (pose courante) ; WD : délai d'apparition de chaque case
+let box = null, comp = null, SP = 1;
+const TH = [0, 0, 0, 0]; let thKey = "";
+
+/* Glyphes : la couverture (0-255) de chaque caractère dans sa case, pixel par pixel. Un pixel de glyphe vaut, par canal,
+   (fond + (teinte - fond) × a × couverture/255) tronqué ; seuls les pixels de couverture > 6 sont écrits. */
+let GOFF = [], GCOV = [], ATLAS = null, BGR = 0, BGG = 0, BGB = 0, BG32 = 0;
+const HD = new Float32Array(HUES.length * 3);
+function buildGlyphs() {
+  const c = document.createElement("canvas"); c.width = CW; c.height = CH;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.font = `${FS}px "Fae Mono"`; g.textBaseline = "alphabetic"; g.textAlign = "center"; g.fillStyle = "#fff";
+  GOFF = []; GCOV = []; ATLAS = new Uint8Array(GLYPHS.length * CW * CH);   // atlas : les glyphes côte à côte, une rangée de cases
+  for (let k = 0; k < GLYPHS.length; k++) {
+    g.clearRect(0, 0, CW, CH); g.fillText(GLYPHS[k], CW / 2, BL);
+    const d = g.getImageData(0, 0, CW, CH).data, off = [], cov = [];
+    for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+      const a = d[(y * CW + x) * 4 + 3];
+      if (a > 6) { off.push(y * W + x); cov.push(a / 255); ATLAS[y * GLYPHS.length * CW + k * CW + x] = a; }
+    }
+    GOFF.push(Int32Array.from(off)); GCOV.push(Float32Array.from(cov));
+  }
+  [BGR, BGG, BGB] = hex(BG);
+  BG32 = (255 << 24 | BGB << 16 | BGG << 8 | BGR) >>> 0;
+  HUES.forEach((rgb, h) => { HD[h * 3] = rgb[0] - BGR; HD[h * 3 + 1] = rgb[1] - BGG; HD[h * 3 + 2] = rgb[2] - BGB; });
+  Render.size();
+}
+
+/* ---------- dessin des glyphes : WebGL2 si possible, sinon Canvas 2D (le même calcul, la même image) ----------
+   Le calcul (vent, ailes, nom) ne fait qu'appeler put(glyphe, teinte, a, x, y) ; Render.begin() / Render.end() encadrent
+   une image. Canvas 2D : pixels écrits en JS puis putImageData de tout le canvas, à chaque image (3,3 Mo à 1180×700 :
+   c'est ce qui coûtait le plus, envoi au GPU compris). WebGL2 : une instance de 12 octets par glyphe (case, glyphe,
+   teinte, a), le GPU lit la couverture dans l'atlas et fait la même formule. a = 1 (cœur du nom, ailes allumées) passe
+   par une table calculée en JS, exacte ; sinon le calcul en float32 du GPU peut s'écarter de 1/255 sur un canal d'un
+   pixel rare (une valeur tombée à un cent-millième d'un entier). Repli sur Canvas 2D : WebGL2 absent, logiciel (pas
+   d'accélération), une erreur de shader, ou le contexte perdu. */
+const Render = (() => {
+  const R = { gl: false };
+  let ctx = null, img = null, buf = null, drawn = new Int32Array(1 << 15), nDrawn = 0;
+  /* Canvas 2D. What the last frame drew (glyph, first pixel), two ints per glyph: the next frame puts the background
+     back on those pixels only instead of filling the whole canvas; the picture is the same. */
+  function put2d(gi, hue, a, x, y) {
+    const off = GOFF[gi], cov = GCOV[gi], base = y * W + x;
+    if (nDrawn + 2 > drawn.length) { const d = new Int32Array(drawn.length * 2); d.set(drawn); drawn = d; }
+    drawn[nDrawn++] = gi; drawn[nDrawn++] = base;
+    const dr = HD[hue * 3] * a, dg = HD[hue * 3 + 1] * a, db = HD[hue * 3 + 2] * a;
+    for (let j = 0, n = off.length; j < n; j++) {
+      const k = cov[j];
+      buf[base + off[j]] = (0xff000000 | ((BGB + db * k) << 16) | ((BGG + dg * k) << 8) | (BGR + dr * k)) >>> 0;
+    }
+  }
+  const twoD = {
+    /* An opaque canvas starts black: it shows the night at once, before its first drawing. */
+    size() { ctx = cv.getContext("2d", { alpha: false }); img = ctx.createImageData(W, H); buf = new Uint32Array(img.data.buffer); nDrawn = 0; buf.fill(BG32); ctx.putImageData(img, 0, 0); },
+    begin() {
+      for (let k = 0; k < nDrawn; k += 2) {
+        const off = GOFF[drawn[k]], base = drawn[k + 1];
+        for (let j = 0, n = off.length; j < n; j++) buf[base + off[j]] = BG32;
+      }
+      nDrawn = 0;
+    },
+    put: put2d,
+    end() { ctx.putImageData(img, 0, 0); }
+  };
+
+  /* WebGL2 */
+  const VS = `#version 300 es
+layout(location=0) in vec2 q;      // coin du quad (attribut par sommet : l'attribut 0 instancié serait émulé par ANGLE)
+layout(location=1) in ivec2 at;    // origine de la case, px
+layout(location=2) in uvec2 gh;    // glyphe, teinte
+layout(location=3) in float al;    // a
+uniform vec2 V, C;                 // canvas, case (px)
+flat out ivec2 o; flat out uint g, h; flat out float a;
+void main() { vec2 p = (vec2(at) + q * C) / V * 2.0 - 1.0; gl_Position = vec4(p.x, -p.y, 0.0, 1.0); o = at; g = gh.x; h = gh.y; a = al; }`;
+  const FSH = `#version 300 es
+precision highp float; precision highp int; precision highp usampler2D; precision highp sampler2D;
+uniform usampler2D A;              // atlas, couverture 0-255
+uniform sampler2D K;               // fround(j / 255), comme Float32Array en JS
+uniform usampler2D E;              // a = 1 : valeurs exactes calculées en JS (256 couvertures × teintes)
+uniform vec3 HD[${HUES.length}]; uniform vec3 BG; uniform int CW; uniform float HH;
+flat in ivec2 o; flat in uint g, h; flat in float a;
+out vec4 col;
+void main() {
+  ivec2 p = ivec2(int(gl_FragCoord.x), int(HH - gl_FragCoord.y)) - o;
+  uint j = texelFetch(A, ivec2(int(g) * CW + p.x, p.y), 0).r;
+  if (j <= 6u) discard;
+  vec3 v = a == 1.0 ? vec3(texelFetch(E, ivec2(int(j), int(h)), 0).rgb) : floor(BG + HD[int(h)] * a * texelFetch(K, ivec2(int(j), 0), 0).r);
+  col = vec4(v / 255.0, 1.0);
+}`;
+  let gl = null, prog = null, vao = null, ibuf = null, cap = 0, n = 0, I16 = null, U8 = null, F32 = null, uni = {}, tA = null, tK = null, tE = null, veiled = true;
+  function grow(min) {
+    cap = Math.max(min, cap * 2, 4096);
+    const b = new ArrayBuffer(cap * 12), u8 = new Uint8Array(b);
+    if (U8) u8.set(U8.subarray(0, n * 12));
+    I16 = new Int16Array(b); U8 = u8; F32 = new Float32Array(b);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ibuf); gl.bufferData(gl.ARRAY_BUFFER, cap * 12, gl.STREAM_DRAW);
+  }
+  function texture(unit, internal, w, h, format, type, data) {
+    const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+    return t;
+  }
+  function startGL() {
+    try {
+      gl = cv.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false,
+                                     powerPreference: "low-power", failIfMajorPerformanceCaveat: true });
+      if (!gl) return false;
+      const sh = (type, src) => { const x = gl.createShader(type); gl.shaderSource(x, src); gl.compileShader(x); return x; };
+      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FSH));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl = null; return false; }
+      gl.useProgram(prog); gl.disable(gl.DITHER); gl.disable(gl.BLEND);
+      for (const k of ["V", "C", "A", "K", "E", "HD", "BG", "CW", "HH"]) uni[k] = gl.getUniformLocation(prog, k);
+      vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const qb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      ibuf = gl.createBuffer(); cap = 0; n = 0; U8 = null; grow(4096);
+      gl.enableVertexAttribArray(1); gl.vertexAttribIPointer(1, 2, gl.SHORT, 12, 0); gl.vertexAttribDivisor(1, 1);
+      gl.enableVertexAttribArray(2); gl.vertexAttribIPointer(2, 2, gl.UNSIGNED_BYTE, 12, 4); gl.vertexAttribDivisor(2, 1);
+      gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 12, 8); gl.vertexAttribDivisor(3, 1);
+      const KT = new Float32Array(256); for (let j = 0; j < 256; j++) KT[j] = j / 255;
+      tK = texture(1, gl.R32F, 256, 1, gl.RED, gl.FLOAT, KT);
+      gl.uniform1i(uni.A, 0); gl.uniform1i(uni.K, 1); gl.uniform1i(uni.E, 2);
+      cv.addEventListener("webglcontextlost", lost);
+      cv.style.visibility = "hidden";   // until its first frame is on screen (webGL.end): a new WebGL canvas shows black before it
+      return gl.getError() === gl.NO_ERROR;
+    } catch (e) { gl = null; return false; }
+  }
+  /* A fresh canvas for the 2D path (a canvas that once had a WebGL context cannot give a 2D one). */
+  function canvas2d() { const c = cv.cloneNode(false); c.style.visibility = ""; cv.replaceWith(c); cv = c; gl = null; }
+  /* Context lost (driver reset, GPU process restart): a fresh canvas in 2D, the same drawing from the next frame. */
+  function lost() {
+    if (!R.gl) return;
+    canvas2d(); Object.assign(R, twoD, { gl: false });
+    if (W) { cv.width = W; cv.height = H; R.size(); kick(); }
+  }
+  const webGL = {
+    size() {
+      cv.width = W; cv.height = H; gl.viewport(0, 0, W, H);
+      gl.uniform2f(uni.V, W, H); gl.uniform2f(uni.C, CW, CH); gl.uniform1i(uni.CW, CW); gl.uniform1f(uni.HH, H);
+      gl.uniform3fv(uni.HD, HD); gl.uniform3f(uni.BG, BGR, BGG, BGB);
+      if (tA) gl.deleteTexture(tA); if (tE) gl.deleteTexture(tE);
+      tA = texture(0, gl.R8UI, GLYPHS.length * CW, CH, gl.RED_INTEGER, gl.UNSIGNED_BYTE, ATLAS);
+      const ex = new Uint8Array(256 * HUES.length * 4);   // a = 1, exactly as put2d computes it
+      for (let hh = 0; hh < HUES.length; hh++) for (let j = 7; j < 256; j++) {
+        const k = Math.fround(j / 255), o = (hh * 256 + j) * 4;
+        ex[o] = (BGR + HD[hh * 3] * k) | 0; ex[o + 1] = (BGG + HD[hh * 3 + 1] * k) | 0; ex[o + 2] = (BGB + HD[hh * 3 + 2] * k) | 0; ex[o + 3] = 255;
+      }
+      tE = texture(2, gl.RGBA8UI, 256, HUES.length, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, ex);
+      gl.clearColor(BGR / 255, BGG / 255, BGB / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT);   // the night at once, not black
+    },
+    begin() { n = 0; },
+    put(gi, hue, a, x, y) {
+      if (n === cap) grow(cap + 1);
+      I16[n * 6] = x; I16[n * 6 + 1] = y; U8[n * 12 + 4] = gi; U8[n * 12 + 5] = hue; F32[n * 3 + 2] = a; n++;
+    },
+    end() {
+      gl.bindBuffer(gl.ARRAY_BUFFER, ibuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, U8, 0, n * 12);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (n) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+      if (veiled) { veiled = false; requestAnimationFrame(() => requestAnimationFrame(() => { if (R.gl) cv.style.visibility = ""; })); }
+    }
+  };
+  if (!window.__faeAscii2d && startGL()) Object.assign(R, webGL, { gl: true }); else { canvas2d(); Object.assign(R, twoD); }   // __faeAscii2d: test benches only (the 2D reference)
+  return R;
+})();
+const put = (gi, hue, a, x, y) => Render.put(gi, hue, a, x, y);
+
+/* Lecture d'une case du masque du nom : couverture, centroïde et axe principal
+   (dans l'espace normalisé de la case, où « / » vaut 45°). */
+function cellMoments(data, stride, x0, y0, w, h) {
+  let m = 0, mx = 0, my = 0, mxx = 0, myy = 0, mxy = 0;
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / h - 0.5, row = ((y0 + y) * stride + x0) * 4 + 3;
+    for (let x = 0; x < w; x++) {
+      const a = data[row + x * 4]; if (!a) continue;
+      const u = (x + 0.5) / w - 0.5, q = a / 255;
+      m += q; mx += q * u; my += q * v; mxx += q * u * u; myy += q * v * v; mxy += q * u * v;
+    }
+  }
+  const cov = m / (w * h);
+  if (m <= 0) return { cov: 0 };
+  const cu = mx / m, cvv = my / m;
+  const a = mxx / m - cu * cu, b = myy / m - cvv * cvv, c = mxy / m - cu * cvv;
+  const tr = a + b, det = a * b - c * c, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+  const l1 = tr / 2 + disc, l2 = tr / 2 - disc;
+  return { cov, cu, cv: cvv, theta: 0.5 * Math.atan2(2 * c, a - b), ani: l1 > 0 ? (l1 - l2) / (l1 + l2) : 0 };
+}
+function edgeGlyph(mo) {
+  if (mo.ani < 0.22) {
+    if (mo.cov > 0.42) return "+";
+    return mo.cv < -0.16 ? "'" : mo.cv > 0.16 ? "." : "·";
+  }
+  let a = mo.theta * 57.2958; a = ((a % 180) + 180) % 180;
+  if (a < 23 || a > 157) return mo.cv < -0.2 ? "¯" : mo.cv > 0.2 ? "_" : "-";
+  if (a < 67) return "\\";
+  if (a < 113) return "|";
+  return "/";
+}
+// bord d'aile : glyphe choisi d'après la tangente exacte et la position du bord dans la case
+function wingEdgeGlyph(nx, ny, s) {
+  let a = Math.atan2(nx / CH, -ny / CW) * 57.2958; a = ((a % 180) + 180) % 180;
+  if (a < 22 || a > 158) { const off = -ny * s / CH; return off < -0.2 ? GI["¯"] : off > 0.2 ? GI["_"] : GI["-"]; }
+  if (a < 66) return GI["\\"];
+  if (a < 114) return GI["|"];
+  return GI["/"];
+}
+
+/* ---------- composition : ailes monumentales, nom dans le V des ailes hautes, recherche dessous ---------- */
+const OUTL = WINGS.map(w => wingOutline(w, 48));
+function extents(ws) {
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (const w of ws) for (const p of POSES) {
+    const th = w.sgn * (w.upper ? AMP_U : AMP_L) * p;
+    for (const [x, y] of OUTL[w.k]) { const [a, b] = rot(w, th, x, y); if (a < u0) u0 = a; if (a > u1) u1 = a; if (b < v0) v0 = b; if (b > v1) v1 = b; }
+  }
+  return { u0, u1, v0, v1 };
+}
+function clear(ws, u, v, m) {        // le point (u,v) reste-t-il à m unités de toutes les poses ?
+  for (const w of ws) for (const p of POSES) {
+    const th = w.sgn * (w.upper ? AMP_U : AMP_L) * p;
+    if (wingSD(w, Math.cos(th), Math.sin(th), u, v) < m) return false;
+  }
+  return true;
+}
+let NM = null, NAMEFIT = null;
+function fitName() {
+  const EM = 240, g = document.createElement("canvas").getContext("2d");
+  g.font = `${EM}px "Fae Italic"`;
+  const m = g.measureText("Fae");
+  NM = { EM, L: m.actualBoundingBoxLeft, R: m.actualBoundingBoxRight, A: m.actualBoundingBoxAscent, D: m.actualBoundingBoxDescent };
+}
+// le plus grand nom qui tient dans le V des ailes hautes sans toucher aucune aile, à toutes les poses du battement
+function placeName(mU) {
+  let best = null;
+  for (let h = 46; h >= 16 && !best; h -= 1) {
+    const kk = h / (NM.A + NM.D), iw = (NM.L + NM.R) * kk, l = 128 - iw / 2, r = 128 + iw / 2;
+    for (let b = 121; b >= 30; b -= 1) {
+      const top = b - NM.A * kk, bot = b + NM.D * kk, pts = [];
+      for (let i = 0; i <= 20; i++) { pts.push([l + iw * i / 20, top]); pts.push([l + iw * i / 20, bot]); }
+      for (let j = 0; j <= 10; j++) { pts.push([l, top + (bot - top) * j / 10]); pts.push([r, top + (bot - top) * j / 10]); }
+      if (pts.every(([x, y]) => clear(WINGS, x, y, mU))) { best = { h, b }; break; }
+    }
+  }
+  if (!best) best = { h: 22, b: 78 };
+  const hu = best.h, k = hu / (NM.A + NM.D), inkW = (NM.L + NM.R) * k, inkL = NM.L * k;
+  const ox = 128 - inkW / 2 + inkL, base = best.b;
+  NAMEFIT = { em: NM.EM * k, ox, base, top: base - NM.A * k, bottom: base + NM.D * k, inkW, inkL };
+}
+/* Lettrage : à 14-18 rangées, la goutte de la barre haute du F et les empattements de sa barre médiane
+   se lisent comme une seconde hampe (« Fle »). On les raccourcit, le reste du dessin est intact. */
+function trimF(g, x, b, em) {
+  g.save(); g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000";
+  for (const [x0, y0, x1, y1] of [[0.35, -0.6375, 0.53, -0.48], [0.2675, -0.525, 0.38, -0.4075], [0.255, -0.355, 0.35, -0.21]])
+    g.fillRect(x + x0 * em, b + y0 * em, (x1 - x0) * em, (y1 - y0) * em);
+  g.restore();
+  // et la barre médiane, très courte dans ce dessin, est prolongée d'un cinquième pour rester un F
+  g.fillRect(x + 0.2 * em, b - 0.408 * em, 0.2 * em, 0.05 * em);
+}
+
+function layout() {
+  dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const vw = innerWidth, vh = innerHeight;
+  const cwCss = clamp(Math.round(Math.min(vw / 215, vh / 165)), 5, 7);
+  CW = Math.max(5, Math.round(cwCss * dpr));
+  CH = Math.round(CW * 2.05);
+  FS = CW / 0.6;
+  BL = Math.round(CH * 0.5 + FS * 0.35);
+  W = Math.round(vw * dpr); H = Math.round(vh * dpr);
+  cv.width = W; cv.height = H;   // (again in Render.size: a canvas replaced after a lost context)
+  cols = Math.ceil(W / CW) + 1; rows = Math.ceil(H / CH) + 1;
+  OX = Math.floor((W - cols * CW) / 2); OY = Math.floor((H - rows * CH) / 2);
+  N = cols * rows;
+  S = new Float32Array(N); P = new Float32Array(N); FIX = new Int8Array(N).fill(-1); NZ = new Float32Array(N);
+  FM = new Float32Array(N); TYPE = new Uint8Array(N);
+  WS = new Float32Array(N).fill(1e9); WNX = new Float32Array(N); WNY = new Float32Array(N); WAX = new Float32Array(N); WK = new Int8Array(N);
+  buildGlyphs();
+
+  /* --- disposition : le nom dans le V, la recherche sous les ailes --- */
+  const ext = extents(WINGS), eh = ext.v1 - ext.v0;
+  const bwPx = Math.round(clamp(W * 0.29, 340 * dpr, 520 * dpr) / CW) * CW;
+  const bhPx = Math.max(2, Math.round(50 * dpr / CH)) * CH;
+  const scE = Math.min(H * WING_H / eh, W * 0.86 / (ext.u1 - ext.u0));
+  placeName(1.1 * CH / scE);
+  const NF = NAMEFIT;
+  const gu0 = Math.min(ext.u0, NF.ox - NF.inkL), gu1 = Math.max(ext.u1, NF.ox - NF.inkL + NF.inkW);
+  const gv0 = Math.min(ext.v0, NF.top), gv1 = Math.max(ext.v1, NF.bottom);
+  sc = Math.min(H * WING_H / eh, W * 0.86 / (gu1 - gu0));
+  const bw = bwPx;
+  const gap = Math.max(16 * dpr, H * GAP), gh = (gv1 - gv0) * sc;
+  VT = gv0;
+  CX = W / 2 - ((gu0 + gu1) / 2 - 128) * sc; CY0 = Math.max(H * 0.05, (H - gh - (gap + bhPx)) * 0.46);
+  const X = u => CX + (u - 128) * sc, Y = v => CY0 + (v - VT) * sc;
+  comp = { X, Y, cx: X(128), cy: Y(130), wingW: (ext.u1 - ext.u0) * sc, top: Y(gv0), bot: Y(gv1) };
+  const byPx = Y(gv1) + gap;
+  const bc0 = Math.round((W / 2 - OX) / CW - bw / CW / 2), br0 = Math.round((byPx - OY) / CH);
+  box = { x: OX + bc0 * CW, y: OY + br0 * CH, w: bw, h: bhPx };
+  Object.assign(form.style, { left: box.x / dpr + "px", top: box.y / dpr + "px", width: box.w / dpr + "px", height: box.h / dpr + "px" });
+
+  /* --- le nom : masque haute définition, lu case par case --- */
+  const inN = new Uint8Array(N), outside = new Uint8Array(N).fill(1), cells = [];
+  const em = NF.em * sc, nx = X(NF.ox), nb = Y(NF.base);
+  const nTop = Y(NF.top), nBot = Y(NF.bottom), nL = X(NF.ox - NF.inkL), nR = nL + NF.inkW * sc;
+  {
+    const K = Math.max(2, Math.round(16 / CW));
+    const c0 = Math.max(0, Math.floor((nL - OX) / CW) - 2), c1 = Math.min(cols, Math.ceil((nR - OX) / CW) + 2);
+    const r0 = Math.max(0, Math.floor((nTop - OY) / CH) - 2), r1 = Math.min(rows, Math.ceil((nBot - OY) / CH) + 2);
+    const mw = (c1 - c0) * CW * K, mh = (r1 - r0) * CH * K;
+    const mc = document.createElement("canvas"); mc.width = mw; mc.height = mh;
+    const g = mc.getContext("2d", { willReadFrequently: true });
+    const bx = OX + c0 * CW, by = OY + r0 * CH;
+    g.setTransform(K, 0, 0, K, -K * bx, -K * by);
+    g.font = `${em}px "Fae Italic"`; g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.textBaseline = "alphabetic";
+    g.lineWidth = em * 0.008; g.lineJoin = "round";
+    // les déliés horizontaux (barres du F, du e) sont plus fins qu'une rangée : on les épaissit verticalement
+    const sm = Math.max(em * 0.02, CH * 0.2);
+    g.fillText("Fae", nx, nb); g.strokeText("Fae", nx, nb);
+    g.fillText("Fae", nx, nb - sm); g.fillText("Fae", nx, nb + sm * 0.5);
+    trimF(g, nx, nb, em);
+    const md = g.getImageData(0, 0, mw, mh).data;
+    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) {
+      const mo = cellMoments(md, mw, (c - c0) * CW * K, (r - r0) * CH * K, CW * K, CH * K);
+      const i = r * cols + c;
+      if (mo.cov > 0.5) { inN[i] = 1; outside[i] = 0; }
+      if (mo.cov < 0.06) continue;
+      cells.push({ i, c, r, mo });
+    }
+  }
+  DN = edt(inN, cols, rows, CW, CH);
+  const DEP = edt(outside, cols, rows, CW, CH);
+  NAME = [];
+  for (const { i, c, r, mo } of cells) {
+    const px = OX + c * CW + CW / 2, py = OY + r * CH + CH / 2;
+    const interior = mo.cov >= 0.78, glyph = interior ? null : edgeGlyph(mo);
+    const dn = interior ? clamp((DEP[i] - CW * 0.4) / (CW * 1.6), 0, 1) : 0;
+    const tyN = clamp((py - nTop) / (nBot - nTop), 0, 1);
+    TYPE[i] = 1;
+    NAME.push({ i, c, r, px, py, interior, dn, g: glyph ? GI[glyph] : -1,
+      delay: 1.25 + 0.8 * clamp((px - nL) / (nR - nL), 0, 1) + hash(c, r) * 0.22,
+      a: interior ? 1 : clamp(0.6 + mo.cov * 1.1, 0.6, 1),
+      hue: H_NAME + Math.round(clamp((1 - dn) * 0.55 + tyN * 0.45, 0, 1) * (N_NAME - 1) * (interior ? 0.85 : 1)) });
+  }
+
+  /* --- région des ailes (toutes poses comprises) --- */
+  REG = { c0: Math.max(1, Math.floor((X(ext.u0) - OX) / CW) - 6), c1: Math.min(cols - 1, Math.ceil((X(ext.u1) - OX) / CW) + 6),
+          r0: Math.max(1, Math.floor((Y(ext.v0) - OY) / CH) - 4), r1: Math.min(rows - 1, Math.ceil((Y(ext.v1) - OY) / CH) + 4) };
+  TH.fill(0); thKey = ""; computeWings();
+  WD = new Float64Array(N);
+  for (let r = REG.r0, rad = comp.wingW * 0.5; r < REG.r1; r++) for (let c = REG.c0; c < REG.c1; c++) {
+    const xc = OX + c * CW + CW / 2, yc = OY + r * CH + CH / 2;
+    WD[r * cols + c] = 0.15 + 1.2 * clamp(Math.hypot((xc - comp.cx) / rad, (yc - comp.cy) / (rad * 0.62)), 0, 1.2) + hash(c, r) * 0.22;
+  }
+  const inW = new Uint8Array(N); for (let i = 0; i < N; i++) if (WS[i] < 0) inW[i] = 1;
+  DW = edt(inW, cols, rows, CW, CH);
+  WL = new Float64Array(N); for (let i = 0, R = sc * 60; i < N; i++) WL[i] = Math.exp(-DW[i] / R);   // the wind's tint near the wings (fixed per layout)
+
+  /* --- date, en bas à gauche, sur une rangée de la grille --- */
+  const hx = OX + 5 * CW, hyRow = rows - Math.max(4, Math.round(30 * dpr / CH));
+  heureEl.style.left = hx / dpr + "px";
+  heureEl.style.top = (OY + hyRow * CH + (CH - 12 * dpr) / 2) / dpr + "px";
+  const hw = Math.ceil(200 * dpr / CW) * CW;
+
+  /* --- masques du champ --- */
+  SP = CH * 2.9;
+  HALO = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c, x = OX + c * CW + CW / 2, y = OY + r * CH + CH / 2;
+    const bdx = Math.max(box.x - x, 0, x - (box.x + box.w)), bdy = Math.max(box.y - y, 0, y - (box.y + box.h));
+    const db = Math.hypot(bdx, bdy * 1.3);
+    const hdx = Math.max(hx - 2 * CW - x, 0, x - (hx + hw)), hdy = Math.abs(y - (OY + hyRow * CH + CH / 2));
+    const dh = Math.hypot(hdx, hdy * 1.2);
+    const edge = smooth(0, W * 0.06, Math.min(x, W - x)) * smooth(0, H * 0.07, Math.min(y, H - y));
+    FM[i] = smooth(CW * 2.2, CW * 6, DN[i]) * smooth(CW * 1.5, CW * 7, db) * smooth(CW, CW * 4, dh) * (0.3 + 0.7 * edge);
+    NZ[i] = 0.4 * smooth(sc * 3, sc * 22, Math.min(DW[i], DN[i]));
+    const dmin = Math.min(DW[i], DN[i]);
+    if (TYPE[i] === 0 && dmin > 0 && dmin < CW * 6)
+      HALO.push({ i, delay: 0.3 + hash(r, c) * 0.45 + 0.9 * clamp(Math.hypot(x - comp.cx, y - comp.cy) / (comp.wingW * 0.55), 0, 1.4) });
+  }
+  for (const h of HALO) TYPE[h.i] = 2;
+
+  /* --- fonction de courant : écoulement potentiel entre les ailes, le nom et la recherche --- */
+  BV = new Float32Array(8);
+  const psi0 = y => (y - comp.cy) / SP, LAM = 0.5;
+  WINGS.forEach((w, k) => { BV[k] = LAM * psi0(Y(w.cy)); });
+  BV[4] = LAM * psi0((nTop + nBot) / 2); BV[5] = LAM * psi0(box.y + box.h / 2);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c, y = OY + r * CH + CH / 2;
+    P[i] = psi0(y);
+  }
+  setBodies();
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c;
+    if (inN[i]) FIX[i] = 4;
+    const x = OX + c * CW + CW / 2, y = OY + r * CH + CH / 2;
+    if (x > box.x - CW && x < box.x + box.w + CW && y > box.y - CH * 0.5 && y < box.y + box.h + CH * 0.5) FIX[i] = 5;
+  }
+  relax(700);
+}
+
+/* les ailes dans leur pose courante : distance signée, normale, position le long de l'aile */
+function computeWings() {
+  const key = TH.map(v => v.toFixed(4)).join();
+  if (key === thKey) return false;
+  thKey = key;
+  const cs = TH.map(Math.cos), sn = TH.map(Math.sin), inv = 1 / sc;
+  for (let r = REG.r0; r < REG.r1; r++) {
+    const v = VT + (OY + r * CH + CH / 2 - CY0) * inv;
+    for (let c = REG.c0; c < REG.c1; c++) {
+      const i = r * cols + c, u = 128 + (OX + c * CW + CW / 2 - CX) * inv;
+      let best = 1e9, bk = 0, bnx = 0, bny = 0, bax = 0;
+      // côté gauche / droit : seules deux ailes peuvent être les plus proches
+      const k0 = u < 128 ? 0 : 1;
+      for (let k = k0; k < 4; k += 2) {
+        const s = wingSD(WINGS[k], cs[k], sn[k], u, v);
+        if (s < best) { best = s; bk = k; bnx = SD.nx; bny = SD.ny; bax = SD.ax; }
+      }
+      WS[i] = best * sc; WK[i] = bk; WNX[i] = bnx; WNY[i] = bny; WAX[i] = bax;
+    }
+  }
+  return true;
+}
+function setBodies() {
+  for (let r = REG.r0; r < REG.r1; r++) for (let c = REG.c0; c < REG.c1; c++) {
+    const i = r * cols + c;
+    if (FIX[i] === 4 || FIX[i] === 5) continue;
+    FIX[i] = WS[i] < 0 ? WK[i] : -1;
+  }
+}
+function relax(n) {
+  const ax = 1 / (CW * CW), ay = 1 / (CH * CH), den = 1 / (2 * ax + 2 * ay), om = 1.9;
+  for (let it = 0; it < n; it++) {
+    for (let r = 1; r < rows - 1; r++) {
+      const ro = r * cols;
+      for (let c = 1; c < cols - 1; c++) {
+        const i = ro + c, f = FIX[i];
+        if (f > 0 || f === 0) { P[i] = BV[f]; continue; }
+        const gs = ((P[i - 1] + P[i + 1]) * ax + (P[i - cols] + P[i + cols]) * ay) * den;
+        P[i] += om * (gs - P[i]);
+      }
+      P[ro] = P[ro + 1]; P[ro + cols - 1] = P[ro + cols - 2];     // bords latéraux libres
+    }
+  }
+}
+
+/* ---------- L'EFFET CURSEUR : la « Lanterne » ----------
+   Un seul bloc, à remplacer d'un coup quand l'effet change. Le vent n'est plus dérangé (ni obstacle ni anneaux) :
+   autour du pointeur, l'air calme s'allume de poussière (· : +), les traînées voisines, les ailes et le nom s'éclairent.
+   Le rendu ne l'appelle que par ces entrées :
+     Cursor.frame(t)            une fois par image, avant le dessin : lissage du pointeur ;
+     Cursor.on                  le pointeur est là : sinon rien d'autre n'est appelé ;
+     Cursor.wind(xc, yc)        la lumière de la lanterne sur une case du vent (Lc) ;
+     Cursor.dust(c, r, t, Lc)   une case d'air calme sous la lanterne : vrai s'il y brille une poussière (Cursor.gi / a / hue) ;
+     Cursor.glow(xc, yc)        la lueur sur une case d'aile ou du nom.
+   Mouvement réduit : aucun effet. */
+const Cursor = (() => {
+  const ptr = { x: -1e4, y: -1e4, sx: -1e4, sy: -1e4, on: 0, target: 0 };
+  let pOn = 0, px = 0, py = 0, sig2 = 0, tPrev = 0;
+  const C = { on: false, gi: 0, a: 0, hue: 0 };
+  C.frame = t => {
+    /* Smoothing tuned at 30 frames a second (0.12 and 0.25 a frame), the same at any frame rate. */
+    const k = Math.min(4, Math.max(0, t - tPrev) * 30); tPrev = t;
+    ptr.on += (ptr.target - ptr.on) * (1 - Math.pow(0.88, k));
+    const f = 1 - Math.pow(0.75, k); ptr.sx += (ptr.x - ptr.sx) * f; ptr.sy += (ptr.y - ptr.sy) * f;
+    sig2 = (CW * 15) ** 2;
+    pOn = reduce ? 0 : ptr.on; px = ptr.sx; py = ptr.sy;
+    C.on = pOn > 0.01;
+  };
+  C.wind = (xc, yc) => { const dx = xc - px, dy = yc - py; return pOn * 1.1 * Math.exp(-(dx * dx + dy * dy) / (sig2 * 1.1)); };
+  C.dust = (c, r, t, Lc) => {
+    const h = hash(c, r + Math.floor(t * 1.5));
+    if (h > 0.55) return false;
+    C.gi = GI[h < 0.12 ? "+" : h < 0.3 ? ":" : "·"];
+    C.a = 0.1 + Lc * 0.55;
+    C.hue = H_FIELD + Math.min(N_FIELD - 1, Math.round(2 + Lc * 6));
+    return true;
+  };
+  C.glow = (xc, yc) => { const dx = xc - px, dy = yc - py; return pOn * Math.exp(-(dx * dx + dy * dy) / (sig2 * 0.45)); };
+  addEventListener("pointermove", e => {
+    ptr.x = e.clientX * dpr; ptr.y = e.clientY * dpr; ptr.target = 1;
+    if (ptr.sx < -1e3) { ptr.sx = ptr.x; ptr.sy = ptr.y; }
+    kick();
+  }, { passive: true });
+  document.documentElement.addEventListener("pointerleave", () => { ptr.target = 0; kick(); });
+  return C;
+})();
+
+/* ---------- L'EFFET DU CLIC : la petite fée qui rejoint la grande et fusionne ----------
+   Au clic, une petite fée naît du chaos, vole en battant des ailes jusqu'au cœur de la grande en rapetissant, s'y défait
+   en poussière qui s'enroule (étoile de rayons au cœur), puis la grande bat des ailes et une vague de lumière traverse
+   ses ailes et son nom. Rien pendant la frappe. Mouvement réduit : rien.
+     Click.frame(t)             une fois par image, avant le dessin : vrai si un effet est en cours (le dessin passe alors
+                                par Click.put, qui cache les cases sous les sprites et y porte la lumière) ;
+     Click.sparks(t, out)       la poussière laissée en vol ; Click.overlay() les sprites, par-dessus tout. */
+let bOff = 0;   // the wing beat's phase shift: a beat asked now (wingBeat)
+const Click = (() => {
+  const FX = [], sparks = [], OV = [];
+  let OCC = null, FR = 1, FLASH = null;
+  const FAE_UP = ["\\\\\\$$$///", "$\\\\\\$///$", "$$$>*<$$$", "$$//$\\\\$$", "$$/$$$\\$$"], FAE_MID = ["$$$$$$$$$", "==\\\\$//==", "$$$>*<$$$", "==//$\\\\==", "$$$$$$$$$"];
+  const FAE_S_UP = ["\\$/", "$*$", "/$\\"], FAE_S_MID = ["$$$", "-*-", "$$$"];
+  const C = {};
+  function wingBeat() {                             // coup d'aile : la fée bat des ailes (sauf si elle bat déjà)
+    const t = now(), ph = beatPhase(t);
+    if (t < B0 || (ph > 0.4 && ph < 6.5)) return;
+    bOff = ((t - B0 - 0.45) % PERIOD + PERIOD) % PERIOD; kick();
+  }
+  function cellPut(x, y, gi, hue, a) {
+    const c = Math.round((x - OX) / CW - 0.5), r = Math.round((y - OY) / CH - 0.5);
+    if (c < 0 || r < 0 || c >= cols || r >= rows) return;
+    OCC[r * cols + c] = FR; OV.push(gi, hue, a, OX + c * CW, OY + r * CH);
+  }
+  function fxFusion(fx, a0, t) {
+    const BIRTH = 0.4, FLY = 1.9, ABS = 0.6, T1 = BIRTH + FLY, T2 = T1 + ABS;
+    const tx = comp.cx, ty = comp.cy;
+    if (a0 < T1) {
+      let x = fx.x, y = fx.y, u = 0;
+      if (a0 > BIRTH) {
+        u = (a0 - BIRTH) / FLY; const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const mx = (fx.x + tx) / 2 + (fx.y - ty) * 0.35 * fx.dir, my = Math.min(fx.y, ty) - 90 * dpr;
+        x = (1 - e) * (1 - e) * fx.x + 2 * (1 - e) * e * mx + e * e * tx + Math.sin(a0 * 7) * 6 * dpr * (1 - e);
+        y = (1 - e) * (1 - e) * fx.y + 2 * (1 - e) * e * my + e * e * ty + Math.sin(a0 * 9.4) * 7 * dpr * (1 - e);
+        const k = Math.min(1, Math.max(0, t - (fx.tPrev || t)) * 30); fx.tPrev = t;   // 0.6 a frame at 30 frames a second: the same dust at any rate
+        if (Math.random() < 0.6 * k) sparks.push({ x, y: y + 6 * dpr, t0: t, vx: (Math.random() - 0.5) * 12 * dpr, vy: 10 * dpr, life: 0.8 + Math.random() * 0.5, ch: "·.'"[Math.floor(Math.random() * 3)], hot: Math.random() < 0.5 });
+      }
+      fx.lx = x; fx.ly = y;
+      const flap = Math.floor(a0 / (u > 0.75 ? 0.07 : 0.11)) % 2;
+      const spr = u > 0.8 ? (flap ? FAE_S_UP : FAE_S_MID) : (flap ? FAE_UP : FAE_MID);
+      const h = spr.length, w = spr[0].length, c0 = Math.round((x - OX) / CW - w / 2), r0 = Math.round((y - OY) / CH - h / 2);
+      const born = a0 < BIRTH ? a0 / BIRTH : 1;
+      for (let rr = 0; rr < h; rr++) for (let cc = 0; cc < w; cc++) {
+        let ch = spr[rr][cc]; if (ch === "$" || ch === " ") continue;
+        const c = c0 + cc, r = r0 + rr; if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        let hue = ch === "*" ? H_HI : H_WING + 1, a = 0.35 + 0.65 * born;
+        if (hash(rr * 17 + cc, Math.floor(t * 16)) > born) { ch = CHAOS[Math.floor(hash(cc, rr + Math.floor(t * 16)) * CHAOS.length)]; hue = H_FIELD + 5; a *= 0.7; }
+        OCC[r * cols + c] = FR; OV.push(GI[ch], hue, a, OX + c * CW, OY + r * CH);
+      }
+      return true;
+    }
+    if (a0 < T2) {                                   // fusion : la petite fée se défait en lumière qui s'enroule dans le cœur de la grande
+      const v = (a0 - T1) / ABS;
+      if (!fx.motes) { fx.motes = []; for (let j = 0; j < 40; j++) fx.motes.push({ th: Math.random() * 6.283, r0: (26 + Math.random() * 60) * dpr, sp: 3 + Math.random() * 3 }); }
+      for (const m of fx.motes) {
+        const rr = m.r0 * (1 - v) * (1 - v), th = m.th + v * m.sp * fx.dir;
+        const x = tx + Math.cos(th) * rr * 1.6, y = ty + Math.sin(th) * rr;
+        cellPut(x, y, GI[v > 0.75 ? "+" : "*+:"[Math.floor(m.th * 3) % 3]], v > 0.4 ? H_HI : H_WING, 1);
+      }
+      // l'étoile au cœur : des rayons qui grandissent pendant que la lumière s'enroule, puis se referment
+      const ray = Math.round(Math.sin(v * Math.PI) * 5), cc = Math.round((tx - OX) / CW - 0.5), rc = Math.round((ty - OY) / CH - 0.5);
+      for (let q = 1; q <= ray; q++) {
+        const a = 1 - (q - 1) / (ray + 1);
+        for (const [dc, dr, ch] of [[q * 2, 0, "-"], [-q * 2, 0, "-"], [0, q, "|"], [0, -q, "|"], [q, q, "\\"], [-q, -q, "\\"], [q, -q, "/"], [-q, q, "/"]]) {
+          if ((dc && dr) && q > ray - 2) continue;
+          const c = cc + dc, r = rc + dr; if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+          OCC[r * cols + c] = FR; OV.push(GI[ch], q < 2 ? H_HI : H_WING, a, OX + c * CW, OY + r * CH);
+        }
+      }
+      if (rc >= 0 && rc < rows && cc >= 0 && cc < cols) { OCC[rc * cols + cc] = FR; OV.push(GI["*"], H_HI, 1, OX + cc * CW, OY + rc * CH); }
+      const g = Math.sin(v * Math.PI);              // le cœur de la grande fée s'allume
+      FLASH = { x: tx, y: ty, r: 0, w: comp.wingW * 0.12 * (0.4 + v), f: g };
+      return true;
+    }
+    if (!fx.beat) { fx.beat = true; wingBeat(); }    // la grande fée a reçu la petite : un battement, et la lumière part dans les ailes
+    const b = a0 - T2;
+    if (b > 1.7) return false;
+    FLASH = { x: tx, y: ty, r: b * comp.wingW * 0.7, w: CW * 7, f: 1 - smooth(1.0, 1.7, b) };
+    return true;
+  }
+  C.frame = t => {
+    FR++; OV.length = 0; FLASH = null;
+    if (!FX.length) return false;
+    if (!OCC || OCC.length !== cols * rows) OCC = new Uint32Array(cols * rows);
+    for (let k = FX.length - 1; k >= 0; k--) if (!fxFusion(FX[k], t - FX[k].t0, t)) FX.splice(k, 1);
+    return true;
+  };
+  /* The picture under an effect: a cell a sprite covers stays empty; the light it brings crosses the wings and the name. */
+  C.put = (gi, hue, a, x, y) => {
+    const c = ((x - OX) / CW + 0.5) | 0, r = ((y - OY) / CH + 0.5) | 0;
+    if (OCC[r * cols + c] === FR) return;
+    if (FLASH && hue >= H_WING && hue < H_HI) {
+      const dd = Math.hypot(x + CW / 2 - FLASH.x, y + CH / 2 - FLASH.y) - FLASH.r;
+      if (dd > -FLASH.w && dd < FLASH.w) { const g = 1 - Math.abs(dd) / FLASH.w; hue = g > 0.6 ? H_HI : Math.max(hue - 3, hue < H_NAME ? H_WING : H_NAME); a = Math.min(1, a + g * 0.35 * FLASH.f); }
+    }
+    put(gi, hue, a, x, y);
+  };
+  C.sparks = (t, out) => {
+    for (let k = sparks.length - 1; k >= 0; k--) {
+      const sp = sparks[k], a0 = t - sp.t0;
+      if (a0 > sp.life) { sparks.splice(k, 1); continue; }
+      const x = sp.x + sp.vx * a0, y = sp.y + sp.vy * a0 + 18 * dpr * a0 * a0;
+      const c = Math.round((x - OX) / CW - 0.5), r = Math.round((y - OY) / CH - 0.5);
+      if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+      const f = 1 - a0 / sp.life, ch = a0 > sp.life * 0.6 && sp.ch !== "." ? "·" : sp.ch;
+      out(GI[ch], sp.hot && a0 < 0.4 ? H_HI : (sp.hot ? H_NAME : H_WING + N_WING - 1), Math.min(1, 0.25 + f * 1.1), OX + c * CW, OY + r * CH);
+    }
+  };
+  C.overlay = () => { for (let j = 0; j < OV.length; j += 5) put(OV[j], OV[j + 1], OV[j + 2], OV[j + 3], OV[j + 4]); };
+  C.hasSparks = () => sparks.length > 0;
+  C.active = () => FX.length > 0;
+  document.addEventListener("pointerdown", e => {
+    if (e.target !== cv) return;
+    if (!reduce && comp) { FX.push({ x: e.clientX * dpr, y: e.clientY * dpr, t0: now(), dir: e.clientX < innerWidth / 2 ? -1 : 1 }); if (FX.length > 6) FX.shift(); kick(); }
+    requestAnimationFrame(() => input.focus());
+  });
+  return C;
+})();
+/* The search: Fae opens what its address field would for the same text (an address, or the chosen search engine). */
+form.addEventListener("submit", e => {
+  e.preventDefault();
+  const v = input.value.trim();
+  if (!v) { input.focus(); return; }
+  if (window.chrome && chrome.webview) chrome.webview.postMessage("fae-home:" + CFG.token + ":search:" + v);
+});
+
+/* ---------- horloge (heure locale, langue de Fae) ---------- */
+const lang = document.documentElement.lang;
+const fJour = new Intl.DateTimeFormat(lang, { weekday: "long", day: "numeric", month: "long" });
+const fHeure = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const heureB = document.createElement("b");
+function tick() { const d = new Date(); heureB.textContent = fHeure.format(d); heureEl.replaceChildren(fJour.format(d) + " ", heureB); }
+
+/* ---------- rendu ---------- */
+let t0 = performance.now() / 1000, raf = 0, settled = false;
+const now = () => performance.now() / 1000 - t0;
+const beatPhase = t => (reduce || t < B0) ? -1 : (((t - B0 - bOff) % PERIOD) + PERIOD) % PERIOD;
+
+function draw(t) {
+  Render.begin();
+  Cursor.frame(t);
+  const cOn = Cursor.on;
+  const fxOn = Click.frame(t), out = fxOn ? Click.put : put;   // an effect of the click: the picture goes through Click.put
+
+  const fade = reduce ? 1 : smooth(0.1, 1.9, t);
+
+  // le battement : pose des ailes, vague de lumière le long des ailes, souffle dans le vent
+  const ph = beatPhase(t);
+  const su = ph < 0 ? 0 : stroke(ph), sl = ph < 0 ? 0 : stroke(ph - LAG);
+  TH[0] = AMP_U * su; TH[1] = -AMP_U * su; TH[2] = -AMP_L * sl; TH[3] = AMP_L * sl;
+  if (computeWings()) { setBodies(); relax(5); }
+  const front = ph < 0 ? -9 : (ph - 1.75) / 1.25;
+  const lightU = ph < 0 ? 0 : smooth(1.55, 1.9, ph) * (1 - smooth(2.9, 3.6, ph));
+  const lightL = ph < 0 ? 0 : smooth(1.55, 1.9, ph - LAG) * (1 - smooth(2.9, 3.6, ph - LAG));
+  const pt = ph - 1.95, pulseR = pt * Math.max(W, H) * 0.24, PW = CH * 2.4;
+  const pulseA = ph < 0 || pt < 0 ? 0 : 0.95 * smooth(0, 0.35, pt) * (1 - smooth(1.4, 4.4, pt));
+  const push = ph < 0 || pt < -0.4 ? 0 : 1.3 * smooth(-0.4, 0.3, pt) * (1 - smooth(0.8, 3.4, pt));
+  const PW2 = (CH * 4.5) ** 2;
+  const fq = 1 / (Math.max(W, H) * 0.33), tz = t * 0.035, cyc = comp.cy, ysc = 1 / (sc * 26);
+
+  // 1) fonction de courant = écoulement de base + turbulence + obstacles mobiles
+  for (let r = 0, i = 0; r < rows; r++) {
+    const y = OY + r * CH + CH / 2, side = clamp((cyc - y) * ysc, -1, 1);
+    for (let c = 0; c < cols; c++, i++) {
+      const x = OX + c * CW + CW / 2;
+      let s = P[i];
+      const nz = NZ[i];
+      if (nz > 0.001) s += nz * noise3(x * fq, y * fq * 1.7, tz);
+      if (push > 0) { const dd = DW[i] - pulseR; if (dd > -PW * 6 && dd < PW * 6) s += push * side * Math.exp(-(dd * dd) / PW2); }
+      S[i] = s;
+    }
+  }
+
+  // 2) le vent, en caractères
+  const gq = 1 / (CW * 38), gv = t * CW * 9, VG = CW <= 5 * dpr ? 1.3 : 1.12;
+  for (let r = 1; r < rows - 1; r++) {
+    const y = OY + r * CH, yc = y + CH / 2;
+    for (let c = 1; c < cols - 1; c++) {
+      const i = r * cols + c, tp = TYPE[i];
+      if (tp === 1 || (tp === 2 && !settled)) continue;
+      const ws = WS[i];
+      if (ws < CW * 1.2) continue;
+      const fm = FM[i] * (ws < CW * 6 ? smooth(CW * 1.2, CW * 6, ws) : 1);
+      if (fm < 0.01) continue;
+      const s = S[i];
+      const gx = (S[i + 1] - S[i - 1]) / (2 * CW), gy = (S[i + cols] - S[i - cols]) / (2 * CH);
+      const gm = Math.sqrt(gx * gx + gy * gy) + 1e-9;
+      const lvl = Math.round(s - 0.5), k = s - 0.5 - lvl, dist = Math.abs(k) / gm;
+      const nx = gx / gm, ny = gy / gm;
+      const half = 0.5 * (Math.abs(nx) * CW + Math.abs(ny) * CH);
+      const x = OX + c * CW, xc = x + CW / 2;
+      const Lc = cOn ? Cursor.wind(xc, yc) : 0;   // la lanterne
+      // le souffle du coup d'aile : il allume les traînées sur son passage
+      const pf = DW[i] - pulseR;
+      const Lp = (pulseA > 0 && pf > -PW * 3 && pf < PW * 3) ? pulseA * Math.exp(-(pf * pf) / (PW * PW)) : 0;
+      const wl = WL[i];
+      let gi, a, hue;
+      if (dist < half) {
+        const gust = smooth(-0.25, 0.75, noise3((xc - gv) * gq, lvl * 0.61, t * 0.05));
+        let ang = Math.atan2(nx, -ny) * 57.2958; ang = ((ang % 180) + 180) % 180;
+        let ch;
+        if (gust < 0.12 && Lc + Lp < 0.2) ch = "·";
+        else if (ang < 27 || ang > 153) {
+          const off = -k / gm * ny;
+          ch = off > CH * 0.19 ? "_" : off < -CH * 0.19 ? "¯" : (gust > 0.78 || Lc + Lp > 0.5) ? "=" : "-";
+        }
+        else if (ang < 72) ch = "\\";
+        else if (ang < 108) ch = "|";
+        else ch = "/";
+        gi = GI[ch];
+        const still = smooth(0.25, 0.7, gm * SP) * (1 - 0.6 * smooth(0.35, 0.8, Math.abs(nx)));
+        a = ((0.27 + 0.62 * gust * gust) * VG + Lp) * (1 - 0.4 * dist / half) * fm * still + Lc * 0.55;
+        hue = H_FIELD + Math.min(N_FIELD - 1, Math.round(wl * 4.5 + gust * 1.5 + (Lp + Lc) * 3.5));
+      } else if (Lc > 0.12 && Cursor.dust(c, r, t, Lc)) {   // lanterne : la poussière de l'air calme s'allume autour du pointeur
+        gi = Cursor.gi; a = Cursor.a * fade; hue = Cursor.hue;
+      } else continue;
+      a *= fade;
+      if (a < 0.015) continue;
+      out(gi, hue, a > 1 ? 1 : a, x, y);
+    }
+  }
+
+  // 3) les ailes : bord tracé d'après la tangente exacte, intérieur en rampe de densité
+  let allDone = true;
+  const step = Math.floor(t * 14), nq = 1 / (CW * 12), core = sc * 19;
+  for (let r = REG.r0; r < REG.r1; r++) {
+    const y = OY + r * CH, yc = y + CH / 2;
+    for (let c = REG.c0; c < REG.c1; c++) {
+      const i = r * cols + c, s = WS[i];
+      if (s > CW * 1.2) continue;
+      const nx = WNX[i], ny = WNY[i], half = 0.5 * (Math.abs(nx) * CW + Math.abs(ny) * CH);
+      if (s > half) continue;
+      const x = OX + c * CW, xc = x + CW / 2;
+      const since = t - WD[i];
+      let gi, hue, a;
+      if (since < 0) {
+        allDone = false;
+        const h = hash(i, step);
+        gi = GI[CHAOS[Math.floor(h * CHAOS.length)]];
+        a = smooth(0, 0.6, t) * (0.18 + 0.3 * h); hue = H_FIELD + 6;
+        out(gi, hue, a, x, y); continue;
+      }
+      const up = WK[i] < 2, lw = (up ? lightU : lightL);
+      const Lw = lw > 0 ? lw * Math.exp(-(((WAX[i] - (up ? front : front - LAG / 1.25)) / 0.16) ** 2)) : 0;
+      if (s < -half) {
+        const dn = clamp((-s - CW * 0.4) / core, 0, 1);
+        const n = noise3(xc * nq, yc * nq * 0.5, t * 0.06);
+        const v = clamp(dn * 0.84 + 0.1 + n * 0.17 + Lw * 0.38, 0, 0.999);
+        gi = GI[FILL_W[Math.floor(v * FILL_W.length)]];
+        hue = H_WING + Math.round((1 - dn) * (N_WING - 1) * 0.85);
+        a = 0.6 + 0.32 * dn;
+      } else {
+        gi = wingEdgeGlyph(nx, ny, s);
+        hue = H_WING + N_WING - 1;
+        const cov = clamp(0.5 - s / (2 * half), 0, 1);
+        a = clamp(0.6 + cov * 1.0, 0.6, 1);
+      }
+      if (Lw > 0.05) { hue = Lw > 0.9 ? H_HI : Math.max(H_WING, hue - Math.round(Lw * 6)); a = Math.min(1, a + Lw * 0.22); }
+      if (since < 0.5) { allDone = false; if (since < 0.16) hue = H_HI; a *= 0.55 + 0.45 * (since / 0.5); }
+      if (cOn) {
+        const L = Cursor.glow(xc, yc);
+        if (L > 0.1) { hue = L > 0.8 ? H_HI : Math.max(H_WING, hue - Math.round(L * 5)); a = Math.min(1, a + L * 0.3); }
+      }
+      if (a < 0.03) continue;
+      out(gi, hue, a, x, y);
+    }
+  }
+
+  // 4) le nom, qui se compose depuis le chaos
+  const nnq = 1 / (CW * 10);
+  for (let k = 0; k < NAME.length; k++) {
+    const sh = NAME[k], x = OX + sh.c * CW, y = OY + sh.r * CH, since = t - sh.delay;
+    let gi = sh.g, hue = sh.hue, a = sh.a;
+    if (since < 0) {
+      allDone = false;
+      const h = hash(sh.i, step);
+      gi = GI[CHAOS[Math.floor(h * CHAOS.length)]];
+      a = smooth(0, 0.6, t) * (0.2 + 0.3 * h);
+      hue = H_FIELD + 1;
+    } else {
+      if (sh.interior) {
+        const n = noise3(sh.px * nnq, sh.py * nnq * 0.5, t * 0.07 + 30);
+        const v = clamp(sh.dn * 0.85 + 0.12 + n * 0.16, 0, 0.999);
+        gi = GI[FILL_N[Math.floor(v * FILL_N.length)]];
+      }
+      if (since < 0.5) { allDone = false; if (since < 0.16) hue = H_HI; a *= 0.55 + 0.45 * (since / 0.5); }
+      if (cOn) {
+        const L = Cursor.glow(sh.px, sh.py);
+        if (L > 0.1) { hue = L > 0.8 ? H_HI : Math.max(H_NAME, hue - Math.round(L * 5)); a = Math.min(1, a + L * 0.3); }
+      }
+    }
+    out(gi, hue, a, x, y);
+  }
+  if (Click.hasSparks()) Click.sparks(t, out);   // la poussière laissée par la petite fée
+  if (!settled) {
+    for (const hl of HALO) {
+      const since = t - hl.delay;
+      if (since > 0.25) continue;
+      allDone = false;
+      const r = (hl.i / cols) | 0, c = hl.i - r * cols, h = hash(hl.i, step);
+      const a = smooth(0, 0.5, t) * (0.08 + 0.2 * h) * (since > 0 ? 1 - since / 0.25 : 1);
+      if (a < 0.01) continue;
+      out(GI[CHAOS[Math.floor(h * CHAOS.length)]], H_FIELD + 2, a, OX + c * CW, OY + r * CH);
+    }
+    if (allDone && t > 2.4) settled = true;
+  }
+  if (fxOn) Click.overlay();
+  Render.end();
+}
+
+/* Frame pacing: one frame per screen refresh while the pointer moves, a key is typed or a click's effect
+   plays, and LIVELY ms after (the opening too): a cap there read as lag. At rest, 30 frames a second: the
+   wind and the wings alone cost most of a core at 144 Hz. Nothing runs while the page is hidden (a tab in the
+   background) or the window minimised (away: Fae says so). */
+const LIVELY = 2000, REST = 1000 / 30;
+let lively = 0, rest = 0;
+function loop(tick) {
+  raf = 0;
+  if (document.hidden || reduce || away) return;
+  draw(now());
+  if (!settled || Click.active() || performance.now() < lively) raf = requestAnimationFrame(loop);
+  else rest = setTimeout(() => { rest = 0; raf = requestAnimationFrame(loop); }, Math.max(0, REST - 4 - (performance.now() - tick)));
+}
+function halt() { cancelAnimationFrame(raf); clearTimeout(rest); raf = rest = 0; }
+function stir() { lively = performance.now() + LIVELY; if (rest) { clearTimeout(rest); rest = 0; } kick(); }
+for (const e of ["pointermove", "pointerdown", "keydown"]) addEventListener(e, stir, { passive: true, capture: true });
+function kick() { if (!reduce && !away && !raf && !rest && !document.hidden) raf = requestAnimationFrame(loop); }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) halt(); else stir();
+});
+
+function finishReveal() { settled = true; for (const s of NAME) s.delay = -10; }
+function revealUI(immediate) {
+  if (immediate) { form.classList.add("on"); heureEl.classList.add("on"); return; }
+  setTimeout(() => form.classList.add("on"), 1500);
+  setTimeout(() => heureEl.classList.add("on"), 2100);
+}
+function stillPicture() { halt(); finishReveal(); revealUI(true); thKey = ""; draw(40); }
+
+let rz = 0;
+addEventListener("resize", () => {
+  clearTimeout(rz);
+  rz = setTimeout(() => { layout(); finishReveal(); if (t0 > performance.now() / 1000 - 3) t0 -= 3; if (reduce) draw(40); else kick(); }, 120);
+});
+function setReduce(on) {
+  if (on === reduce) return;
+  reduce = on; document.documentElement.classList.toggle("immobile", reduce);
+  if (reduce) stillPicture(); else kick();
+}
+mqReduce.addEventListener("change", e => setReduce(e.matches || CFG.reduce));
+/* Fae, when its reduced-motion setting changes, and when its window is minimised or comes back
+   (HomeTell, src/main.cpp). */
+window.faeHome = s => {
+  CFG.reduce = !!s.reduce;
+  if (away !== !!s.away) { away = !!s.away; if (away) halt(); }
+  setReduce(mqReduce.matches || CFG.reduce); kick();
+};
+
+async function start() {
+  try { await Promise.all([document.fonts.load('16px "Fae Mono"'), document.fonts.load('100px "Fae Italic"')]); }
+  catch (e) { /* polices de secours */ }
+  /* One frame of night first. The fonts are data: and resolve at once; the layout (glyphs, atlas, WebGL)
+     then held the page's first frame for ~200 ms, and the engine showed its own dark grey (#121212) meanwhile. */
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+  fitName();
+  layout();
+  tick(); setInterval(tick, 15000);
+  input.focus({ preventScroll: true });
+  if (reduce) { finishReveal(); revealUI(true); draw(40); }
+  else { t0 = performance.now() / 1000; revealUI(false); kick(); }
+}
+start();
+})();
+</script>
+</body>
+</html>

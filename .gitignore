@@ -1,0 +1,10 @@
+/tools/w64devkit*
+/tools/lottie-build/
+/deps/
+/build/
+/profile/
+*.log
+__pycache__/
+*.py[cod]
+/assets/extensions/
+.mcp.json

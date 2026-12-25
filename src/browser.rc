@@ -1,0 +1,11 @@
+#include <windows.h>
+// Release builds (tools/release/build.py) embed the monotonic build identity.
+#ifdef BROWSER_HAS_BUILD_INFO
+#include "build-info.h"
+#endif   /* otherwise src/version-info.rc falls back to 0.2.0 */
+#include "app-icon.rc"
+1 24 "src/browser.manifest"
+#define VI_DESCRIPTION "Fae"
+#define VI_INTERNAL "fae"
+#define VI_ORIGINAL "fae.exe"
+#include "version-info.rc"

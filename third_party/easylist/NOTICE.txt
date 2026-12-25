@@ -1,0 +1,15 @@
+EasyList and EasyPrivacy
+Copyright (C) The EasyList authors (https://easylist.to/)
+
+The built-in blocker (assets\extensions\fae-shield) applies the network filters of EasyList and EasyPrivacy, as
+converted to declarativeNetRequest rules by uBlock Origin Lite 2026.1103.1743 (Copyright (C) Raymond Hill and
+contributors, GPL-3.0). Fae's build only renumbers the rules and adds uBlock Origin Lite's regular-expression rules of
+the same lists to them; the small stand-in files in web_accessible_resources are uBlock Origin Lite's, unmodified.
+
+Licence of the lists, at your choice (https://easylist.to/pages/licence.html):
+  - GNU General Public License, version 3 or later;
+  - Creative Commons Attribution-ShareAlike 3.0 Unported or later (https://creativecommons.org/licenses/by-sa/3.0/).
+Fae ships this folder under the GNU General Public License version 3 (LICENSE.txt in it), as a separate component.
+
+Sources: https://github.com/easylist/easylist
+         https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1103.1743
