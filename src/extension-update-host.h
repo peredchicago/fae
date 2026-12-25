@@ -163,11 +163,15 @@ void ExtensionUpdatesSwitched(){
     Log(settings.extensionUpdates?L"SETTINGS extension updates on":L"SETTINGS extension updates off");
     if(!settings.extensionUpdates){const auto root=ExtensionsRoot();for(const auto& r:ExtensionRecords()){EU::Erase(EU::Next(root,r.id));EU::Erase(EU::Ask(root,r.id));}contextToast.Hide(L"ExtensionRightsOffer");settingsDrawer.ExtensionsChanged();}
 }
-// Réglages › Extensions: « Dernière vérification : 22 déc. 2026 à 14:05 ».
-std::wstring ExtensionsChecked(){
-    if(!UserExtensionsAvailable())return {};if(updateCheck&&updateCheck->root==ExtensionsRoot())return TR(extension_updates_checking);
-    const long long at=EU::ReadState(ExtensionsRoot()).checked;if(at<=0)return TR(extension_updates_never);
+// « Dernière vérification : 22 déc. 2026 à 14:05 ».
+std::wstring CheckedText(long long at){
+    if(at<=0)return TR(extension_updates_never);
     ULARGE_INTEGER u;u.QuadPart=(ULONGLONG)(at+11644473600ll)*10000000ull;FILETIME f{u.LowPart,u.HighPart};SYSTEMTIME utc,t;if(!FileTimeToSystemTime(&f,&utc)||!SystemTimeToTzSpecificLocalTime(nullptr,&utc,&t))return TR(extension_updates_never);
     wchar_t day[64]{},hour[32]{};GetDateFormatEx(I18n::Tag(),0,&t,I18n::Current()==I18n::Locale::En?L"MMM d, yyyy":L"d MMM yyyy",day,64,nullptr);GetTimeFormatEx(I18n::Tag(),TIME_NOSECONDS,&t,nullptr,hour,32);   // i18n-exempt: locale date pictures
     return TRF(extension_updates_last,std::wstring(day)+L", "+hour);
+}
+// Réglages › Extensions
+std::wstring ExtensionsChecked(){
+    if(!UserExtensionsAvailable())return {};if(updateCheck&&updateCheck->root==ExtensionsRoot())return TR(extension_updates_checking);
+    return CheckedText(EU::ReadState(ExtensionsRoot()).checked);
 }

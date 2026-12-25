@@ -6,7 +6,7 @@ Report it privately, with "Report a vulnerability" in the repository's Security 
 
 ## Supported versions
 
-Only the latest version is supported. Fae does not update itself: install the latest release to get a fix.
+Only the latest version is supported. An installed Fae updates itself once a day (0.3.2161 does not: install the latest release by hand). Each update is signed; the private key is kept outside this repository and outside GitHub.
 
 ## Scope
 

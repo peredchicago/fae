@@ -1219,7 +1219,7 @@ void AskClearBrowsingData(bool demo,std::function<void(bool)> result){
     };
     AskModal(std::move(spec),nullptr,[result](const MD::Result& r){if(r.button!=MD::AcceptButton&&result)result(false);});
 }
-bool closeConfirmed=false;bool WindowAskLeave();
+bool closeConfirmed=false;extern bool selfUpdateRestart;void SelfUpdateStays();bool WindowAskLeave();
 // WM_CLOSE: true = close now. Otherwise the modal asks and re-posts WM_CLOSE on « Fermer ».
 std::vector<DL::Item> DownloadsLostOnClose(std::vector<bool>* listed=nullptr);void StopDownloadsOnClose();
 bool CloseWindowAllowed(bool demo,std::function<void(bool)> result){
@@ -1238,7 +1238,7 @@ bool CloseWindowAllowed(bool demo,std::function<void(bool)> result){
     std::vector<bool> listed;
     if(!demo){const auto rows=DownloadsLostOnClose(&listed);for(size_t i=0;i<rows.size();++i){const auto& d=rows[i];lost.push_back({DL::FileName(d.path),NativeChrome::Downloads::Bytes(d.received,d.total) /* the downloads' own size text: total unknown = received only */,d.state==DL::State::Paused,!privateWindow&&listed[i]&&DL::RetryableUri(d.uri)});}}
     const bool running=!lost.empty();
-    if(!demo&&!running&&(n<=1||!settings.confirmCloseTabs))return true;
+    if(!demo&&!running&&(n<=1||!settings.confirmCloseTabs||selfUpdateRestart))return true;
     // One question at a time (QA Fenêtres 8): with a site's alert or another question open, the close question waits its
     // turn in the queue (it was dropped: the cross did nothing, with no sign) and is asked once, however many clicks.
     if(!demo&&((modalOpen&&modalActive.spec.automationId==L"CloseWindow")||std::any_of(modalQueue.begin(),modalQueue.end(),[](const ModalJob& j){return j.spec.automationId==L"CloseWindow";})))return false;
@@ -1253,7 +1253,7 @@ bool CloseWindowAllowed(bool demo,std::function<void(bool)> result){
     AskModal(std::move(spec),nullptr,[demo,result](const MD::Result& r){
         const bool ok=r.button==MD::AcceptButton;if(result)result(ok);
         if(demo)return;
-        if(!ok){Log(L"TABS window close cancelled");return;}
+        if(!ok){Log(L"TABS window close cancelled");SelfUpdateStays();return;}
         if(r.checked&&settings.confirmCloseTabs){settings.confirmCloseTabs=false;SaveSettings();Log(L"TABS « Ne plus demander » saved");}
         closeConfirmed=true;PostMessageW(window,WM_CLOSE,0,0);
     });

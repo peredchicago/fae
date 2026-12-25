@@ -65,6 +65,7 @@ enum Hit : int {
     // violette », the personalisation file). Performances (the preset, its two thresholds).
     PresetHit = 7101, KeepTabsHit = 7102, MemoryBudgetHit = 7103, TasksHit = 7104,
     ExtAutoUpdate = 7200, ExtCheckNow = 7201,   // the store's extensions kept up to date
+    FaeAutoUpdate = 7202, FaeCheckNow = 7203, FaeRestartHit = 7204,   // Fae itself
     ExtStoreHit = 77, ExtUnpackedHit = 78, ExtCrxHit = 79, ThemeHit = 99, ThemeResetHit = 808, ThemeFileHit = 809, DirectionHit = 810, ColorThemeHit = 815, ExtensionRowBase = 2100, ScriptRowBase = 2200,
     HermesBridgeHit = 812,
     // The sections, the rows of the shortcuts, the options of the choices (16 each).
@@ -92,8 +93,8 @@ inline bool IsProfileRow(int hit) { return hit >= ProfileRowBase && hit < Profil
 inline bool IsExtensionRow(int hit) { return hit >= ExtensionRowBase && hit < ExtensionRowBase + 64; }
 constexpr int SwitchHits[] = {RestoreTabs, AskWhere, ReduceMotion, Suggestions, Passwords, Autofill, ClearOnExit,
                               ConfirmClose, CloseWithLastTab, AdBlock, YouTubeCap, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground,
-                              GrayscaleText, FocusModeHit, ExtAutoUpdate, HermesBridgeHit};
-constexpr int SwitchCount = 19;
+                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit};
+constexpr int SwitchCount = 20;
 static_assert(sizeof(SwitchHits) / sizeof(SwitchHits[0]) == SwitchCount, "one animated switch per entry");
 inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (SwitchHits[i] == hit) return i; return -1; }
 
@@ -320,6 +321,8 @@ struct NoteFold { std::vector<std::wstring> lines; float h = 0, a = 0; };
 // Per-frame inputs of the pure layout.
 // What Fae knows of Hermès (Réglages › Hermès): the connection in a word, its last tasks, the latest first.
 struct HermesInfo { struct Task { std::wstring name, state; }; std::wstring state; std::vector<Task> tasks; };
+// Fae's own updates (Réglages › Général): when they were last looked for (empty: no such rows here), the version that waits.
+struct FaeUpdates { std::wstring checked, ready; };
 struct LayoutInput {
     const HermesInfo* hermes = nullptr;
     int openHit = 0; float openRoom = 0;                        // the value row whose list of choices is open, the room the list takes under it (animated)
@@ -340,7 +343,7 @@ struct LayoutInput {
     const std::vector<ProfileItem>* profiles = nullptr;        // Réglages › Profils
     bool readOnlyProfiles = false;
     int defaultBrowser = -1;                                   // Hooks::defaultBrowser
-    std::wstring version; bool memory = false; int memoryMb = 0;   // « À propos »; Performances: what Fae holds now
+    FaeUpdates faeUpdates; std::wstring version; bool memory = false; int memoryMb = 0;   // « À propos »; Performances: what Fae holds now
     bool extensions = false; const std::vector<ExtensionItem>* extensionItems = nullptr; std::wstring extensionsChecked;   // Réglages › Extensions (not in a private window)
     const std::vector<ScriptItem>* scripts = nullptr;
     bool appearance = false; std::wstring themeName;          // the Chrome theme's name (empty: Nuit violette)
@@ -455,9 +458,14 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
             auto* s = add(Kind::Nav, CatProfiles, row, TR(settings_profiles), cur->name); s->valueGlyph = cur->glyph; s->ink = cur->ink;
         }
         if (!in.version.empty()) add(Kind::Nav, AboutVersion, row, TR(settings_about), in.version);
+        if (!in.faeUpdates.ready.empty()) add(Kind::Nav, FaeRestartHit, row, TRF(fae_updates_restart, in.faeUpdates.ready));
         more([&] {
             described2(Kind::Switch, Suggestions, TR(settings_suggestions));
             if (in.importData) add(Kind::Nav, ImportData, row, TR(settings_import_data));
+            if (!in.faeUpdates.checked.empty()) {
+                described2(Kind::Switch, FaeAutoUpdate, TR(fae_updates_auto));
+                auto* s = add(Kind::Nav, FaeCheckNow, rowFor(1), TR(fae_updates_check)); s->lines = {in.faeUpdates.checked};
+            }
         });
     } else if (view == View::Engine) {
         for (int i = 0; i < BrowserSettings::EngineCount; ++i) { auto* s = add(Kind::Engine, EngineHit(i), row); s->index = i; }
@@ -691,6 +699,7 @@ inline const std::pair<int, I18n::Text> Descriptions[] = {
     {ExtCrxHit, {I18n::Id::settings_extensions_crx_note}},
     {ThemeFileHit, {I18n::Id::settings_theme_file_note}},
     {ExtAutoUpdate, {I18n::Id::extension_updates_auto_note}},
+    {FaeAutoUpdate, {I18n::Id::fae_updates_auto_note}},
 };
 // Settings search: every row a query can reach, with its section and the words it answers to.
 // Titles, paths and keywords are catalog ids (I18n::Text converts at use): the index is never frozen in one language.
@@ -703,6 +712,8 @@ inline const Searchable SearchIndex[] = {
     {LanguageHit, {I::language_label}, {I::settings_general}, View::Main, {I::language_keywords}},
     {CatProfiles, {I::settings_profiles}, {I::settings_general}, View::Main, {I::search_kw_profiles}},
     {AboutVersion, {I::settings_about}, {I::settings_general}, View::Main, {I::search_kw_about}},
+    {FaeCheckNow, {I::fae_updates_check}, {I::settings_general}, View::Main, {I::search_kw_fae_updates}},
+    {FaeAutoUpdate, {I::fae_updates_auto}, {I::settings_general}, View::Main, {I::search_kw_fae_updates}},
     {Suggestions, {I::settings_suggestions}, {I::settings_general}, View::Main, {I::search_kw_suggestions}},
     {ImportData, {I::settings_import_data}, {I::settings_general}, View::Main, {I::search_kw_import_data}},
     {ColorThemeHit, {I::settings_color}, {I::settings_display}, View::Display, {I::search_kw_colors}},
@@ -777,13 +788,13 @@ inline std::wstring Folded(const std::wstring& text) {
 // Results: title matches first (with the matched span), then keyword matches.
 struct SearchResult { const Searchable* entry; size_t at = std::wstring::npos, length = 0; };
 // The rows this window does not have are never found (a private window, no vault, no e-mail kept…).
-struct Reach { bool importData = true, extensions = true, profiles = true, vault = false, emails = false, defaultBrowser = true, importPasswords = true, memory = true, updates = true, zooms = true, adSites = true; };
+struct Reach { bool importData = true, extensions = true, profiles = true, vault = false, emails = false, defaultBrowser = true, importPasswords = true, memory = true, updates = true, faeUpdates = true, zooms = true, adSites = true; };
 inline bool Reachable(const Searchable& e, const Reach& r) {
     if (!r.extensions && (e.view == View::Extensions || e.view == View::Hermes || e.hit == ThemeHit || e.hit == ThemeFileHit)) return false;
     switch (e.hit) {
     case ImportData: return r.importData; case CatProfiles: return r.profiles; case ManagePasswords: return r.vault; case EmailsHit: return r.emails;
     case ImportPasswords: return r.vault && r.importPasswords; case DefaultMake: return r.defaultBrowser; case TasksHit: return r.memory;
-    case ExtAutoUpdate: case ExtCheckNow: return r.updates; case ZoomsHit: return r.zooms; case AdSitesHit: return r.adSites; default: return true;
+    case FaeAutoUpdate: case FaeCheckNow: return r.faeUpdates; case ExtAutoUpdate: case ExtCheckNow: return r.updates; case ZoomsHit: return r.zooms; case AdSitesHit: return r.adSites; default: return true;
     }
 }
 inline std::vector<SearchResult> SearchSettings(const std::wstring& query, const Reach& reach = {}) {
@@ -883,6 +894,7 @@ public:
         // each tab has been left (Onglets).
         std::function<std::vector<ScriptItem>()> scripts; std::function<void(int index, bool remove)> scriptAction;
         std::function<int()> memory; std::function<void(bool keyboard)> openTasks;
+        std::function<FaeUpdates()> faeUpdates; std::function<void(int what)> faeUpdateCommand;   // Général: FaeCheckNow / FaeRestartHit; no rows without them
         std::function<HermesInfo()> hermes;   // its connection and last tasks; no row without it
         using Image = std::shared_ptr<const FaviconImage>;
         std::function<void(UINT w, UINT h, std::function<void(Image)>)> preview;
@@ -1014,7 +1026,7 @@ private:
     I18n::Locale languageSaved_ = I18n::Current(); bool languageFailed_ = false;   // « Langue »: preference as saved, last save failed
     int defaultBrowser_ = -1;   // the host's last answer (Hooks::defaultBrowser)
     // Profiles: the list as last read, the profile open in the detail view and its editor block.
-    std::vector<ExtensionItem> extensions_; std::wstring extensionsChecked_;   // Réglages › Extensions
+    std::vector<ExtensionItem> extensions_; std::wstring extensionsChecked_; FaeUpdates faeUpdates_;   // Réglages › Extensions; Général
     std::vector<ProfileItem> profiles_; int profileIndex_ = -1; std::wstring profileId_; ProfileEditor::Editor editor_;
     bool LastProfile() const { return profiles_.size() < 2; }
     bool ProfilesReadOnly() const { return hooks_.profilesReadOnly && hooks_.profilesReadOnly(); }
@@ -1026,7 +1038,7 @@ private:
         case Suggestions: return &state_->searchSuggestions; case Passwords: return &state_->passwords; case Autofill: return &state_->autofill;
         case ClearOnExit: return &state_->clearOnExit; case ConfirmClose: return &state_->confirmCloseTabs; case CloseWithLastTab: return &state_->closeWithLastTab;
         case AdBlock: return &state_->adBlock; case HttpsOnly: return &state_->httpsOnly; case ThirdPartyCookies: return &state_->blockThirdPartyCookies;
-        case MemorySaver: return &state_->memorySaver; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates;
+        case MemorySaver: return &state_->memorySaver; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
         case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case HermesBridgeHit: return &state_->hermesBridge; default: return nullptr;
         }
     }
@@ -1037,7 +1049,7 @@ private:
         case Suggestions: return C::SearchSuggestions; case Passwords: return C::Passwords; case Autofill: return C::Autofill;
         case ConfirmClose: return C::ConfirmCloseTabs; case CloseWithLastTab: return C::CloseWithLastTab; case AdBlock: return C::AdBlock;
         case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver;
-        case MuteBackground: return C::MuteBackground; case YouTubeCap: return C::YouTubeCap; case ExtAutoUpdate: return C::ExtensionUpdates; case GrayscaleText: return C::GrayscaleText;
+        case MuteBackground: return C::MuteBackground; case YouTubeCap: return C::YouTubeCap; case ExtAutoUpdate: return C::ExtensionUpdates; case FaeAutoUpdate: return C::FaeUpdates; case GrayscaleText: return C::GrayscaleText;
         case FocusModeHit: return C::FocusMode; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
         }
     }
@@ -1065,7 +1077,7 @@ private:
         in.cookiesPending = state_ && state_->blockThirdPartyCookies != launchCookies_;
         in.grayscalePending = state_ && state_->grayscaleText != launchGrayscale_;
         in.profiles = &profiles_; in.editorHeight = editor_.Height();
-        in.extensions = static_cast<bool>(hooks_.extensions); in.extensionItems = &extensions_; in.extensionsChecked = extensionsChecked_;
+        in.extensions = static_cast<bool>(hooks_.extensions); in.extensionItems = &extensions_; in.extensionsChecked = extensionsChecked_; in.faeUpdates = faeUpdates_;
         in.appearance = static_cast<bool>(hooks_.extensionCommand); if (hooks_.themeName) in.themeName = hooks_.themeName();
         in.adSites = hooks_.adSites ? &adSites_ : nullptr; in.adSiteAdd = !adSiteShown_.empty();
         in.state = state_; in.zooms = hooks_.siteZooms ? &zooms_ : nullptr; in.sites = &sites_; in.sitesLoaded = sitesLoaded_; in.sitesQuiet = LoadQuiet(Motion::Now()); in.site = site_;
@@ -1624,7 +1636,7 @@ private:
     // The rows a query can reach here: those this page has.
     std::vector<SearchResult> Find() const {
         Reach r; r.importData = static_cast<bool>(hooks_.importData); r.extensions = static_cast<bool>(hooks_.extensions); r.profiles = !profiles_.empty(); r.vault = hooks_.vaultInfo && hooks_.vaultInfo().first; r.emails = emailsShown_;
-        r.defaultBrowser = defaultBrowser_ == 0; r.importPasswords = static_cast<bool>(hooks_.importPasswords); r.memory = static_cast<bool>(hooks_.openTasks); r.updates = !extensionsChecked_.empty(); r.zooms = static_cast<bool>(hooks_.siteZooms); r.adSites = static_cast<bool>(hooks_.adSites);
+        r.defaultBrowser = defaultBrowser_ == 0; r.importPasswords = static_cast<bool>(hooks_.importPasswords); r.memory = static_cast<bool>(hooks_.openTasks); r.updates = !extensionsChecked_.empty(); r.faeUpdates = !faeUpdates_.checked.empty(); r.zooms = static_cast<bool>(hooks_.siteZooms); r.adSites = static_cast<bool>(hooks_.adSites);
         return SearchSettings(query_, r);
     }
     void ClearSearch() { if (edit_ && editing_ == SearchField) SetWindowTextW(edit_, L""); SetQuery(L""); }
@@ -1699,7 +1711,7 @@ private:
     static const wchar_t* AutomationId(int hit) {
         switch (hit) {
         case CatProfiles: return L"SettingsProfiles"; case ImportData: return L"SettingsImportData"; case ImportPasswords: return L"SettingsImportPasswords"; case DefaultMake: return L"SettingsDefaultBrowser";
-        case AboutVersion: return L"SettingsAbout"; case More: return L"SettingsMore"; case ProfileDelete: return L"ProfileDelete"; case ProfileClearData: return L"ProfileClearData"; case TasksHit: return L"SettingsTasks"; default: return L"";
+        case AboutVersion: return L"SettingsAbout"; case FaeCheckNow: return L"SettingsFaeCheck"; case FaeRestartHit: return L"SettingsFaeRestart"; case More: return L"SettingsMore"; case ProfileDelete: return L"ProfileDelete"; case ProfileClearData: return L"ProfileClearData"; case TasksHit: return L"SettingsTasks"; default: return L"";
         }
     }
     void SlotNodes(std::vector<Accessibility::Node>& out, View view) const {
@@ -1771,7 +1783,7 @@ private:
         if (uia_.Listening()) uia_.ChildrenChanged(DrawerKey); RaiseFocus();
     }
     // ---- Profiles -----------------------------------------------------------------------
-    void RefreshExtensions() { extensions_ = hooks_.extensions ? hooks_.extensions() : std::vector<ExtensionItem>{}; extensionsChecked_ = hooks_.extensionsChecked ? hooks_.extensionsChecked() : L""; scripts_ = hooks_.scripts ? hooks_.scripts() : std::vector<ScriptItem>{}; }
+    void RefreshExtensions() { extensions_ = hooks_.extensions ? hooks_.extensions() : std::vector<ExtensionItem>{}; extensionsChecked_ = hooks_.extensionsChecked ? hooks_.extensionsChecked() : L""; faeUpdates_ = hooks_.faeUpdates ? hooks_.faeUpdates() : FaeUpdates{}; scripts_ = hooks_.scripts ? hooks_.scripts() : std::vector<ScriptItem>{}; }
     void RefreshProfiles() {
         profiles_ = hooks_.profiles ? hooks_.profiles() : std::vector<ProfileItem>{};
         profileIndex_ = -1; for (size_t i = 0; i < profiles_.size(); ++i) if (profiles_[i].id == profileId_) profileIndex_ = static_cast<int>(i);
@@ -1898,6 +1910,7 @@ private:
         } else if (IsField(hit)) { if (editing_ != hit) StartEdit(hit); return; }
         else if (hit == SearchDismiss) { if (editing_) EndEdit(); ClearSearch(); }
         else if (IsResult(hit)) { OpenResult(hit - ResultBase, keyboard); if (Searching()) results_ = Find(); }
+        else if (hit == FaeCheckNow || hit == FaeRestartHit) { if (hooks_.faeUpdateCommand) hooks_.faeUpdateCommand(hit); }
         else if (hit == ExtStoreHit || hit == ExtUnpackedHit || hit == ExtCrxHit || hit == ExtCheckNow || hit == ThemeResetHit || hit == ThemeFileHit) { if (hooks_.extensionCommand) { const int what = hit; Modal([&] { hooks_.extensionCommand(what); }); } }
         else if (hit == ThemeHit) {
             const std::wstring name = hooks_.themeName ? hooks_.themeName() : L"";

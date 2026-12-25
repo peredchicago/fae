@@ -60,6 +60,7 @@ Les captures montrent un profil neuf et des pages inventées, avec l'interface e
 
 - les pages que vous ouvrez et votre moteur de recherche : Google au départ, un autre dans les réglages ;
 - le Chrome Web Store, pour mettre à jour vos extensions ;
+- GitHub, une fois par jour, pour savoir si une nouvelle version de Fae est sortie (Fae installé seulement ; se désactive) ;
 - Google Traduction, seulement quand vous demandez de traduire une page ;
 - les sites des favoris que vous importez, pour leur icône, et le site d'un son en cours, pour sa pochette ;
 - Microsoft, à travers le moteur WebView2 : les contrôles SmartScreen, les mises à jour et les diagnostics du moteur suivent les règles de Microsoft et vos réglages Windows.
@@ -69,7 +70,13 @@ Les captures montrent un profil neuf et des pages inventées, avec l'interface e
 1. Téléchargez [Fae-Setup.exe](https://github.com/peredchicago/fae/releases/latest/download/Fae-Setup.exe) (Windows 10 ou 11, 64 bits).
 2. Ouvrez-le. Fae n'est pas signé, Windows peut donc afficher un avertissement : *Informations complémentaires*, puis *Exécuter quand même*. La [page de la version](https://github.com/peredchicago/fae/releases/latest) donne l'empreinte SHA-256 du fichier pour le vérifier avant.
 
-Fae s'installe pour votre compte Windows seulement, dans `%LOCALAPPDATA%\Programs\Fae`, sans droits administrateur. Votre profil (favoris, sessions, mots de passe) est dans le même dossier. Pour mettre à jour, lancez le nouvel installateur : le profil est gardé. Fae se désinstalle depuis les réglages de Windows ; il demande avant de supprimer le profil.
+Fae s'installe pour votre compte Windows seulement, dans `%LOCALAPPDATA%\Programs\Fae`, sans droits administrateur. Votre profil (favoris, sessions, mots de passe) est dans le même dossier. Ensuite, Fae se met à jour tout seul (voir plus bas). Fae se désinstalle depuis les réglages de Windows ; il demande avant de supprimer le profil.
+
+### Mises à jour
+
+Une fois par jour, Fae regarde si une version plus récente est sortie sur ce dépôt et la télécharge. Elle s'installe quand vous fermez Fae, ou aussitôt avec *Redémarrer Fae* ; vos onglets reviennent et votre profil est gardé. Chaque version est signée : avant de lancer un installateur, Fae le vérifie avec la clé publique qu'il contient (`src/self-update.h`). Un fichier modifié en route, ou sur GitHub, est refusé. *Réglages › Général › Plus d'options* contient l'interrupteur et *Vérifier les mises à jour*. Un dossier compilé par vous ne se met jamais à jour.
+
+La version 0.3.2161 ne sait pas encore le faire : lancez une fois le nouvel installateur.
 
 Fae apparaît ensuite dans la liste des navigateurs par défaut de Windows. Vous seul pouvez l'y choisir.
 
@@ -110,7 +117,8 @@ py -3.12 tests\logo\run_tests.py       # un seul dessin du logo dans tout le pro
 
 ## Limites connues
 
-- Fae ne se met pas à jour tout seul : suivez les [versions](https://github.com/peredchicago/fae/releases/latest) et lancez le nouvel installateur. Microsoft met à jour le moteur WebView2.
+- Fae ne se met à jour qu'en se fermant : une fenêtre laissée ouverte des semaines garde sa version. Microsoft met à jour le moteur WebView2.
+- Tampermonkey s'installe, mais ses scripts ne tournent pas : WebView2 ne donne pas aux extensions la fonction qu'il lui faut. Fae exécute lui-même les scripts simples.
 - Fae n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 - Certaines extensions Chrome ne marchent pas, ou pas entièrement : WebView2 ne leur donne pas tout ce que donne Chrome.
 - `prototype.log`, à côté de `fae.exe`, garde le nom des sites ouverts hors fenêtre privée, jamais la page ni la recherche : 1 Mo, puis un ancien fichier. Il ne quitte pas votre PC ; effacer vos données de navigation le supprime.
@@ -135,7 +143,7 @@ Fae est un fork de [valsbrowser](https://github.com/VALXXII/valsbrowser), de Val
 |---|---|
 | **Vient de valsbrowser** | la fenêtre native et son dessin Direct2D, les onglets, la vue partagée, les profils, le coffre de mots de passe, l'import depuis un autre navigateur, les favoris, les téléchargements, l'impression, le son par site |
 | **Ajouté dans Fae** | le déchargement des onglets et les réglages de mémoire, les extensions du Chrome Web Store, les scripts utilisateur, la traduction, le mode lecture, le panneau latéral, le pont vers un agent, une nouvelle interface et ses pages d'accueil |
-| **Retiré** | le chat, les agents intégrés, les annotations de pages, les mises à jour automatiques |
+| **Retiré** | le chat, les agents intégrés, les annotations de pages, l'ancien système de mise à jour (Fae a le sien) |
 | **Changé** | le moteur de recherche de départ : Google au lieu de DuckDuckGo |
 
 Ce dépôt part d'une copie propre : l'historique antérieur n'y est pas.

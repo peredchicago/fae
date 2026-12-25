@@ -73,13 +73,17 @@
 #include <shlobj.h>
 #include <atomic>
 #include <thread>
-// Self-update host integration is compiled into identity-stamped builds only
-// (tools/release/build.py defines BROWSER_HAS_BUILD_INFO). Unstamped builds and the
-// native fixtures that include this file keep the portable, update-free behaviour.
-// Fae has no self-update: nothing is installed by the browser. Identity-stamped builds (tools/release/build.py) only carry their version.
+// Identity-stamped builds (tools/release/build.py) carry their version and the releases an installed copy follows
+// (src/self-update-host.h). Unstamped builds and the native fixtures that include this file have neither.
 #ifdef BROWSER_HAS_BUILD_INFO
 #include "build-info.h"
+#else
+#define BROWSER_UPDATE_REPO_WIDE L""
+#define BROWSER_VERSION_TEXT "0"
+#define BROWSER_VERSION_WIDE L"0"
 #endif
+#include <tlhelp32.h>
+#include "self-update.h"
 // Annotation mode (src/annotation-mode.h): identity-stamped builds that ship the MCP bridge. Dev / preview builds have
 // it; a --channel release build only when it opts in with BROWSER_RELEASE_ANNOTATIONS, which the release pipeline
 // (tools/release/build.py) passes only once the bridge is in the payload (assets\bin) and published to <root>\bin by the
@@ -2979,7 +2983,8 @@ void ApplyDirection(){
     if(paper){DeleteObject(paper);paper=CreateSolidBrush(BG());if(window)SetClassLongPtrW(window,GCLP_HBRBACKGROUND,(LONG_PTR)paper);}
     if(window&&!halted){if(address)InvalidateRect(address,nullptr,TRUE);chrome.bandShown=BandShown();Layout();RefreshTools();InvalidateRect(window,nullptr,FALSE);}
 }
-void LoadSettings(){if(smoke)return;std::string bytes;{ProfileStore::Lock lock(dataDir);ProfileStore::ReadAll(settingsFile,bytes);}std::istringstream in(bytes);settings=BrowserSettings::Read(in);settingsBase=settings;ApplyDirection();ApplyLayout();}
+void SelfUpdateSetting();
+void LoadSettings(){if(smoke)return;std::string bytes;{ProfileStore::Lock lock(dataDir);ProfileStore::ReadAll(settingsFile,bytes);}std::istringstream in(bytes);settings=BrowserSettings::Read(in);SelfUpdateSetting();settingsBase=settings;ApplyDirection();ApplyLayout();}
 // Download folder: the chosen one, else the system Downloads folder.
 std::wstring SystemDownloadFolder(){PWSTR known=nullptr;std::wstring path;if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads,0,nullptr,&known))&&known)path=known;CoTaskMemFree(known);return path;}
 std::wstring EffectiveDownloadFolder(){return settings.downloadFolder.empty()?SystemDownloadFolder():settings.downloadFolder;}
@@ -3165,6 +3170,7 @@ bool ClearOnExitAndClose(){
 // install handoff (closeWithoutPrompt), a close already under way (clear on exit), or a
 // WM_CLOSE arriving while the question is open.
 bool closeWithoutPrompt=false;
+bool selfUpdateRestart=false;   // src/self-update-host.h: « Redémarrer Fae » for an update (the session is kept, the number of tabs not asked about)
 bool ConfirmWindowClose(){
     static bool asking=false;if(asking)return false;
     if(smoke||halted||closeWithoutPrompt||exitClear!=ExitClear::Idle||!settings.confirmCloseTabs)return true;
@@ -3869,6 +3875,7 @@ void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const 
 #include "fae-tools.h"   // Page tools, side panel, profile copies
 #include "adblock-rest.h"   // The ad blocker's process sleeps once installed
 #include "settings-tab.h"   // « Réglages » is a tab
+#include "self-update-host.h"   // Fae kept up to date
 void KeepPinnedTab(const std::shared_ptr<Tab>& t){
     namespace CT=NativeChrome::ContextToast;CT::Spec s;s.automationId=L"PinnedCloseToast";s.subject=L"tab";s.icon=CT::Icon::Info;s.message=TR(toast_pinned_close);s.action=TR(pinned_close_anyway);s.durationMs=6000;
     std::weak_ptr<Tab> weak=t;contextToast.Show(s,PageScreenRect(),[weak](bool acted){if(!acted)return;if(auto tab=weak.lock()){const int i=TabIndexOf(tab);if(i>=0)CloseAt(i);}});Log(L"TABS pinned tab kept (close asked)");
@@ -3917,6 +3924,7 @@ void SettingChanged(BrowserSettings::Change change){
     case Change::AdBlock:ApplyAdBlock();break;   // on / off, and which one
     case Change::YouTubeCap:ApplyYouTubeCap();break;
     case Change::ExtensionUpdates:ExtensionUpdatesSwitched();break;
+    case Change::FaeUpdates:FaeUpdatesSwitched();break;
     case Change::MemorySaver:ApplyMemorySaver();break;
     case Change::HermesBridge:HermesSettingChanged();break;
     case Change::NewTabPage:case Change::Homepage:ApplyNewTabPage();break;
@@ -4001,6 +4009,7 @@ void CreateSettingsPanel(){
         hooks.extensions=ExtensionItems;hooks.extensionAction=ExtensionAction;hooks.extensionCommand=ExtensionSettingsCommand;hooks.themeName=ThemeName;hooks.extensionsChecked=ExtensionsChecked;}
     hooks.clearOnExitNote=[]{return ClearOnExitNote();};   // owner decision B
     SettingsPageHooks(hooks);
+    hooks.faeUpdates=FaeUpdatesNow;hooks.faeUpdateCommand=[](int what){if(what==NativeChrome::SettingsUI::FaeRestartHit)Defer(SelfUpdateRestart);else CheckFaeUpdate(true);};
     // Autorisations › « Zoom par site » (src/site-zoom.h)
     hooks.siteZooms=[]{std::vector<std::pair<std::wstring,int>> out;for(const auto& [host,f]:SiteZooms())out.push_back({host,SiteZoom::Percent(f)});return out;};
     hooks.removeSiteZoom=[](const std::wstring& host){ResetSiteZoom(host);};
@@ -7288,7 +7297,7 @@ case CaptureSavedMessage:CaptureSavedArrived(l);return 0;
 // relaunch or the next start. Release also gives up this window's open marker inside the profile lock.
 case WM_ACTIVATEAPP:if(!w)contentTransition.Cancel();break; /* another application came to the foreground */
 case WM_ENDSESSION:if(w)EndSession();return 0;
-case WM_CLOSE:OuterDragEnd(true);BandDragEnd(true);if(!CloseWindowAllowed())return 0;windowClosing=true;StopDownloadsOnClose();popups.CancelAll(); /* pending window.open requests: settled before the profiles close */contentTransition.Cancel();SaveSession();SaveHistoryNow();HistoryFront(true);ProfilesClosing();if(!smoke&&!privateWindow&&!windowId.empty()&&WindowSessions::Release(dataDir,windowId,closeWithoutPrompt||!sessionReady,windowLive,ClosedWindowText()))Log(L"WINDOW closed among others: session set aside to reopen");SaveDownloads();if(!bookmarksSaveFailed)SaveBookmarks();if(!ClearOnExitAndClose())DestroyWindow(h);return 0;
+case WM_CLOSE:OuterDragEnd(true);BandDragEnd(true);if(!CloseWindowAllowed())return 0;windowClosing=true;StopDownloadsOnClose();popups.CancelAll(); /* pending window.open requests: settled before the profiles close */contentTransition.Cancel();SaveSession();SaveHistoryNow();HistoryFront(true);ProfilesClosing();if(!smoke&&!privateWindow&&!windowId.empty()&&WindowSessions::Release(dataDir,windowId,closeWithoutPrompt||selfUpdateRestart||!sessionReady,windowLive,ClosedWindowText()))Log(L"WINDOW closed among others: session set aside to reopen");SaveDownloads();if(!bookmarksSaveFailed)SaveBookmarks();if(!ClearOnExitAndClose())DestroyWindow(h);return 0;
 case WM_DESTROY:HermesBridgeStop();contentTransition.Destroy();StopEngineStart();accessibility.Detach();DisposeElementSurfaces();
     KillTimer(h,MotionTimerId);motionDeadline.reset();frameClock.Stop();frameClockReady=false;popups.CancelAll();for(auto&t:pages){t->closed=true;t->favicon.Close();if(t->controller.p)t->controller->Close();}pages.clear();KeepsAtExit(); /* a « Conserver » under way: its file gets its path, nothing hidden is left */ScrollbarDestroy();PostQuitMessage(0);return 0;
 }if(msg>=0xC000&&msg==HermesSettingMessage()){HermesSettingRead();return 0;}
@@ -7425,7 +7434,7 @@ void EngineReady(){
     LPWSTR version=nullptr;if(Check(environment->get_BrowserVersionString(&version),L"get_BrowserVersionString")&&version){Log(L"RUNTIME "+std::wstring(version));if(const auto floor=WR::RuntimeFloorLog(version);!floor.empty())Log(floor); /* log only: no floor is enforced (src/webview2-runtime.h) */CoTaskMemFree(version);}
     if(restoreNotice){if(restoreNotice==1)Tell(L"BackupToast",TR(backup_restored));else Tell(L"BackupToast",TR(backup_restore_failed),L"",true);restoreNotice=0;}
     DeferAfter(60000,[]{BackupDaily();});
-    WatchExtensionUpdates();
+    WatchExtensionUpdates();WatchFaeUpdates();
     RestoreSession();if(debugSandboxAtStart&&!smoke)Defer([]{OpenSandbox();});
     HermesBridgeSync();
 }
@@ -7441,16 +7450,18 @@ std::wstring RelaunchArgs(std::wstring args,bool isPrivate,const std::wstring& i
     if(!isPrivate&&!id.empty())args+=(args.empty()?L"":L" ")+std::wstring(L"--restore-window ")+id;
     return args;
 }
+std::wstring RelaunchLine(){return RelaunchArgs(ProfileArgs::ForRelaunch(launchArgs),privateWindow,windowId)+(launchArgs.find(L"--profile ")==std::wstring::npos?ProfileArgument():L"")+(plumeRelaunch?L"":L" --webview2-recovered");}
 bool StartRelaunchedInstance(){
     std::wstring exe(32768,L'\0');DWORD n=GetModuleFileNameW(nullptr,exe.data(),(DWORD)exe.size());if(!n||n>=exe.size())return false;exe.resize(n);
     // Same mode (--private is in launchArgs) and, for a normal window, the SAME session: its open marker
     // was given up at close (WindowSessions::Release), so the new instance adopts exactly this id.
-    std::wstring command=L"\""+exe+L"\" "+RelaunchArgs(ProfileArgs::ForRelaunch(launchArgs),privateWindow,windowId)+(launchArgs.find(L"--profile ")==std::wstring::npos?ProfileArgument():L"")+(plumeRelaunch?L"":L" --webview2-recovered");STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+    std::wstring command=L"\""+exe+L"\" "+RelaunchLine();STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
     if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,base.c_str(),&si,&pi)){Log(L"WEBVIEW2 RECOVERY relaunch failed "+std::to_wstring(GetLastError()));return false;}
     AllowSetForegroundWindow(pi.dwProcessId);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);Log(plumeRelaunch?L"PLUME relaunched after close":L"WEBVIEW2 RECOVERY relaunched after close");return true;
 }
 bool RelaunchBrowser(){engineRelaunchPending=true;return true;}
 void RunPendingRelaunch(){
+    if(SelfUpdatePlace(engineRelaunchPending,engineRelaunchPending?RelaunchLine():L""))return;   // the installer opens Fae again
     if(!engineRelaunchPending)return;engineRelaunchPending=false;
     if(!StartRelaunchedInstance())MessageBoxW(nullptr,TR(relaunch_failed),L"Fae",MB_OK|MB_ICONINFORMATION);
 }
@@ -8284,6 +8295,7 @@ int WINAPI wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR args,int show){
 #ifndef BROWSER_CHANNEL_RELEASE
     // SEC-12: test switches exist in dev builds only and are read before --single-argument only (LaunchArgs::Has).
     const std::vector<std::wstring> tokens=argv&&argc>1?std::vector<std::wstring>(argv+1,argv+argc):std::vector<std::wstring>{};
+    SelfUpdateTest(LaunchArgs::ValueOf(tokens,L"--self-update-releases"));   // tests: a loopback stand-in for the releases
     ExtensionUpdateTest(LaunchArgs::ValueOf(tokens,L"--extension-update-service"),LaunchArgs::Has(tokens,L"--extension-update-cut"));   // tests: a loopback stand-in for the store
     importRootsOverride=LaunchArgs::ValueOf(tokens,L"--import-sources");importHold=LaunchArgs::ValueOf(tokens,L"--import-hold"); /* tests: import from synthetic roots only */
     qaDrawerStays=LaunchArgs::Has(tokens,L"--qa-drawer-stays");   // QA: drawer kept while the app is not in the foreground
@@ -8302,6 +8314,7 @@ int WINAPI wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR args,int show){
     const UiLanguage::Loaded uiLanguage=UiLanguage::Load(dataDir);I18n::SetForProcess(uiLanguage.locale);
     // This copy among the browsers Windows offers, or no longer (src/switchover.h): no profile touched, no window.
     if(const bool add=wcsstr(args,L"--register-default")!=nullptr;add||wcsstr(args,L"--unregister-default")){const int code=Switchover::RegisterDefault(base,add);CoUninitialize();return code;}
+    if(SelfUpdateAtStart(args?args:L"")){CoUninitialize();return 0;}
     const Onboarding::Reason onboardingReason=OnboardingReason(args); // before the registry exists: first run or --onboarding (src/onboarding-integration.h)
     SelectProfile(args); // after the forward: a forwarded launch never touches this folder's profiles (review M5)
     // Fae: Brave's « Default » profile into this profile, then exit without a window (src/browser-import-integration.h).

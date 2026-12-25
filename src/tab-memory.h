@@ -285,7 +285,7 @@ bool windowLeaveAsking=false,windowLeaveAgreed=false;
 void WindowConfirmLeave(std::shared_ptr<std::vector<std::shared_ptr<Tab>>> stay,size_t k){
     while(k<stay->size()&&((*stay)[k]->closed||!TabMayObject((*stay)[k])))++k;
     if(k>=stay->size()){windowLeaveAsking=false;windowLeaveAgreed=true;PostMessageW(window,WM_CLOSE,0,0);return;}
-    TabConfirmLeave((*stay)[k],[stay,k](bool leaves){if(leaves)WindowConfirmLeave(stay,k+1);else{windowLeaveAsking=false;Log(L"TABS window close cancelled: a page has work under way");}});
+    TabConfirmLeave((*stay)[k],[stay,k](bool leaves){if(leaves)WindowConfirmLeave(stay,k+1);else{windowLeaveAsking=false;SelfUpdateStays();Log(L"TABS window close cancelled: a page has work under way");}});
 }
 // WM_CLOSE: true while the pages of this profile are asked; WM_CLOSE comes again once all agree.
 bool WindowAskLeave(){

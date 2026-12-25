@@ -3,6 +3,8 @@
 ; For the current Windows account only: no administrator rights, no service, nothing started with Windows.
 ; The profile lives next to fae.exe, as in a folder built from the sources: an update replaces the program's files
 ; and leaves the profile alone; uninstalling keeps it unless the person says otherwise.
+; /FAEUPDATE=<folder>: started by Fae itself as it closes (src/self-update-host.h). It waits for Fae to be gone, closes
+; nothing, and opens Fae again when a command line was left in updates\reopen.txt, whether the update went well or not.
 #ifndef Build
   #error Build is missing: use tools/release/package.py
 #endif
@@ -75,11 +77,133 @@ Name: "{userdesktop}\{code:LinkName}"; Filename: "{app}\fae.exe"; WorkingDir: "{
 Filename: "{app}\fae.exe"; Parameters: "--register-default"; Flags: runhidden waituntilterminated; Check: MayRegister
 Filename: "{app}\fae.exe"; Description: "{cm:LaunchProgram,Fae}"; Flags: nowait postinstall skipifsilent
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\updates"
+
 [UninstallRun]
 ; Leaves the registration alone when it belongs to another copy of Fae.
 Filename: "{app}\fae.exe"; Parameters: "--unregister-default"; Flags: runhidden waituntilterminated; RunOnceId: "unregister"
 
 [Code]
+function CreateMutexW(Security: LongWord; Owner: LongBool; Name: String): THandle; external 'CreateMutexW@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): LongBool; external 'CloseHandle@kernel32.dll stdcall';
+
+var
+  Installing: THandle;
+  Kept: String;   { where the version being replaced waits, until the new one is whole }
+
+function UpdatedFolder: String;
+begin
+  Result := RemoveQuotes(ExpandConstant('{param:FAEUPDATE|}'));
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if UpdatedFolder <> '' then Installing := CreateMutexW(0, False, 'Local\Fae.Installing');
+end;
+
+{ The program files as they are, moved or copied to updates\old: Inno does not give back what it replaced or deleted.
+  assets\ moves last and in one go: a file in use there stops everything before anything has changed. }
+procedure CopyAll(Mask, Source, Target: String);
+var
+  Found: TFindRec;
+begin
+  if not FindFirst(Source + '\' + Mask, Found) then Exit;
+  try
+    repeat
+      if (Found.Attributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+        if not CopyFile(Source + '\' + Found.Name, Target + '\' + Found.Name, False) then Log('Not copied: ' + Found.Name);
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+procedure CopyProgram(Source, Target: String);
+begin
+  CopyAll('*-LICENSE.txt', Source, Target);
+  CopyAll('*-NOTICE.txt', Source, Target);
+  CopyAll('WebView2Loader.dll', Source, Target);
+  CopyAll('version.json', Source, Target);
+  CopyAll('fae.exe', Source, Target);
+end;
+
+function Moved(Source, Target: String): Boolean;
+var
+  Tries: Integer;
+begin
+  Result := False;
+  for Tries := 1 to 20 do
+  begin
+    Result := RenameFile(Source, Target);
+    if Result then Exit;
+    Sleep(250);
+  end;
+end;
+
+function KeepOld(App: String): Boolean;
+var
+  Old: String;
+begin
+  Result := True;
+  Old := App + '\updates\old';
+  { Still there: an update was cut short (power). That one is the whole version, not what the cut left behind. }
+  if not (DirExists(Old + '\assets') and FileExists(Old + '\fae.exe')) then
+  begin
+    if not FileExists(App + '\fae.exe') or not DirExists(App + '\assets') then Exit;
+    DelTree(Old, True, True, True);
+    Result := ForceDirectories(Old);
+    if Result then CopyProgram(App, Old);
+    Result := Result and FileExists(Old + '\fae.exe') and FileExists(Old + '\WebView2Loader.dll') and FileExists(Old + '\version.json');
+    Result := Result and SaveStringToFile(App + '\updates\installing', '', False) and Moved(App + '\assets', Old + '\assets');
+    if not Result then
+    begin
+      DeleteFile(App + '\updates\installing');
+      DelTree(Old, True, True, True);
+      Exit;
+    end;
+  end;
+  SaveStringToFile(App + '\updates\installing', '', False);
+  Kept := Old;
+end;
+
+procedure DropOld(App: String);
+begin
+  DeleteFile(App + '\updates\installing');
+  DelTree(Kept, True, True, True);
+  Kept := '';
+end;
+
+procedure GiveBackOld;
+var
+  App: String;
+begin
+  if Kept = '' then Exit;
+  App := ExtractFileDir(ExtractFileDir(Kept));
+  Log('The new version did not go in: the former one is put back');
+  DelTree(App + '\assets', True, True, True);
+  if not Moved(Kept + '\assets', App + '\assets') then
+  begin
+    Log('assets could not be put back');
+    Exit;
+  end;
+  CopyProgram(Kept, App);
+  DropOld(App);
+end;
+
+{ The mutex goes first: a Fae opened from here on starts by itself, one opened before has left its command line. }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  GiveBackOld;
+  if UpdatedFolder = '' then Exit;
+  if Installing <> 0 then CloseHandle(Installing);
+  if FileExists(UpdatedFolder + '\updates\reopen.txt') then
+    Exec(UpdatedFolder + '\fae.exe', '--after-update', UpdatedFolder, SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 function Installed: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\unins000.exe'));
@@ -117,7 +241,10 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Path: String;
 begin
+  { By hand, with a file in use, Windows' own retry box takes over; by itself, nothing has changed yet: Fae goes on as it was. }
+  if (CurStep = ssInstall) and not KeepOld(ExpandConstant('{app}')) and (UpdatedFolder <> '') then Abort;
   if CurStep <> ssPostInstall then Exit;
+  if Kept <> '' then DropOld(ExpandConstant('{app}'));
   Path := ExpandConstant('{app}\ui-language');
   if not FileExists(Path) then
     SaveStringToFile(Path, 'browser-ui-language 1' + #10 + 'language=' + ActiveLanguage + #10, False);
@@ -136,6 +263,20 @@ begin
   except
     Result := True;
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Tries: Integer;
+begin
+  Result := '';
+  if UpdatedFolder = '' then Exit;
+  for Tries := 1 to 300 do
+  begin
+    if not FaeOpen then Exit;
+    Sleep(200);
+  end;
+  Result := CustomMessage('FaeRunning');
 end;
 
 function InitializeUninstall: Boolean;

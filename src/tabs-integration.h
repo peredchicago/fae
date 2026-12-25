@@ -121,7 +121,7 @@ int CloseWindowNote(){
 // The window's state when it closes among others: tabs, active tab, split views, titles and place. Empty (nothing set
 // aside): a private window, the smoke runs, a session never ready, a stopped engine, the update's install handoff.
 std::string ClosedWindowText(){
-    if(smoke||privateWindow||!sessionReady||halted||closeWithoutPrompt||!window||pages.empty()||pages.size()>128)return {};
+    if(smoke||privateWindow||!sessionReady||halted||closeWithoutPrompt||selfUpdateRestart||!window||pages.empty()||pages.size()>128)return {};
     BrowserSession::State state;const int own=OwnCount();std::vector<std::string> titles;   // without Hermès' tabs
     for(int i=0;i<own;++i){auto& tab=pages[i];if(tab->settingsPage)continue; /* « Réglages » is not kept */state.urls.push_back(tab->home?"":Utf8(tab->uri));titles.push_back(Utf8(tab->title));}
     if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();

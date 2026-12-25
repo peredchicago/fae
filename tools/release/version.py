@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SERIES = (0, 3)  # bump the series by editing this line; N keeps growing anyway.
 APP_ICONS = {'release': 'live', 'dev': 'preview'}
-RELEASED = 2161   # the build number of the latest release: raised for each one
+RELEASED = 2174   # the build number of the latest release: raised for each one
 MAIN_REFS = ('origin/main', 'main')
 
 

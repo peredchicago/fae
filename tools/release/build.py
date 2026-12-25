@@ -25,7 +25,7 @@ import parallel_compile  # noqa: E402
 BIN = ROOT / 'tools/w64devkit/bin'
 SDK = ROOT / 'deps/webview2/build/native'
 THORVG = ROOT / 'build/lottie-backend/src/libthorvg-1.a'
-DEFAULT_REPO = ''   # no update feed: Fae is not updated by itself (the setup stub gets none either)
+DEFAULT_REPO = 'peredchicago/fae'   # where an installed Fae looks for its next version (src/self-update-host.h)
 
 BROWSER_SOURCES = ['src/main.cpp', 'src/native-lottie.cpp']
 BROWSER_LIBS = ['-lole32', '-luuid', '-lcomctl32', '-lshlwapi', '-lgdi32', '-ld2d1', '-ldwrite',
@@ -180,7 +180,7 @@ def main() -> int:
     p.add_argument('--build', type=int, help='override build number (default: git rev-list --count HEAD)')
     p.add_argument('--commit')
     p.add_argument('--preview', action='store_true', help='no setup stub')
-    p.add_argument('--update-repo', default=DEFAULT_REPO, help='kept empty: Fae has no update feed')
+    p.add_argument('--update-repo', default=DEFAULT_REPO, help='owner/name of the releases an installed Fae follows; empty: none')
     p.add_argument('--no-annotations', action='store_true',
                    help='accepted for the build command of the Fae passes: the annotation mode no longer exists')
     p.add_argument('--jobs', type=int, default=0,

@@ -279,6 +279,7 @@ struct State {
     bool httpsOnly = false;        // upgrade to https, warn before an http-only site
     bool blockThirdPartyCookies = false;
     bool extensionUpdates = true;  // the store's extensions looked at once a day (src/extension-update.h)
+    bool faeUpdates = true;        // Fae itself, once a day (src/self-update-host.h)
     bool cleanLinks = true;        // tracking parameters dropped from the links opened and copied
     bool memorySaver = true;       // background tabs ask the engine to trim memory
     // « Mode Plume »: the least memory. Only the tab on screen keeps its page; a tab left is unloaded and
@@ -309,7 +310,7 @@ struct State {
                sleepMinutes == o.sleepMinutes && zoomPercent == o.zoomPercent && customSearch == o.customSearch &&
                newTabPage == o.newTabPage && homepage == o.homepage && tabPosition == o.tabPosition &&
                confirmCloseTabs == o.confirmCloseTabs && closeWithLastTab == o.closeWithLastTab && adBlock == o.adBlock && adBlocker == o.adBlocker && youtubeCap == o.youtubeCap &&
-               httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
+               httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
                muteBackground == o.muteBackground && autoplay == o.autoplay && grayscaleText == o.grayscaleText &&
                bookmarksBar == o.bookmarksBar && tabsPosition == o.tabsPosition && direction == o.direction && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
                annotationConnectPrompt == o.annotationConnectPrompt && annotationConnectDeclines == o.annotationConnectDeclines &&
@@ -320,7 +321,7 @@ struct State {
 enum class Change { Engine, RestoreTabs, DownloadFolder, AskWhereToSave, ReduceMotion,
                     SearchSuggestions, Tracking, Passwords, Autofill, ClearOnExit, Sleep, Zoom,
                     CustomSearch, NewTabPage, Homepage, TabPosition, ConfirmCloseTabs, CloseWithLastTab,
-                    AdBlock, YouTubeCap, ExtensionUpdates, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground, Autoplay, BookmarksBar, GrayscaleText,
+                    AdBlock, YouTubeCap, ExtensionUpdates, FaeUpdates, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground, Autoplay, BookmarksBar, GrayscaleText,
                     AnnotationConnectPrompt, DefaultBrowserLater, TabsPosition, FocusMode,
                     AnnotationRetention,   // Réglages › Annotations · B: « Garder les annotations terminées »
                     UiDirection,           // Réglages › Apparence › Disposition: the direction and the tabs' place, chosen as one
@@ -378,6 +379,7 @@ inline void Write(std::ostream& out, const State& s) {
         << "https-only=" << (s.httpsOnly ? 1 : 0) << '\n'
         << "block-third-party-cookies=" << (s.blockThirdPartyCookies ? 1 : 0) << '\n'
         << "extension-updates=" << (s.extensionUpdates ? 1 : 0) << '\n'
+        << "fae-updates=" << (s.faeUpdates ? 1 : 0) << '\n'
         << "clean-links=" << (s.cleanLinks ? 1 : 0) << '\n'
         << "memory-saver=" << (s.memorySaver ? 1 : 0) << '\n'
         << "plume=" << (s.plume ? 1 : 0) << '\n'
@@ -434,6 +436,7 @@ inline State Read(std::istream& in) {
         else if (key == "youtube-cap") flag(value, s.youtubeCap);
         else if (key == "https-only") flag(value, s.httpsOnly);
         else if (key == "extension-updates") flag(value, s.extensionUpdates);
+        else if (key == "fae-updates") flag(value, s.faeUpdates);
         else if (key == "clean-links") flag(value, s.cleanLinks);
         else if (key == "block-third-party-cookies") flag(value, s.blockThirdPartyCookies);
         else if (key == "memory-saver") flag(value, s.memorySaver);

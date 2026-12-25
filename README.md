@@ -60,6 +60,7 @@ The screenshots show a new profile and invented pages.
 
 - the pages you open and your search engine: Google by default, another one in the settings;
 - the Chrome Web Store, to update your extensions;
+- GitHub, once a day, to see whether a new version of Fae is out (installed copies only; can be turned off);
 - Google Translate, only when you ask for a page to be translated;
 - the sites of the bookmarks you import, for their icons, and the site of a playing sound, for its cover picture;
 - Microsoft, through the WebView2 engine: SmartScreen checks, engine updates and diagnostics follow Microsoft's rules and your Windows settings.
@@ -69,7 +70,13 @@ The screenshots show a new profile and invented pages.
 1. Download [Fae-Setup.exe](https://github.com/peredchicago/fae/releases/latest/download/Fae-Setup.exe) (Windows 10 or 11, 64-bit).
 2. Open it. Fae is not signed, so Windows may show a warning: *More info*, then *Run anyway*. The [release page](https://github.com/peredchicago/fae/releases/latest) gives the file's SHA-256 so you can check it first.
 
-Fae is installed for your Windows account only, in `%LOCALAPPDATA%\Programs\Fae`, without administrator rights. Your profile (bookmarks, sessions, passwords) is in the same folder. To update, run the new installer: the profile is kept. Uninstall Fae from the Windows settings; it asks before deleting the profile.
+Fae is installed for your Windows account only, in `%LOCALAPPDATA%\Programs\Fae`, without administrator rights. Your profile (bookmarks, sessions, passwords) is in the same folder. Fae then keeps itself up to date (see below). Uninstall Fae from the Windows settings; it asks before deleting the profile.
+
+### Updates
+
+Once a day, Fae asks this repository's releases for a newer version and downloads it. It installs when you close Fae, or at once with *Restart Fae*; your tabs come back and your profile is kept. Each version is signed: before running an installer, Fae checks it against the public key it carries (`src/self-update.h`), so a file changed on the way, or on GitHub, is refused. *Settings › General › More options* has the switch and *Check for updates*. A folder you built yourself never updates.
+
+Version 0.3.2161 does not have this yet: run the new installer once.
 
 Fae then appears in Windows' list of default browsers. Only you can choose it there.
 
@@ -110,7 +117,8 @@ py -3.12 tests\logo\run_tests.py       # one single drawing of the logo in the w
 
 ## Known limits
 
-- Fae does not update itself: watch the [releases](https://github.com/peredchicago/fae/releases/latest) and run the new installer. The WebView2 engine is updated by Microsoft.
+- Fae only updates when it closes: a window left open for weeks stays on its version. The WebView2 engine is updated by Microsoft.
+- Tampermonkey installs but its scripts do not run: WebView2 does not give extensions the function it needs. Fae runs simple user scripts itself.
 - Fae is not signed: Windows may show a warning the first time it runs.
 - Some Chrome extensions do not work, or only in part: WebView2 does not give them everything Chrome does.
 - `prototype.log`, next to `fae.exe`, keeps the names of the sites opened outside private windows, never the page or the search: 1 MB, then one older file. It never leaves your PC; clearing your browsing data deletes it.
@@ -136,7 +144,7 @@ Fae is a fork of [valsbrowser](https://github.com/VALXXII/valsbrowser) by Valent
 |---|---|
 | **From valsbrowser** | the native window and its Direct2D drawing, tabs, split view, profiles, password vault, import from another browser, bookmarks, downloads, printing, sound per site |
 | **Added in Fae** | tab unloading and memory presets, Chrome Web Store extensions, user scripts, translation, reader mode, side panel, the bridge for an agent, new interface and home pages |
-| **Removed** | the chat, the built-in agents, page annotations, automatic updates |
+| **Removed** | the chat, the built-in agents, page annotations, the original updater (Fae has its own) |
 | **Changed** | the default search engine: Google instead of DuckDuckGo |
 
 This repository starts from a clean copy, so the earlier history is not here.

@@ -348,7 +348,7 @@ bool OpenSessionTabHere(const std::wstring& id, const std::wstring& session, int
 // the user or the workspace never got ready; otherwise WindowSessions::Release removes it only when another
 // window of that profile is open (else it stays, for the next start).
 void DisposeParkedWorkspaces() {
-    for (auto* w : LiveWorkspaces()) if (w != activeWorkspace) DisposeWorkspace(*w, closeWithoutPrompt || !w->started || !w->s.sessionReady);
+    for (auto* w : LiveWorkspaces()) if (w != activeWorkspace) DisposeWorkspace(*w, closeWithoutPrompt || selfUpdateRestart || !w->started || !w->s.sessionReady);
 }
 // L1: a parked workspace's title changes publish ITS sidecar (the timer runs in each dirty owner's scope).
 void MarkWorkspacePublish() { if (globalsWorkspace) globalsWorkspace->publishDirty = true; }
