@@ -30,6 +30,10 @@ SetupIconFile=..\..\src\icons\browser-live.ico
 UninstallDisplayIcon={app}\fae.exe
 UninstallDisplayName=Fae
 WizardStyle=modern dynamic
+WizardImageFile=wizard.png
+WizardImageFileDynamicDark=wizard.png
+WizardSmallImageFile=wizard-small.png
+WizardSmallImageFileDynamicDark=wizard-small.png
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
@@ -44,6 +48,8 @@ en.FaeRunning=Fae is open. Close it, then try again.
 fr.FaeRunning=Fae est ouvert. Fermez-le, puis réessayez.
 en.DeleteProfile=Also delete your bookmarks, history, passwords and settings?%n%nThey are in %1.%nChoose No to find them again if you reinstall Fae.
 fr.DeleteProfile=Supprimer aussi vos favoris, votre historique, vos mots de passe et vos réglages ?%n%nIls sont dans %1.%nChoisissez Non pour les retrouver si vous réinstallez Fae.
+en.ProfileLeft=Some of your data could not be deleted: a program is still using it. Delete this folder yourself:%n%n%1
+fr.ProfileLeft=Une partie de vos données n'a pas pu être supprimée : un programme l'utilise encore. Supprimez vous-même ce dossier :%n%n%1
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -83,12 +89,14 @@ end;
 function LinkName(Param: String): String;
 var
   Link, Target: String;
+  Shell: Variant;
 begin
   Result := 'Fae';
   Link := ExpandConstant('{userprograms}\Fae.lnk');
   if not FileExists(Link) then Exit;
   try
-    Target := CreateOleObject('WScript.Shell').CreateShortcut(Link).TargetPath;
+    Shell := CreateOleObject('WScript.Shell');
+    Target := Shell.CreateShortcut(Link).TargetPath;
     if FileExists(Target) and (CompareText(Target, ExpandConstant('{app}\fae.exe')) <> 0) then Result := 'Fae (installed)';
   except
     Log('Start menu link not readable: ' + GetExceptionMessage);
@@ -141,10 +149,18 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   App: String;
+  Tries: Integer;
 begin
   App := ExpandConstant('{app}');
   if (CurUninstallStep <> usPostUninstall) or not DirExists(App) then Exit;
   if CompareText(App, ExpandConstant('{localappdata}\Programs\Fae')) <> 0 then Exit;
-  if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteProfile'), [App]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+  if SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteProfile'), [App]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then Exit;
+  { The engine holds its files for a moment after Fae closes. }
+  for Tries := 1 to 40 do
+  begin
     DelTree(App, True, True, True);
+    if not DirExists(App) then Exit;
+    Sleep(500);
+  end;
+  SuppressibleMsgBox(FmtMessage(CustomMessage('ProfileLeft'), [App]), mbError, MB_OK, IDOK);
 end;

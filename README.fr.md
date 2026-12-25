@@ -113,6 +113,7 @@ py -3.12 tests\logo\run_tests.py       # un seul dessin du logo dans tout le pro
 - Fae ne se met pas à jour tout seul : suivez les [versions](https://github.com/peredchicago/fae/releases/latest) et lancez le nouvel installateur. Microsoft met à jour le moteur WebView2.
 - Fae n'est pas signé : Windows peut afficher un avertissement au premier lancement.
 - Certaines extensions Chrome ne marchent pas, ou pas entièrement : WebView2 ne leur donne pas tout ce que donne Chrome.
+- `prototype.log`, à côté de `fae.exe`, garde le nom des sites ouverts hors fenêtre privée, jamais la page ni la recherche : 1 Mo, puis un ancien fichier. Il ne quitte pas votre PC ; effacer vos données de navigation le supprime.
 - Pas de synchronisation entre ordinateurs.
 - Windows 64 bits seulement.
 - Le client du pont Hermès n'est pas dans ce dépôt.
