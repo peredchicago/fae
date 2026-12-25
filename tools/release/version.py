@@ -3,7 +3,8 @@
 The build number N is the number of commits reachable from HEAD
 (`git rev-list --count HEAD`). On main, which only grows by merges and is never
 force-pushed, every later state contains every earlier one, so N increases
-strictly in merge order. It never compares git hashes. The version is
+strictly in merge order. A clone with a shorter history (the public repository) takes the
+number of its latest release instead, RELEASED. It never compares git hashes. The version is
 "<major>.<minor>.<N>" and the release tag "v<version>".
 
 CI must check out with full history (fetch-depth: 0); a shallow clone would give
@@ -24,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SERIES = (0, 3)  # bump the series by editing this line; N keeps growing anyway.
 APP_ICONS = {'release': 'live', 'dev': 'preview'}
+RELEASED = 2161   # the build number of the latest release: raised for each one
 MAIN_REFS = ('origin/main', 'main')
 
 
@@ -37,7 +39,7 @@ def identity(build: int | None = None, commit: str | None = None,
     if build is None:
         if git('rev-parse', '--is-shallow-repository', repo=repo) == 'true':
             raise SystemExit('Shallow clone: the build number would be wrong. Fetch full history.')
-        build = int(git('rev-list', '--count', 'HEAD', repo=repo))
+        build = max(RELEASED, int(git('rev-list', '--count', 'HEAD', repo=repo)))
     if commit is None:
         commit = git('rev-parse', 'HEAD', repo=repo)
     if not (0 < build < 65535):

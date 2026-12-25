@@ -6,7 +6,7 @@ Report it privately, with "Report a vulnerability" in the repository's Security 
 
 ## Supported versions
 
-Only the latest version is supported. Fae does not update itself: a fix needs a new build.
+Only the latest version is supported. Fae does not update itself: install the latest release to get a fix.
 
 ## Scope
 
