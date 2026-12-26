@@ -1,4 +1,4 @@
-// « Réglages », the tab's page (src/settings-panel.h), with SYNTHETIC hooks: its ten sections (at most six lines at
+// « Réglages », the tab's page (src/settings-panel.h), with SYNTHETIC hooks: its eleven sections (at most six lines at
 // first sight, 44 DIP at least, 14 DIP texts, the rest behind « Plus d'options »), the two columns of the sections that have a
 // picture, the search, the keyboard, « À propos », the default browser, the scripts; and the quality review of 16/12: the search
 // (2), the two custom search errors (7), the texts of 6 / 13 / 14, « Tout retirer » undone (1), « Adresses e-mail » (3).
@@ -62,6 +62,7 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<std::pair<std::wstring, std::size_t>> removedPermissions; int loads = 0;
     std::vector<std::wstring> emails = {L"van@atelier-lumen.example", L"valerian.m@example.com", L"contact@atelier-lumen.example", L"v.martin@studio-nord.example"};
     std::vector<std::vector<std::wstring>> removedEmails; int toastFocus = 0;
+    std::vector<SettingsUI::ContainerItem> jars{{1, L"Perso", L"Bleu", 0x4488ff}, {2, L"Travail", L"Rouge", 0xff5555}}; std::vector<std::pair<int, int>> jarAsked;
     auto hooks = [&] {
         SettingsUI::Drawer::Hooks h;
         h.savedLanguage = [] { return I18n::Current(); };
@@ -84,6 +85,8 @@ int wmain(int argc, wchar_t** argv) {
         h.removeEmails = [&](const std::vector<std::wstring>& v) { removedEmails.push_back(v); for (const auto& e : v) emails.erase(std::remove(emails.begin(), emails.end(), e), emails.end()); return true; };
         h.undoEmails = [] {};
         h.focusToast = [&] { ++toastFocus; return true; };
+        h.containers = [&] { return jars; };
+        h.containerAction = [&](int id, SettingsUI::ContainerAction a, RECT, bool) { jarAsked.push_back({id, a}); if (a == SettingsUI::ContainerRemove) jars.erase(jars.begin() + (id == jars[0].id ? 0 : 1)); };
         return h;
     };
     auto shot = [&](SettingsUI::Drawer& dr, const std::wstring& name, float height = 586, float width = 1164) {
@@ -94,13 +97,13 @@ int wmain(int argc, wchar_t** argv) {
     BrowserSettings::State st;
 
     using SettingsUI::View;
-    const View sections[] = {View::Main, View::Display, View::Tabs, View::Privacy, View::Passwords, View::Downloads, View::Extensions, View::Performance, View::Hermes, View::Shortcuts};
+    const View sections[] = {View::Main, View::Display, View::Tabs, View::Privacy, View::Containers, View::Passwords, View::Downloads, View::Extensions, View::Performance, View::Hermes, View::Shortcuts};
     for (const auto lang : {I18n::Locale::Fr, I18n::Locale::En}) {
         I18n::SetForProcess(lang); const std::wstring L = lang == I18n::Locale::Fr ? L"fr" : L"en";
         for (const auto [w, h] : {std::pair<float, float>{1164, 586}, {1904, 966}, {744, 446}}) {
             SettingsUI::Drawer dr; Check(dr.Create(hi, owner, root, &st, hooks()), "page created"); dr.SizeForTest(w, h); dr.Show(); dr.SettleForTest();
             const std::wstring size = std::to_wstring(static_cast<int>(w)); int n = 0; bool lines = true, tall = true, inside = true, apart = true, more = true;
-            Check(dr.HeadForTest().size() == 10, "head: the ten sections"); const auto search = dr.SearchForTest();
+            Check(dr.HeadForTest().size() == 11, "head: the eleven sections"); const auto search = dr.SearchForTest();
             for (size_t i = 0; i < dr.HeadForTest().size(); ++i) { const auto b = dr.HeadForTest()[i].box; inside = inside && b.left >= 0 && b.right <= w && !(b.right > search.left && b.top < search.bottom); }
             Check(inside, "head: every section inside the page, beside the search");
             for (const View v : sections) {
@@ -204,6 +207,18 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
+    {   // Conteneurs: the list, one container's page, each row asking the host for its own action.
+        using namespace SettingsUI; Drawer dr; dr.Create(hi, owner, root, &st, hooks()); dr.SizeForTest(1164, 586); dr.Show(View::Containers); dr.SettleForTest();
+        { const auto l = dr.SlotsForTest(); const auto* a = ::Hit(l, ContainerRowBase); Check(a && a->text == L"Perso" && ::Hit(l, ContainerRowBase + 1) && ::Hit(l, ContainerAdd), "containers: listed, with « Nouveau conteneur »"); }
+        Check(Node(dr.AccessibleNodesForTest(), ContainerRowBase + 1) != nullptr, "containers: UIA reads the rows");
+        dr.ActivateForTest(ContainerAdd, true); Check(jarAsked.size() == 1 && jarAsked[0] == std::make_pair(0, static_cast<int>(ContainerCreate)), "containers: create");
+        dr.ActivateForTest(ContainerRowBase + 1, true); dr.SettleForTest(); Check(dr.CurrentViewForTest() == View::Container, "containers: a row opens its page");
+        for (int hit : {ContainerNameHit, ContainerColourHit, ContainerClear}) dr.ActivateForTest(hit, true);
+        Check(jarAsked.size() == 4 && jarAsked[1] == std::make_pair(2, static_cast<int>(ContainerRename)) && jarAsked[2] == std::make_pair(2, static_cast<int>(ContainerRecolour)) && jarAsked[3] == std::make_pair(2, static_cast<int>(ContainerWipe)), "containers: rename, colour, clear");
+        dr.ActivateForTest(ContainerDelete, true); dr.SettleForTest();
+        Check(jarAsked.back() == std::make_pair(2, static_cast<int>(ContainerRemove)) && dr.CurrentViewForTest() == View::Containers && !::Hit(dr.SlotsForTest(), ContainerRowBase + 1), "containers: deleted, back to the list");
+        dr.Hide(); dr.Dispose(); jars.push_back({2, L"Travail", L"Rouge", 0xff5555});
+    }
     for (const auto lang : {I18n::Locale::Fr, I18n::Locale::En}) {   // 3: Mots de passe › « Adresses e‑mail »
         I18n::SetForProcess(lang); const std::wstring L = lang == I18n::Locale::Fr ? L"fr" : L"en"; const bool fr = lang == I18n::Locale::Fr;
         emails = {L"van@atelier-lumen.example", L"valerian.m@example.com", L"contact@atelier-lumen.example", L"v.martin@studio-nord.example"}; removedEmails.clear();
