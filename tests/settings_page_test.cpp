@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "../src/chrome.h"
+#include "../src/file-preview.h"
 #include "../src/settings-panel.h"
 
 using namespace NativeChrome;
@@ -150,6 +151,16 @@ int wmain(int argc, wchar_t** argv) {
         dr.Show(View::Extensions); dr.SettleForTest(); Check(Hit(dr.SlotsForTest(), SettingsUI::ScriptRowBase), "Extensions: the user scripts are listed");
         dr.KeyForTest(VK_ESCAPE); Check(left == 1, "Échap on a section: the host closes the tab"); dr.ShowSites(); dr.SettleForTest(); dr.KeyForTest(VK_ESCAPE); dr.SettleForTest(); Check(left == 1 && dr.CurrentViewForTest() == View::Privacy, "Échap on a page: back to its section");
         dr.Hide(); Check(!dr.Visible(), "another tab: hidden"); dr.Show(); Check(dr.CurrentViewForTest() == View::Privacy, "back on the tab: the page where it was"); dr.Forget(); dr.Show(); Check(dr.CurrentViewForTest() == View::Main, "its tab closed: a new one starts on « Général »"); dr.Hide(); dr.Dispose();
+    }
+
+    {   // Réglages › Extensions: each row asks for its own icon, a row without one (or disabled) still draws.
+        NativeChrome::FilePreview::Service pictures; std::vector<std::wstring> asked; auto h = hooks();
+        const std::wstring png = root + L"\\assets\\browser.png";
+        h.extensions = [&] { SettingsUI::ExtensionItem a, b, c; a.name = L"Dark Reader"; a.version = L"4.9"; a.icon = png; b.name = L"Sans icône"; c.name = L"Désactivée"; c.enabled = false; c.icon = png; return std::vector<SettingsUI::ExtensionItem>{a, b, c}; };
+        h.extensionIcon = [&](const std::wstring& path, HWND to, UINT message) { asked.push_back(path); std::shared_ptr<const FaviconImage> image; for (int i = 0; i < 200 && !image; ++i) { if (const auto look = pictures.Get(path, L"image/png", true, to, message)) image = look->image; if (!image) Sleep(10); } Check(image != nullptr, "the icon file decodes"); return image; };
+        SettingsUI::Drawer dr; dr.Create(hi, owner, root, &st, h); dr.Show(View::Extensions); shot(dr, L"fr-extensions-icons");
+        Check(!asked.empty() && std::all_of(asked.begin(), asked.end(), [&](const std::wstring& p) { return p == png; }), "Extensions: the icon asked for is the extension's own, none for a row without one");
+        dr.Hide(); dr.Dispose();
     }
 
     {   // 1: « Tout retirer » — removed at once, the sentence in the drawer, « Annuler » in the host's toast.
