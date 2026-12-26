@@ -66,6 +66,7 @@ enum Hit : int {
     PresetHit = 7101, KeepTabsHit = 7102, MemoryBudgetHit = 7103, TasksHit = 7104,
     ExtAutoUpdate = 7200, ExtCheckNow = 7201,   // the store's extensions kept up to date
     FaeAutoUpdate = 7202, FaeCheckNow = 7203, FaeRestartHit = 7204,   // Fae itself
+    UnloadCollapsed = 7105,
     ExtStoreHit = 77, ExtUnpackedHit = 78, ExtCrxHit = 79, ThemeHit = 99, ThemeResetHit = 808, ThemeFileHit = 809, DirectionHit = 810, ColorThemeHit = 815, ExtensionRowBase = 2100, ScriptRowBase = 2200,
     HermesBridgeHit = 812, AddressWidthHit = 813,
     // The sections, the rows of the shortcuts, the options of the choices (16 each).
@@ -93,8 +94,8 @@ inline bool IsProfileRow(int hit) { return hit >= ProfileRowBase && hit < Profil
 inline bool IsExtensionRow(int hit) { return hit >= ExtensionRowBase && hit < ExtensionRowBase + 64; }
 constexpr int SwitchHits[] = {RestoreTabs, AskWhere, ReduceMotion, Suggestions, Passwords, Autofill, ClearOnExit,
                               ConfirmClose, CloseWithLastTab, AdBlock, YouTubeCap, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground,
-                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit, BookmarksRowHit};
-constexpr int SwitchCount = 21;
+                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit, BookmarksRowHit, UnloadCollapsed};
+constexpr int SwitchCount = 22;
 static_assert(sizeof(SwitchHits) / sizeof(SwitchHits[0]) == SwitchCount, "one animated switch per entry");
 inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (SwitchHits[i] == hit) return i; return -1; }
 
@@ -525,6 +526,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         const auto plan = BrowserSettings::PlanOf(st);
         choice(PresetHit);
         described2(Kind::Switch, MemorySaver, TR(settings_memory_saver));
+        described2(Kind::Switch, UnloadCollapsed, TR(settings_unload_collapsed));
         described2(Kind::Switch, YouTubeCap, TR(settings_youtube_cap));
         if (in.memory) add(Kind::Nav, TasksHit, row, TR(tools_tasks), in.memoryMb > 0 ? TRF(settings_memory_now, std::to_wstring(in.memoryMb)) : std::wstring());
         more([&] {
@@ -684,6 +686,7 @@ inline const std::pair<int, I18n::Text> Descriptions[] = {
     {ConfirmClose, {I18n::Id::settings_confirm_close_note}},
     {CloseWithLastTab, {I18n::Id::settings_close_with_last_tab_note}},
     {MemorySaver, {I18n::Id::settings_memory_saver_note}},
+    {UnloadCollapsed, {I18n::Id::settings_unload_collapsed_note}},
     {AdBlock, {I18n::Id::settings_ad_blocker_note}},
     {YouTubeCap, {I18n::Id::settings_youtube_cap_note}},
     {HttpsOnly, {I18n::Id::settings_https_only_note}},
@@ -759,6 +762,7 @@ inline const Searchable SearchIndex[] = {
     {ExtCheckNow, {I::extension_updates_check}, {I::settings_extensions}, View::Extensions, {I::search_kw_extension_updates}},
     {PresetHit, {I::settings_perf_choice}, {I::settings_performance}, View::Performance, {I::search_kw_performance}},
     {MemorySaver, {I::settings_memory_saver}, {I::settings_performance}, View::Performance, {I::search_kw_memory_saver}},
+    {UnloadCollapsed, {I::settings_unload_collapsed}, {I::settings_performance}, View::Performance, {I::search_kw_performance}},
     {YouTubeCap, {I::settings_youtube_cap}, {I::settings_performance}, View::Performance, {I::search_kw_youtube_cap}},
     {TasksHit, {I::tools_tasks}, {I::settings_performance}, View::Performance, {I::search_kw_performance}},
     {KeepTabsHit, {I::perf_keep_tabs}, {I::settings_performance}, View::Performance, {I::search_kw_memory_saver}},
@@ -1043,7 +1047,7 @@ private:
         case Suggestions: return &state_->searchSuggestions; case Passwords: return &state_->passwords; case Autofill: return &state_->autofill;
         case ClearOnExit: return &state_->clearOnExit; case ConfirmClose: return &state_->confirmCloseTabs; case CloseWithLastTab: return &state_->closeWithLastTab;
         case AdBlock: return &state_->adBlock; case HttpsOnly: return &state_->httpsOnly; case ThirdPartyCookies: return &state_->blockThirdPartyCookies;
-        case MemorySaver: return &state_->memorySaver; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
+        case MemorySaver: return &state_->memorySaver; case UnloadCollapsed: return &state_->unloadCollapsed; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
         case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case BookmarksRowHit: return &state_->bookmarksBarRow; case HermesBridgeHit: return &state_->hermesBridge; default: return nullptr;
         }
     }
@@ -1053,7 +1057,7 @@ private:
         case RestoreTabs: return C::RestoreTabs; case AskWhere: return C::AskWhereToSave; case ReduceMotion: return C::ReduceMotion;
         case Suggestions: return C::SearchSuggestions; case Passwords: return C::Passwords; case Autofill: return C::Autofill;
         case ConfirmClose: return C::ConfirmCloseTabs; case CloseWithLastTab: return C::CloseWithLastTab; case AdBlock: return C::AdBlock;
-        case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver;
+        case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver; case UnloadCollapsed: return C::UnloadCollapsed;
         case MuteBackground: return C::MuteBackground; case YouTubeCap: return C::YouTubeCap; case ExtAutoUpdate: return C::ExtensionUpdates; case FaeAutoUpdate: return C::FaeUpdates; case GrayscaleText: return C::GrayscaleText;
         case FocusModeHit: return C::FocusMode; case BookmarksRowHit: return C::BookmarksBar; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
         }

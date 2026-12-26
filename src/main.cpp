@@ -3956,6 +3956,7 @@ RECT SheetArea(){
     float left=chrome.sidebar?chrome.SidebarZoneLeft():PageInset(),top=chrome.ContentTop(),right=chrome.width-PageInset(),bottom=chrome.height-PageInset();
     if(chrome.floating){left=FM::pageInset;top=FM::DrawerTop(chrome.bandShown,chrome.panelAbove.banner);right=chrome.ClientWidth()-FM::pageInset;bottom=chrome.height-FM::pageInset;if(chrome.sidebar)left=std::max(left,chrome.side.drawerDock);}
     if(InFullscreen()){left=top=0;right=chrome.ClientWidth();bottom=chrome.height;}
+    case Change::UnloadCollapsed:break;   // read at the next collapse
     RECT r{S(left),S(top),S(right),S(bottom)};MapWindowPoints(window,nullptr,(POINT*)&r,2);return r;
 }
 // Before a page of the sheet opens: the chrome it hangs from is at rest (Mode Focus, the side panel's column).

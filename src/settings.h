@@ -284,6 +284,7 @@ struct State {
     bool faeUpdates = true;        // Fae itself, once a day (src/self-update-host.h)
     bool cleanLinks = true;        // tracking parameters dropped from the links opened and copied
     bool memorySaver = true;       // background tabs ask the engine to trim memory
+    bool unloadCollapsed = false;  // collapsing a tab group unloads its pages
     // « Mode Plume »: the least memory. Only the tab on screen keeps its page; a tab left is unloaded and
     // reloads when it comes back; a restored session loads only the visible tab; a leaner engine (its arguments apply
     // at the next start of the profile's engine); the ad blocker's extra lists; the interface trimmed when minimized.
@@ -312,7 +313,7 @@ struct State {
                sleepMinutes == o.sleepMinutes && zoomPercent == o.zoomPercent && customSearch == o.customSearch &&
                newTabPage == o.newTabPage && homepage == o.homepage && tabPosition == o.tabPosition &&
                confirmCloseTabs == o.confirmCloseTabs && closeWithLastTab == o.closeWithLastTab && adBlock == o.adBlock && adBlocker == o.adBlocker && youtubeCap == o.youtubeCap &&
-               httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
+               httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && unloadCollapsed == o.unloadCollapsed && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
                muteBackground == o.muteBackground && autoplay == o.autoplay && grayscaleText == o.grayscaleText &&
                bookmarksBar == o.bookmarksBar && bookmarksBarRow == o.bookmarksBarRow && tabsPosition == o.tabsPosition && direction == o.direction && addressFullWidth == o.addressFullWidth && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
                annotationConnectPrompt == o.annotationConnectPrompt && annotationConnectDeclines == o.annotationConnectDeclines &&
@@ -323,7 +324,7 @@ struct State {
 enum class Change { Engine, RestoreTabs, DownloadFolder, AskWhereToSave, ReduceMotion,
                     SearchSuggestions, Tracking, Passwords, Autofill, ClearOnExit, Sleep, Zoom,
                     CustomSearch, NewTabPage, Homepage, TabPosition, ConfirmCloseTabs, CloseWithLastTab,
-                    AdBlock, YouTubeCap, ExtensionUpdates, FaeUpdates, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground, Autoplay, BookmarksBar, GrayscaleText,
+                    AdBlock, YouTubeCap, ExtensionUpdates, FaeUpdates, HttpsOnly, ThirdPartyCookies, MemorySaver, UnloadCollapsed, MuteBackground, Autoplay, BookmarksBar, GrayscaleText,
                     AnnotationConnectPrompt, DefaultBrowserLater, TabsPosition, FocusMode,
                     AnnotationRetention,   // Réglages › Annotations · B: « Garder les annotations terminées »
                     UiDirection,           // Réglages › Apparence › Disposition: the direction and the tabs' place, chosen as one
@@ -385,6 +386,7 @@ inline void Write(std::ostream& out, const State& s) {
         << "fae-updates=" << (s.faeUpdates ? 1 : 0) << '\n'
         << "clean-links=" << (s.cleanLinks ? 1 : 0) << '\n'
         << "memory-saver=" << (s.memorySaver ? 1 : 0) << '\n'
+        << "unload-collapsed=" << (s.unloadCollapsed ? 1 : 0) << '\n'
         << "plume=" << (s.plume ? 1 : 0) << '\n'
         << "performance=" << (s.smooth ? "smooth" : "balanced") << '\n'
         << "keep-tabs=" << s.keepTabs << '\n'
@@ -445,6 +447,7 @@ inline State Read(std::istream& in) {
         else if (key == "clean-links") flag(value, s.cleanLinks);
         else if (key == "block-third-party-cookies") flag(value, s.blockThirdPartyCookies);
         else if (key == "memory-saver") flag(value, s.memorySaver);
+        else if (key == "unload-collapsed") flag(value, s.unloadCollapsed);
         else if (key == "plume") flag(value, s.plume);
         else if (key == "performance") { if (value == "smooth") s.smooth = true; else if (value == "balanced") s.smooth = false; }
         else if (key == "keep-tabs") { for (int n : KeepTabsChoices) if (value == std::to_string(n)) s.keepTabs = n; }

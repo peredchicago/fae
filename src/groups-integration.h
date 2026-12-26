@@ -70,6 +70,8 @@ void ToggleTabGroup(int id){
         if(!Active()||Active()->label==id)return;
     }
     g.collapsed=!g.collapsed;TabGroupsChanged();
+    // Each page is asked first (typed text: asleep only; a call, an unsaved document: left alone), as tab memory does.
+    if(g.collapsed&&settings.unloadCollapsed)for(auto& t:pages)if(t->label==id&&!TabKept(t,Active()))TabRest(t,true);
 }
 void CloseTabGroup(int id){
     std::vector<std::shared_ptr<Tab>> doomed;for(auto& t:pages)if(t->label==id)doomed.push_back(t);
