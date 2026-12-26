@@ -507,7 +507,7 @@ class Menu {
     void Finish(int id) { result_ = id; choice_.id = id; choice_.keyboard = id && keyedChoice_; done_ = true; PostMessageW(owner_, WM_NULL, 0, 0); }
     void Activate(int index, int i, bool ctrl = false, bool shift = false, bool context = false) {
         Level& l = *levels_[index]; if (i < 0 || i >= static_cast<int>(l.items->size())) return;
-        const Item& item = (*l.items)[i]; if (!Selectable(item)) return;
+        const Item& item = (*l.items)[i]; if (!Selectable(item) && !(context && item.separator)) return;
         if (context && (!contextRows_ || !item.id)) return;
         if (!item.children.empty() && !context) { l.hover = i; OpenChild(index); if (depth_ > index + 1) Move(index + 1, 1, true); return; }
         if (item.shape == Shape::Step) { if (!context) Step(index, i, 0); return; }
@@ -575,7 +575,7 @@ class Menu {
     int HitRow(const Level& l, float x, float y) const {
         for (size_t i = 0; i < l.tops.size(); ++i) { if (y < l.tops[i] || y >= l.tops[i] + l.heights[i]) continue; const Item& item = (*l.items)[i];
             if (item.shape != Shape::Row && (x < l.boxes[i].left || x >= l.boxes[i].right)) continue;
-            return item.separator || item.kind != Kind::Command ? -1 : static_cast<int>(i); }
+            return (item.separator && !item.id) || item.kind != Kind::Command ? -1 : static_cast<int>(i); }   // a bookmark separator has an id: its own menu, and drag
         return -1;
     }
     // Space before the label: a layout glyph, or a site icon (one, or a group's three).

@@ -382,8 +382,8 @@ int main(int argc, char** argv) {
         OK(r.bookmarks.roots.size() == 2);   // toolbar, menu; tags never; unfiled only had a damaged row
         OK(r.bookmarks.roots[0].title == L"Barre de favoris" && r.bookmarks.roots[1].title == L"Menu des marque-pages");
         const auto& tb = r.bookmarks.roots[0].children;
-        OK(tb.size() == 3 && tb[0].title == L"first" && tb[1].title == L"second" && tb[2].folder && tb[2].title == L"Dossier 日本" && tb[2].children[0].title == L"inside");
-        OK(tb[1].url == L"https://unicode.example/é" && tb[0].added == 1690000000000LL);
+        OK(tb.size() == 4 && tb[0].title == L"first" && BM::IsSeparator(tb[1].url) && tb[2].title == L"second" && tb[3].folder && tb[3].title == L"Dossier 日本" && tb[3].children[0].title == L"inside");
+        OK(tb[2].url == L"https://unicode.example/é" && tb[0].added == 1690000000000LL);
         OK(r.bookmarks.ignored == 1);
         OK(r.history.visits.size() == 2 && r.history.visits[0].title == L"Été ☀ 🙂" && r.history.visits[0].last == 1700000100000LL);
         BM::Store s; const Counts c = ApplyBookmarks(s, FolderTitle(ff), r.bookmarks.roots, now);
@@ -450,6 +450,11 @@ int main(int argc, char** argv) {
         BM::Store s; const Counts c = ApplyBookmarks(s, FolderTitle(HtmlSource(file)), r.bookmarks.roots, now);
         OK(c.imported == 2 && c.unsupported == 1 && c.folders == 3);
         // Windows-1252 legacy export.
+        const auto hr = ParseHtmlBookmarks("<DL><DT><A HREF=\"https://e.example/\">a</A><HR><DT><A HREF=\"https://f.example/\">b</A></DL>");
+        OK(hr.roots.size() == 3 && BM::IsSeparator(hr.roots[1].url));
+        { BM::Store s; FolderMap m; const Counts c = ApplyBookmarks(s, HtmlSource(L"C:\\hr.html"), hr.roots, now, &m);
+          const Counts again = ApplyBookmarks(s, HtmlSource(L"C:\\hr.html"), hr.roots, now, &m);
+          OK(c.imported == 2 && s.Size() == 3 && again.imported == 0 && again.present == 2); }
         const auto legacy = ParseHtmlBookmarks("<DL><DT><A HREF=\"https://e.example/\">caf\xE9</A></DL>");
         OK(legacy.failure == Failure::None && legacy.roots.size() == 1 && legacy.roots[0].title == L"café");
         OK(ParseHtmlBookmarks("just text, no list").failure == Failure::Malformed);

@@ -258,6 +258,7 @@ struct State {
     int sleepMinutes = 120;        // one of SleepChoices
     int zoomPercent = 100;         // one of ZoomChoices
     BookmarksBar bookmarksBar = BookmarksBar::Auto;
+    bool bookmarksBarRow = false;        // side tabs: the bar stays a row above the page instead of the column's grid
     // Window layout (#127, 2026-11-24): « Position des onglets ». Applied live, no restart; a narrow window shows
     // the panel compact without touching it.
     TabsPosition tabsPosition = TabsPosition::Top;
@@ -312,7 +313,7 @@ struct State {
                confirmCloseTabs == o.confirmCloseTabs && closeWithLastTab == o.closeWithLastTab && adBlock == o.adBlock && adBlocker == o.adBlocker && youtubeCap == o.youtubeCap &&
                httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
                muteBackground == o.muteBackground && autoplay == o.autoplay && grayscaleText == o.grayscaleText &&
-               bookmarksBar == o.bookmarksBar && tabsPosition == o.tabsPosition && direction == o.direction && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
+               bookmarksBar == o.bookmarksBar && bookmarksBarRow == o.bookmarksBarRow && tabsPosition == o.tabsPosition && direction == o.direction && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
                annotationConnectPrompt == o.annotationConnectPrompt && annotationConnectDeclines == o.annotationConnectDeclines &&
                annotationRetentionDays == o.annotationRetentionDays && annotationOnboarded == o.annotationOnboarded && defaultBrowserLaterAt == o.defaultBrowserLaterAt && sideTabsOffered == o.sideTabsOffered;
     }
@@ -392,6 +393,7 @@ inline void Write(std::ostream& out, const State& s) {
         << "autoplay=" << Info(s.autoplay).key << '\n'
         << "grayscale-text=" << (s.grayscaleText ? 1 : 0) << '\n'
         << "bookmarks-bar=" << Info(s.bookmarksBar).key << '\n'
+        << "bookmarks-bar-row=" << (s.bookmarksBarRow ? 1 : 0) << '\n'
         << "tabs-position=" << Info(s.tabsPosition).key << '\n'
         << "ui-direction=" << Info(s.direction).key << '\n'
         << "color-theme=" << ColorThemeInfo(s.colorTheme).key << '\n'
@@ -452,6 +454,7 @@ inline State Read(std::istream& in) {
         else if (key == "annotation-launcher") {}   // V2 « Afficher le lanceur d'annotations »: since V3 the launcher only exists in the mode (read, ignored, not written back)
         else if (key == "annotation-connect-prompt") flag(value, s.annotationConnectPrompt);
         else if (key == "annotation-onboarded") flag(value, s.annotationOnboarded);
+        else if (key == "bookmarks-bar-row") flag(value, s.bookmarksBarRow);
         else if (key == "side-tabs-offered") flag(value, s.sideTabsOffered);
         else if (key == "annotation-connect-declines") { for (int n = 0; n <= MaxConnectDeclines; ++n) if (value == std::to_string(n)) s.annotationConnectDeclines = n; }
         else if (key == "default-browser-later") { char* end = nullptr; const long long t = value.empty() || value.size() > 18 ? 0 : std::strtoll(value.c_str(), &end, 10); if (end && !*end && t > 0) s.defaultBrowserLaterAt = t; }

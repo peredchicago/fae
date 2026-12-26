@@ -19,6 +19,7 @@ int main(){
     for(auto bar:{BookmarksBar::Auto,BookmarksBar::Always,BookmarksBar::Never}){
         State s;s.bookmarksBar=bar;s.accent=0xA054CB;std::stringstream io;Write(io,s);assert(Read(io)==s);
     }
+    {State s;s.bookmarksBarRow=true;std::stringstream io;Write(io,s);assert(Read(io).bookmarksBarRow&&!State{}.bookmarksBarRow);}
     {std::istringstream invalid("browser-settings 1\nbookmarks-bar=invalid\naccent=#XYZXYZ\n");assert(Read(invalid)==State{});}
     // « Position des onglets » (#127): En haut by default (new installs, files without the key); the three values round
     // trip; unknown values are ignored; the trial builds' two keys migrate (layout + sidebar), never written back.

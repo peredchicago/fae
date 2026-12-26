@@ -128,6 +128,30 @@ static void Renders(){
         Expect(c.SurfacePixel(300,80.5f)==c.SurfacePixel(300,82),"without the band: no line either");}
 }
 
+// ---- Separators, U+200B titles, the bar as a row with side tabs -----------------------
+static void SeparatorsAndRow(){
+    namespace L=BookmarksBar::Layout;namespace V=NativeChrome::Design::Vertical;
+    const BM::Store kept=bookmarks;const auto position=settings.tabsPosition;Resize(1180);
+    const BM::Id line=bookmarks.Add(BM::BarRoot,1,L"",BM::SeparatorUrl,1);
+    bookmarks.Add(BM::BarRoot,2,L"\u200B",L"https://zero.example/",1);BookmarksChanged();
+    Expect(chrome.bandItems[1].separator&&chrome.band.width[1]==L::separator,"separator: a thin item of the bar");
+    Expect(chrome.bandItems[2].title.empty()&&chrome.band.width[2]==L::iconOnly,"U+200B title: the icon alone, no text gap");
+    const auto rows=BookmarkFolderItems(BM::BarRoot);
+    Expect(rows.size()>1&&rows[1].separator&&BM::Store::IsRoot(MenuBookmark(rows[1].id))==false&&MenuBookmark(rows[1].id)==line,"in a menu: a separator row that keeps its id");
+    Expect(BookmarkMenuItems(line).front().label==TR(common_delete),"its own menu starts with « Supprimer »");
+    Capture(window,L"window-separators-top");
+    const bool wasSmoke=smoke;smoke=false;settings.tabsPosition=BrowserSettings::TabsPosition::Side;ApplyLayout();Layout();   // smoke keeps the top bar
+    Expect(chrome.sidebar&&chrome.SideRow()==0&&chrome.ContentTop()==chrome.side.bar,"side tabs, setting off: the bar stays in the column");
+    Capture(window,L"window-side-grid");
+    settings.bookmarksBarRow=true;BookmarksChanged();Layout();
+    Expect(chrome.SideRow()==V::bandExtra&&chrome.ContentTop()==chrome.side.bar+V::bandExtra&&chrome.side.page.top==chrome.ContentTop(),"row setting: the page starts under the bar");
+    Expect(chrome.band.visible>0&&chrome.band.left[0]>=chrome.side.column&&L::top==chrome.side.bar&&chrome.side.grid.tiles.empty(),"row: right of the column, under the window bar, no grid left in the column");
+    int hits=0;for(auto& r:chrome.regions)if(r.id==NativeChrome::BookmarkBase)++hits;Expect(hits==1,"row: one region per bookmark");
+    Capture(window,L"window-side-row");
+    settings.bookmarksBarRow=false;settings.tabsPosition=position;bookmarks=kept;ApplyLayout();smoke=wasSmoke;BookmarksChanged();Layout();
+    Expect(!chrome.sidebar&&L::top==V::top,"back to the top bar");
+}
+
 // ---- UIA client --------------------------------------------------------------------
 static const CLSID ClsidUIAutomation8={0xe22ad333,0xb25f,0x460c,{0x83,0xd0,0x05,0x81,0x10,0x73,0x95,0xc9}};
 static IUIAutomation* uia=nullptr;
@@ -219,7 +243,7 @@ static void Client(){
     Expect(WaitFor([]{int d=0;OnUi([&]{d=contextMenu.Depth();});return d==1;}),"bookmark context menu opens");
     OnUi([&]{menu=contextMenu.LevelWindow(0);Capture(menu,L"menu-context");});
     {auto m=Tree(menu);std::vector<std::wstring> rows;for(auto& i:m)if(i.type==UIA_MenuItemControlTypeId)rows.push_back(i.name);
-        const std::vector<std::wstring> expected{L"Ouvrir dans un nouvel onglet",L"Modifier…",L"Dupliquer",L"Copier le lien",L"Supprimer",L"Nouveau dossier…",L"Déplacer vers",L"Masquer la barre de favoris"};
+        const std::vector<std::wstring> expected{L"Ouvrir dans un nouvel onglet",L"Modifier…",L"Dupliquer",L"Copier le lien",L"Supprimer",L"Nouveau dossier…",L"Ajouter un séparateur",L"Déplacer vers",L"Masquer la barre de favoris"};
         Expect(rows==expected,"context menu order is the user's (Ouvrir… / Modifier… Dupliquer Copier / Supprimer / Nouveau dossier… Déplacer vers Masquer)");Free(m);}
     PostMessageW(menu,WM_KEYDOWN,VK_ESCAPE,0);WaitFor([]{int d=1;OnUi([&]{d=contextMenu.Depth();});return d==0;});
 
@@ -510,7 +534,7 @@ int wmain(int argc,wchar_t** argv){setvbuf(stdout,nullptr,_IONBF,0);
     Seed();
     auto t=std::make_shared<Tab>();t->title=L"Le Monde — International";t->uri=L"https://www.lemonde.fr/";t->home=false;pages={t};current=0;
     ShowWindow(window,SW_SHOW);Layout();Update();UpdateWindow(window);
-    Geometry();Renders();
+    Geometry();Renders();SeparatorsAndRow();
     std::thread client(Client);
     MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     client.join();
