@@ -26,6 +26,12 @@
     // "icon": "#CFC6DA",           // the toolbar's icons
     // "accent": "#F7C9A8",         // focus ring, caret, progress, the Fae mark, the filled star
     // "folder": "#C9B6FF",         // folders and file icons
+    // "line": "#352D4B",           // separators and thin borders
+    // "selected": "#504472",       // the chosen row or segment
+    // "neon": "#FFA98A",           // a line on the open tab, the ring of the address field; lights the ASCII home page
+    // "success": "#8FE3B0",        // a switch that is on, the success mark
+    // "warning": "#FFC66B",        // "not secure" in the address field
+    // "info": "#8FC7FF",           // the information mark
 
     // --- The ASCII home page's drawing (absent: derived from the theme's text, accent and folder) --------------
     // "home_field_from": "#A994E6", // the wind, at one end

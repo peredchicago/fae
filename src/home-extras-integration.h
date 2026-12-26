@@ -280,13 +280,14 @@ std::optional<NativeChrome::Design::Rgb> HomeThemeInk(const char* key);   // a �
 bool HomeThemed() {
     const auto& live = NativeChrome::Design::Palette::Current();
     for (const char* k : {"home_field_from", "home_field_to", "home_wing_from", "home_wing_to", "home_name_from", "home_name_to", "home_spark"}) if (HomeThemeInk(k)) return true;
-    return live.ramp.size() >= 2 || live.peach >= 0 || live.lavender >= 0;
+    return live.ramp.size() >= 2 || live.peach >= 0 || live.lavender >= 0 || live.neon >= 0;
 }
 // The seven inks of assets/home/ascii.html as a JSON array, or « null »: Nuit violette keeps the drawing's own.
 std::wstring HomeAsciiInks() {
     namespace D = NativeChrome::Design; using C = D::Rgb;
     if (privateWindow || !HomeThemed()) return L"null";
-    const auto a = D::Peach(), l = D::Lavender(); const C accent{a.r, a.g, a.b}, state{l.r, l.g, l.b}, text = D::ToneRgb(D::Text::primary), piece = D::ToneRgb(D::Surface::piece);
+    const auto& live = D::Palette::Current(); const long glow = live.info >= 0 ? live.info : live.neon;   // « neon » lights the drawing, with « info » as its second ink
+    const D::Rgba a = live.neon >= 0 ? D::HexA(live.neon) : D::Peach(), l = live.neon >= 0 ? D::HexA(glow) : D::Lavender(); const C accent{a.r, a.g, a.b}, state{l.r, l.g, l.b}, text = D::ToneRgb(D::Text::primary), piece = D::ToneRgb(D::Surface::piece);
     auto mix = [](C x, C y, float k) { return C{x.r + (y.r - x.r) * k, x.g + (y.g - x.g) * k, x.b + (y.b - x.b) * k}; };
     // On a light page the bright inks are deepened with the text's own, or the drawing fades into it.
     const float deep = .2126f * piece.r + .7152f * piece.g + .0722f * piece.b > .5f ? .4f : 0;

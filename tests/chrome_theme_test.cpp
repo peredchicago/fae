@@ -35,6 +35,9 @@ int main() {
         CT::User nap; Check(CT::ReadUser("{ \"sleeping\": \"struck\" }", nap, why) && nap.sleeping == 2 && CT::User{}.sleeping == -1, "sleeping is read");
         Check(CT::Build(nullptr, &nap, [](const std::wstring&) { return std::optional<CT::Rgb>(); }).sleeping == 2, "sleeping reaches the look");
         Check(!CT::ReadUser("{ \"sleeping\": \"blue\" }", bad, why), "an unknown sleeping look is an error");
+        CT::User neon; Check(CT::ReadUser("{ \"colors\": { \"neon\": \"#F05A8C\", \"success\": \"#8FE3B0\", \"line\": \"#2C3040\" } }", neon, why), "the state inks and the line are known keys");
+        const auto lit = CT::Build(nullptr, &neon, [](const std::wstring&) { return std::optional<CT::Rgb>(); });
+        Check(lit.live.neon == 0xF05A8C && lit.live.success == 0x8FE3B0 && lit.live.warning == -1, "state inks reach the look; an absent one stays off");
         CT::User empty; Check(CT::ReadUser("{ \"colors\": { \"_note\": \"x\" } }", empty, why), "« _ » keys are notes");
     }
     // ---- HSL shift (Chrome's semantics) -------------------------------------------------------------------------

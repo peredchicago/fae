@@ -252,8 +252,8 @@ private:
     void DrawIcon(D2D1_RECT_F box) {
         Chrome& chrome_ = *surface_;
         switch (spec_.icon) {
-        case Icon::Info: glyphs_.Draw(chrome_, PopupKit::Glyphs::info, box, 16, PopupKit::White(.5f)); break;
-        case Icon::Success: { const auto k = Design::Accent::Ink(); glyphs_.Draw(chrome_, PopupKit::Glyphs::checkCircle, box, 16, D2D1::ColorF(k.r, k.g, k.b, 1)); break; }   // the window's profile ink (was the legacy #7D98FF)
+        case Icon::Info: { const long i = Design::Palette::Current().info; glyphs_.Draw(chrome_, PopupKit::Glyphs::info, box, 16, i >= 0 ? D2D1_COLOR_F(Design::HexA(i)) : PopupKit::White(.5f)); break; }
+        case Icon::Success: { const long ok = Design::Palette::Current().success; const auto k = ok >= 0 ? Design::Hex(ok) : Design::Accent::Ink(); glyphs_.Draw(chrome_, PopupKit::Glyphs::checkCircle, box, 16, D2D1::ColorF(k.r, k.g, k.b, 1)); break; }   // the window's profile ink (was the legacy #7D98FF)
         case Icon::Error: glyphs_.Draw(chrome_, PopupKit::Glyphs::warningCircle, box, 16, PopupKit::Danger()); break;
         case Icon::Link: glyphs_.Draw(chrome_, PopupKit::Glyphs::link, box, 16, PopupKit::White(0xB3 / 255.f)); break;
         case Icon::Trash: chrome_.Icon(L"trash", box, 16, 1); break;   // as the bookmarks' toast drew it (white 50 %)
