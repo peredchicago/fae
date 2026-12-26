@@ -1010,8 +1010,9 @@ public:
     std::wstring HermesTip(int tab,std::wstring tip)const{const int kind=tab<(int)tabHermes.size()?tabHermes[tab]:0;return kind==2?TRF(chrome_tab_hermes_new_tip,tip):kind?TRF(chrome_tab_hermes_tip,tip):tip;}
     // The tools of the top bar, left to right: the star, the sounds, the downloads, the history, the pinned
     // extensions and their menu. The settings are in the logo's menu; the feather too, unless the person keeps it here.
+    int extensionFit=ExtensionButtonLimit;   // the pinned icons shown: fewer in a narrow toolbar row
     std::vector<int> Tools()const{std::vector<int> ids;if(annotateShown)ids.push_back('N');if(plumeButton)ids.push_back(PlumeButtonId);for(int id:{'K','V','D','Y'})ids.push_back(id);
-        if(extensionsButton){for(int k=0;k<(int)extensionButtons.size()&&k<ExtensionButtonLimit;++k)ids.push_back(ExtensionButtonBase+k);ids.push_back(ExtensionsMenuId);}return ids;}
+        if(extensionsButton){for(int k=0;k<(int)extensionButtons.size()&&k<extensionFit;++k)ids.push_back(ExtensionButtonBase+k);ids.push_back(ExtensionsMenuId);}return ids;}
     // « 66 % » beside the downloads' arrow while something downloads (host-set; empty: the arrow alone).
     std::wstring downloadText;static constexpr float ToolText=12;
     float ToolWidth(int id){return id=='D'&&!downloadText.empty()?Design::Toolbar::toolWidth+std::ceil(TextWidth(downloadText,ToolText,false,true))+6:Design::Toolbar::toolWidth;}
@@ -2366,13 +2367,13 @@ public:
     // The field, always centred on the window: as wide as both sides allow, 760 at most. In a very narrow window it takes
     // what is left between the navigation and the tools.
     D2D1_RECT_F AddressBox()const{namespace V=Design::Vertical;return AddressBoxAt(Design::Toolbar::AddressLeft(),V::fieldTop,V::fieldBottom,Design::kUiDirection==Design::UiDirection::Frameless);}
-    D2D1_RECT_F AddressBoxAt(float l,float top,float bottom,bool oneRow)const{namespace T=Design::Toolbar;const float r=toolsLeft-Design::Space::groupGap;
+    D2D1_RECT_F AddressBoxAt(float l,float top,float bottom,bool oneRow,float least=120)const{namespace T=Design::Toolbar;const float r=toolsLeft-Design::Space::groupGap;
         // Full width; the single row (Frameless) keeps its own: its tabs need the room.
-        if(addressFullWidth&&!oneRow)return {l,top,std::max(l+120,r),bottom};
+        if(addressFullWidth&&!oneRow)return {l,top,std::max(l+least,r),bottom};
         if(oneRow)return {l,top,l+std::clamp(std::round(width*.3f),180.f,width<1440?360.f:640.f),bottom};
         const float c=width/2,half=std::min(T::addressMax/2,std::min(c-l,r-c));
         if(half>=140)return {std::ceil(c-half),top,std::floor(c+half),bottom};
-        return {l,top,std::max(l+120,r),bottom};}
+        return {l,top,std::max(l+least,r),bottom};}
     // The top bar's controls from `left`: navigation, the field, the tools (the side layouts' toolbar row too).
     void BuildBar(int selected,float left,float y,D2D1_RECT_F field,bool oneRow){namespace T=Design::Toolbar;constexpr float B=Design::Size::control;const float pill=HermesPillWidth();
         {float x=left;auto nav=[&](int id,const wchar_t* tip){regions.push_back({id,{x,y,x+B,y+B},tip});x+=B+T::gap;};nav('B',TR(chrome_tip_back));nav('F',TR(chrome_tip_forward));nav('R',navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload));}
@@ -2400,11 +2401,14 @@ public:
     void BuildToolbarRow(int selected){constexpr float B=Design::Size::control,field=32;ResetBarAddress();sideChip=false;
         if(addressFadeSurface!=Design::Surface::piece){addressFadeSurface=Design::Surface::piece;DropAddressFade();}
         const float pill=HermesPillWidth(),left=side.zone.left+Design::Space::groupGap,top=(side.bar-field)/2;
-        toolsLeft=side.minimize.left-Design::Space::groupGap-ToolsWidth()-(pill>0?pill+Design::Space::groupGap:0);
         const float after=left+3*B+2*Design::Toolbar::gap+Design::Space::groupGap;
-        barFirst=regions.size();BuildBar(selected,left,(side.bar-B)/2,AddressBoxAt(after,top,top+field,false),false);barLast=regions.size();
+        auto place=[&]{toolsLeft=side.minimize.left-Design::Space::groupGap-ToolsWidth()-(pill>0?pill+Design::Space::groupGap:0);};
+        // The field keeps 120: trailing pinned icons leave first (still in the puzzle menu).
+        extensionFit=std::min((int)extensionButtons.size(),ExtensionButtonLimit);
+        for(place();extensionFit>0&&toolsLeft-Design::Space::groupGap-after<120;place())--extensionFit;
+        barFirst=regions.size();BuildBar(selected,left,(side.bar-B)/2,AddressBoxAt(after,top,top+field,false,0),false);barLast=regions.size();
     }
-    void Build(int count,int selected,const std::vector<std::wstring>* titles=nullptr,Motion::Time now=Motion::Now()){regions.clear();tips.clear();if(contentOnly)return;
+    void Build(int count,int selected,const std::vector<std::wstring>* titles=nullptr,Motion::Time now=Motion::Now()){regions.clear();tips.clear();extensionFit=ExtensionButtonLimit;if(contentOnly)return;
         if(!sidebar){sideChip=false;addressTextRight=1e9f;}
         if(!sidebar&&addressFadeSurface!=Design::FieldSurface()){addressFadeSurface=Design::FieldSurface();DropAddressFade();}   // the top bar's field
         if(sidebar){BuildSidebar(count,selected,titles,now);PushSplitBars();return;}

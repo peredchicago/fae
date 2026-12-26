@@ -21,6 +21,7 @@ int main(){
     }
     // Address bar width: centred by default, full width survives a save.
     {assert(!State{}.addressFullWidth);State s;s.addressFullWidth=true;std::stringstream io;Write(io,s);assert(Read(io).addressFullWidth&&!(s==State{}));}
+    {State s;s.pinnedSize=32;std::stringstream io;Write(io,s);assert(Read(io).pinnedSize==32&&State{}.pinnedSize==0);}
     {State s;s.sideToolbar=true;std::stringstream io;Write(io,s);assert(Read(io).sideToolbar&&!State{}.sideToolbar);}
     {State s;s.bookmarksBarRow=true;std::stringstream io;Write(io,s);assert(Read(io).bookmarksBarRow&&!State{}.bookmarksBarRow);}
     {std::istringstream invalid("browser-settings 1\nbookmarks-bar=invalid\naccent=#XYZXYZ\n");assert(Read(invalid)==State{});}

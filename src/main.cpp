@@ -5573,7 +5573,7 @@ std::wstring FolderSummary(BM::Id id){const auto* n=bookmarks.Find(id);size_t it
 // The star, the band and the chrome height follow the store and the active page.
 // Returns true when the band appeared or disappeared (the page moves: Layout()).
 bool SyncBookmarkChrome(){
-    const bool shown=BandShown(),changed=shown!=chrome.bandShown;chrome.bandShown=shown;chrome.bandRow=settings.bookmarksBarRow;chrome.sideToolbar=settings.sideToolbar;
+    const bool shown=BandShown(),changed=shown!=chrome.bandShown;chrome.bandShown=shown;chrome.bandRow=settings.bookmarksBarRow;chrome.sideToolbar=settings.sideToolbar;NativeChrome::Design::Size::PinChoice((float)settings.pinnedSize);
     chrome.bandItems.clear();
     for(BM::Id id:bookmarks.Root(BM::BarRoot).children){const auto* n=bookmarks.Find(id);if(!n)continue;
         NativeChrome::Chrome::BandItem item;item.id=id;item.folder=n->kind==BM::Kind::Folder;item.title=BM::DisplayTitle(*n);

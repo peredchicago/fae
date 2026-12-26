@@ -259,6 +259,7 @@ struct State {
     int zoomPercent = 100;         // one of ZoomChoices
     BookmarksBar bookmarksBar = BookmarksBar::Auto;
     bool bookmarksBarRow = false;        // side tabs: the bar stays a row above the page instead of the column's grid
+    int pinnedSize = 0;                  // a pinned tab's tile: 0 the design's, 32 small, 58 large
     bool sideToolbar = false;            // side tabs: the toolbar stays a row above the page instead of the column's controls
     // Window layout (#127, 2026-11-24): « Position des onglets ». Applied live, no restart; a narrow window shows
     // the panel compact without touching it.
@@ -315,7 +316,7 @@ struct State {
                confirmCloseTabs == o.confirmCloseTabs && closeWithLastTab == o.closeWithLastTab && adBlock == o.adBlock && adBlocker == o.adBlocker && youtubeCap == o.youtubeCap &&
                httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
                muteBackground == o.muteBackground && autoplay == o.autoplay && grayscaleText == o.grayscaleText &&
-               bookmarksBar == o.bookmarksBar && bookmarksBarRow == o.bookmarksBarRow && sideToolbar == o.sideToolbar && tabsPosition == o.tabsPosition && direction == o.direction && addressFullWidth == o.addressFullWidth && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
+               bookmarksBar == o.bookmarksBar && bookmarksBarRow == o.bookmarksBarRow && sideToolbar == o.sideToolbar && pinnedSize == o.pinnedSize && tabsPosition == o.tabsPosition && direction == o.direction && addressFullWidth == o.addressFullWidth && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
                annotationConnectPrompt == o.annotationConnectPrompt && annotationConnectDeclines == o.annotationConnectDeclines &&
                annotationRetentionDays == o.annotationRetentionDays && annotationOnboarded == o.annotationOnboarded && defaultBrowserLaterAt == o.defaultBrowserLaterAt && sideTabsOffered == o.sideTabsOffered;
     }
@@ -397,6 +398,7 @@ inline void Write(std::ostream& out, const State& s) {
         << "grayscale-text=" << (s.grayscaleText ? 1 : 0) << '\n'
         << "bookmarks-bar=" << Info(s.bookmarksBar).key << '\n'
         << "bookmarks-bar-row=" << (s.bookmarksBarRow ? 1 : 0) << '\n'
+        << "pinned-size=" << s.pinnedSize << '\n'
         << "side-toolbar=" << (s.sideToolbar ? 1 : 0) << '\n'
         << "tabs-position=" << Info(s.tabsPosition).key << '\n'
         << "ui-direction=" << Info(s.direction).key << '\n'
@@ -461,6 +463,7 @@ inline State Read(std::istream& in) {
         else if (key == "annotation-onboarded") flag(value, s.annotationOnboarded);
         else if (key == "bookmarks-bar-row") flag(value, s.bookmarksBarRow);
         else if (key == "side-toolbar") flag(value, s.sideToolbar);
+        else if (key == "pinned-size") s.pinnedSize = value == "32" ? 32 : value == "58" ? 58 : 0;
         else if (key == "side-tabs-offered") flag(value, s.sideTabsOffered);
         else if (key == "address-full-width") flag(value, s.addressFullWidth);
         else if (key == "annotation-connect-declines") { for (int n = 0; n <= MaxConnectDeclines; ++n) if (value == std::to_string(n)) s.annotationConnectDeclines = n; }

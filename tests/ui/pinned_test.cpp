@@ -75,6 +75,13 @@ int wmain(int argc,wchar_t** argv){
     {NativeChrome::Design::Size::PinSize(32);CHECK(Ts::Layout(1180,5,4,0,0,3).W(0)==32);
         Sb::Input in;in.mode=Sb::Mode::Compact;in.width=1180;in.height=700;in.tabs=4;in.pinned=2;CHECK(Sb::Compute(in).tabs[0].Width()==32);
         NativeChrome::Design::Size::PinSize(0);CHECK(Ts::Layout(1180,5,4,0,0,3).W(0)==46&&Sb::Compute(in).tabs[0].Width()==40&&NativeChrome::Design::Size::pinIcon==20);}
+    // ---- A narrow toolbar row: the field never runs under the tools.
+    {userExtensions.clear();chrome.extensionButtons.assign(6,{});chrome.extensionsButton=true;chrome.sideToolbar=true;chrome.sidebar=true;
+        for(float w:{800.f,560.f}){chrome.width=w;chrome.sidebarMode=w<600?Sb::Mode::Compact:Sb::Mode::Complete;chrome.sidebarColumn=chrome.sidebarWidth=w<600?-1.f:248.f;chrome.Build(5,current);
+            CHECK(chrome.ToolbarRow()&&chrome.bar.right<=chrome.toolsLeft&&chrome.bar.right>=chrome.bar.left);}
+        chrome.sideToolbar=false;chrome.Build(5,current);CHECK((int)chrome.Tools().size()>=11);}
+    // ---- The theme's size wins over the setting's.
+    {namespace Z=NativeChrome::Design::Size;Z::PinChoice(58);CHECK(Z::pinTile==58);Z::PinSize(32);CHECK(Z::pinTile==32);Z::PinSize(0);CHECK(Z::pinTile==58);Z::PinChoice(0);CHECK(Z::pinTile==46&&Z::pinSquare==48);}
     pages.clear();DestroyWindow(window);window=nullptr;
     std::printf("%s: pinned extensions drag order, pinned tab tiles\n",failed?"FAIL":"PASS");
     return failed?1:0;

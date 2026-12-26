@@ -61,7 +61,10 @@ inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.
 inline constexpr float pinSep=12;
 inline float pinTile=46, pinSquare=48, pinIcon=20;   // a pinned tab: a tile, apart from the others (the strip's, the column's)
 // fae-theme.json « size.pinned » (0: the design's).
-inline void PinSize(float s){pinTile=s>0?s:46;pinSquare=s>0?s:48;pinIcon=s>0?std::clamp(std::round(s*20/46),12.f,28.f):20;}
+inline float pinTheme=0,pinChosen=0;   // fae-theme.json wins over Réglages
+inline void PinApply(){const float s=pinTheme>0?pinTheme:pinChosen;pinTile=s>0?s:46;pinSquare=s>0?s:48;pinIcon=s>0?std::clamp(std::round(s*20/46),12.f,28.f):20;}
+inline void PinSize(float theme){pinTheme=theme;PinApply();}
+inline void PinChoice(float chosen){pinChosen=chosen;PinApply();}
 inline constexpr float large=1500, tab=180, tabWide=215, tabPitch=tab+Space::tabGap, closeSlot=24;
 inline constexpr float Tab(float width){return width>=large?tabWide:tab;}
 // The active tab keeps this much while the others shrink: its title stays read.
