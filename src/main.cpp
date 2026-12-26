@@ -4026,7 +4026,8 @@ void CreateSettingsPanel(){
         if(r<=32){Log(L"DEFAULT BROWSER Windows refused to open its Default apps page (ShellExecute "+std::to_wstring((long long)r)+(injected?L", injected for a test)":L")"));ErrorNotice(TR(settings_default_browser_open_failed),TR(settings_default_browser_open_failed_body),L"DefaultBrowserNotice");}};
     hooks.vaultInfo=[]{return VaultInfo();};
     if(UserExtensionsAvailable()){   // Réglages › Extensions and Affichage › Apparence (not in a private window)
-        hooks.extensions=ExtensionItems;hooks.extensionAction=ExtensionAction;hooks.extensionCommand=ExtensionSettingsCommand;hooks.themeName=ThemeName;hooks.extensionsChecked=ExtensionsChecked;}
+        hooks.extensions=ExtensionItems;hooks.extensionAction=ExtensionAction;hooks.extensionCommand=ExtensionSettingsCommand;hooks.themeName=ThemeName;hooks.extensionsChecked=ExtensionsChecked;
+        hooks.extensionIcon=[](const std::wstring& path,HWND notify,UINT message){const auto look=filePreviews.Get(path,L"image/png",true,notify,message);return look?look->image:nullptr;};}
     hooks.clearOnExitNote=[]{return ClearOnExitNote();};   // owner decision B
     SettingsPageHooks(hooks);
     hooks.faeUpdates=FaeUpdatesNow;hooks.faeUpdateCommand=[](int what){if(what==NativeChrome::SettingsUI::FaeRestartHit)Defer(SelfUpdateRestart);else CheckFaeUpdate(true);};

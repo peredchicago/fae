@@ -398,7 +398,7 @@ bool ExtensionCommand(int cmd){
 // ---- Réglages › Extensions ----------------------------------------------------------------------------------------
 std::vector<NativeChrome::SettingsUI::ExtensionItem> ExtensionItems(){
     std::vector<NativeChrome::SettingsUI::ExtensionItem> out;
-    for(const auto* e:ListedExtensions())out.push_back({e->name,e->version,e->enabled,!e->options.empty(),e->pinned,!e->popup.empty(),ExtensionUpdateOf(e->id)});
+    for(const auto* e:ListedExtensions())out.push_back({e->name,e->version,e->enabled,!e->options.empty(),e->pinned,!e->popup.empty(),ExtensionUpdateOf(e->id),e->icon});
     return out;
 }
 void ExtensionAction(int index,int action){

@@ -315,7 +315,7 @@ inline constexpr int PendingSwitchKey = -6, PendingValueKey = -7, SitesNoteKey =
 struct ProfileItem { std::wstring id, name; const char* glyph = nullptr; D2D1_COLOR_F ink{1, 1, 1, 1}; bool current = false; };
 // One installed extension as Réglages › Extensions lists it, one user script.
 enum class ExtensionUpdateState { None, Ready, Rights };   // a version waits for the next start, or for an answer (more rights)
-struct ExtensionItem { std::wstring name, version; bool enabled = true, options = false, pinned = false, popup = false; ExtensionUpdateState update = ExtensionUpdateState::None; };
+struct ExtensionItem { std::wstring name, version; bool enabled = true, options = false, pinned = false, popup = false; ExtensionUpdateState update = ExtensionUpdateState::None; std::wstring icon; };
 struct ScriptItem { std::wstring name; bool enabled = true; };
 inline constexpr float DrawerNoteTravel = 8;   // QC Réglages 5 (design): the note glides 8 DIP down as its row opens
 // A row's note as drawn (QC Réglages 5): its lines (kept while it leaves), the row's share of their height, their opacity.
@@ -893,6 +893,8 @@ public:
         std::function<void(int index, int action)> extensionAction;
         std::function<void(int what)> extensionCommand;
         std::function<std::wstring()> themeName;
+        // An extension's icon file, decoded off the UI thread: null until it is there, `message` posted to `notify` then.
+        std::function<std::shared_ptr<const FaviconImage>(const std::wstring& path, HWND notify, UINT message)> extensionIcon;
         std::function<std::wstring()> extensionsChecked;   // when the store was last asked (or « … » while it is); no group without it
         // The user scripts (Extensions), what Fae holds in memory (Performances) and its task manager, the picture of
         // the window beside the settings that change it (`w` x `h` pixels, made off the UI thread, given back on it), how long
@@ -1271,6 +1273,16 @@ private:
         if (s.valueGlyph) { const float x = t.valueLeft - 6 - 16; pc_->PathGlyph(s.valueGlyph, {x, top + 2, x + 16, top + 18}, 16, D2D1::ColorF(s.ink.r, s.ink.g, s.ink.b, 1)); }
         if (!s.disabled) Chevron(Layout::Chevron(s.top, s.height), v.hover);
     }
+    // An installed extension: its own icon (the puzzle piece without one), then the row, its words after the icon.
+    void ExtensionRow(const Slot& s, Motion::Time now) {
+        constexpr float side = 24, room = side + 12; const float left = Layout::textLeft, cy = s.top + s.height / 2; const D2D1_RECT_F box{left, cy - side / 2, left + side, cy + side / 2};
+        if (s.index >= 0 && s.index < static_cast<int>(extensions_.size())) {
+            const auto& e = extensions_[static_cast<size_t>(s.index)];
+            const auto image = e.icon.empty() || !hooks_.extensionIcon ? nullptr : hooks_.extensionIcon(e.icon, hwnd_, ExtensionIconReady);
+            if (!pc_->DrawSiteImage(image, box, e.enabled ? 1.f : .5f, side)) pc_->Icon(L"ext", box, side, e.enabled ? 1.f : .5f);
+        }
+        Layout::textLeft = left + room; OpenRow(s, now); Layout::textLeft = left;
+    }
     void MoreRow(const Slot& s, Motion::Time now) {
         RowFocus(Layout::Row(s.top, s.height), s.hit); const auto v = Interaction(s.hit, now);
         Label14(s.text, Layout::textLeft, LabelTop(s), Layout::Chevron(s.top).left - 8, Design::Text::label + (1 - Design::Text::label) * v.hover); Chevron(Layout::Chevron(s.top, s.height), v.hover, s.current ? 1.f : 0.f);
@@ -1441,7 +1453,7 @@ private:
             case Kind::Label: Label14(s.text, Layout::textLeft, s.top, Layout::slotRight, 1, true); break;
             case Kind::Note: { const auto lines = s.lines.empty() ? Wrap(s.text, Layout::slotRight - Layout::textLeft) : s.lines; for (size_t k = 0; k < lines.size(); ++k) Label13(lines[k], Layout::textLeft, s.top + s.padTop + k * Layout::descriptionLine, Layout::slotRight, s.alpha); break; }
             case Kind::Engine: EngineRow(s, now); break; case Kind::Danger: DangerRow(s, now); break; case Kind::Switch: SwitchRow(s, now); break; case Kind::Folder: FolderRow(s, now); break;
-            case Kind::Value: case Kind::Nav: OpenRow(s, now); break; case Kind::More: MoreRow(s, now); break; case Kind::Choice: ChoiceRow(s, now); break; case Kind::Tiles: TilesRow(s, now); break;
+            case Kind::Value: case Kind::Nav: if (IsExtensionRow(s.hit)) ExtensionRow(s, now); else OpenRow(s, now); break; case Kind::More: MoreRow(s, now); break; case Kind::Choice: ChoiceRow(s, now); break; case Kind::Tiles: TilesRow(s, now); break;
             case Kind::Preview: PreviewBox(s); break; case Kind::Keys: KeysRow(s, now); break;
             case Kind::Timeline: Label14(s.text, Layout::sideLeft, s.top, Layout::sideRight, 1, true); SettingsVisuals::SleepLine(*pc_, {Layout::sideLeft, s.top + 24, Layout::sideRight, s.top + s.height}, state_ ? state_->sleepMinutes : 0, dozers_); break;
             case Kind::Keyboard: { const auto rows = ShortcutRows(); const int lit = LitRow(); static const std::vector<const wchar_t*> none; SettingsVisuals::PaintKeyboard(*pc_, {Layout::sideLeft, s.top, Layout::sideRight, s.top + s.height}, keyboard_rows_, lit >= 0 && lit < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(lit)].shortcut->keys : none, Motion::Clamp(keysLit_.Value(now))); break; }
@@ -1676,7 +1688,7 @@ private:
     // every other page: one node per row in reading order. Controls are keyed HitBase + hit, static text from TextBase.
     Accessibility::Bridge uia_;
     static constexpr long long DrawerKey = 1, ListKey = 2, EditorBase = 3000, HitBase = 10000, TextBase = 100000;
-    static constexpr UINT UiaInvoke = WM_APP + 52;
+    static constexpr UINT UiaInvoke = WM_APP + 52, ExtensionIconReady = WM_APP + 53;
     long long FocusKey() const {
         if (focus_ == ProfileEditorHit) { const int f = editor_.Focus(); return f ? EditorBase + (f == ProfileEditor::Icons ? 100 + editor_.IconIndex() : f) : 0; }
         return focus_ ? HitBase + focus_ : 0;
@@ -2208,6 +2220,7 @@ private:
             if (!editBrush_ || fill != editBrushColor_) { if (editBrush_) DeleteObject(editBrush_); editBrush_ = CreateSolidBrush(fill); editBrushColor_ = fill; }
             return reinterpret_cast<LRESULT>(editBrush_);
         }
+        case ExtensionIconReady: Invalidate(); return 0;
         case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); PaintNow(); EndPaint(h, &ps); NativeUI::EditBuffer::Flush(edit_); editor_.Flush(); return 0; }
         case WM_SIZE: pc_->Resize(); Invalidate(); return 0;
         case WM_MOUSEACTIVATE: return MA_ACTIVATE;
