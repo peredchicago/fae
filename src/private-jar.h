@@ -115,7 +115,7 @@ void PrivateJarClosed(){
     if(SidePanel::PrivateOpen())SidePanel::Close();
     const auto jar=found->second;found->second.reset();   // the folder stays listed for the sweep at quit
    PrivateJarDelete(jar);
-    PrivateJarSweepSoon(profileDir,10);
+    DeferAfter(1000,[dir=profileDir]{if(!halted)PrivateJarSweepSoon(dir,10);});   // the engine removes its files first
 }
 // Quitting: delete every jar while the engine is there; after the message loop, wait for it and remove what is left.
 void PrivateJarsQuit(){
