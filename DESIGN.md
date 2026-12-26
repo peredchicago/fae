@@ -88,9 +88,9 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 
 ### Favoris, quand la place manque
 
-Dans l'ordre : écart plus serré ; puis les sites perdent leur nom **en partant de la fin** (les dossiers le gardent) ; puis seulement « N autres ». Un favori sans nom le dit au survol. `BookmarksBar::Arrange`, `src/bookmarks-bar.h`.
+Écarts fixes et serrés (2), « N autres » au bout à droite. Dans l'ordre : les sites perdent leur nom **en partant de la fin** (les dossiers le gardent) ; puis seulement « N autres ». Un favori sans nom le dit au survol. `BookmarksBar::Arrange`, `src/bookmarks-bar.h`.
 
-Un titre fait d'espaces ou de caractères de largeur nulle compte pour « sans nom ». Un séparateur est un favori vers `www.separator.mayastudios.com` (format de fichier inchangé) : un trait de 1 DIP, 9 de large. Onglets sur le côté, le réglage « Favoris en rangée » remet la barre au-dessus de la page, à droite du panneau.
+Un titre fait d'espaces ou de caractères de largeur nulle compte pour « sans nom ». Un séparateur est un favori vers `www.separator.mayastudios.com` (format de fichier inchangé) : un trait de 1 DIP, 7 de large. Onglets sur le côté, le réglage « Favoris en rangée » remet la barre au-dessus de la page, à droite du panneau.
 
 ## Les trois directions, une seule « Disposition »
 

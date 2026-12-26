@@ -85,9 +85,9 @@ static void Geometry(){
     Resize(1180);namespace L=BookmarksBar::Layout;
     Expect(chrome.bandShown&&chrome.ContentTop()==NativeChrome::Design::Vertical::ContentTop(true),"band shown, the page right under it");
     const auto& b=chrome.band;bool gaps=true,caps=true;
-    for(int i=0;i<b.visible;++i){if(b.width[i]>L::maxItem+.5f)caps=false;if(i){const float space=b.left[i]-(b.left[i-1]+b.width[i-1]);if(space<L::gap-.5f||space>L::maxGap+.5f)gaps=false;}}
-    Expect(b.visible>0&&std::fabs(b.left[0]-L::padding)<.5f,"first band item: its icon 20 DIP from the window's edge");
-    Expect(gaps,"items 4 to 26 DIP apart");Expect(caps,"no item wider than 160 DIP");
+    for(int i=0;i<b.visible;++i){if(b.width[i]>L::maxItem+.5f)caps=false;if(i){const float space=b.left[i]-(b.left[i-1]+b.width[i-1]);if(std::fabs(space-L::gap)>1.f)gaps=false;}}
+    Expect(b.visible>0&&std::fabs(b.left[0]-L::padding)<.5f,"first band item: its icon 14 DIP from the window's edge");
+    Expect(gaps,"items 2 DIP apart, compact");Expect(caps,"no item wider than 160 DIP");
     // Every point of the chrome reaches at most one region.
     bool unique=true;for(float y=2;y<chrome.ContentTop();y+=2)for(float x=1;x<chrome.width;x+=3){int n=0;for(auto& r:chrome.regions)if(x>=r.rect.left&&x<r.rect.right&&y>=r.rect.top&&y<r.rect.bottom&&r.id!='I'&&!NativeChrome::IsClose(r.id))++n;if(n>1){unique=false;break;}}
     Expect(unique,"no overlapping hit regions at 1180 DIP");
