@@ -9,6 +9,7 @@
 #include <functional>
 #include "motion.h"
 #include "favicon.h"
+#include "tab-groups.h"
 #include "design-system.h"
 #include "motion-presentation.h"
 #include "native-lottie.h"
@@ -71,6 +72,8 @@ struct SharedGraphics {
     static SharedGraphics& Get(){static SharedGraphics* g=new SharedGraphics();return *g;}   // never destroyed (no release order at exit)
 };
 constexpr int TabBase=1000, CloseBase=2000;
+constexpr int TabGroupBase=6000;   // the tab groups' chips, in Chrome::groupChips order
+inline bool IsTabGroup(int id){return id>=TabGroupBase&&id<TabGroupBase+128;}
 // The toolbar's extensions menu (the puzzle) and the pinned extensions' buttons (no collision with bookmarks 4000+).
 constexpr int ExtensionsMenuId=5600, ExtensionButtonBase=5601, ExtensionButtonLimit=32;
 constexpr int HermesPillId=5591;   // « Hermès travaille » (left of the tools; the column's tools), lavender
@@ -549,6 +552,25 @@ public:
     void SetEnabled(int id,bool enabled){if(enabled)disabled.erase(id);else disabled.insert(id);}
     int dragIndex=-1;float dragOffset=0;
     int pinnedTabs=0;   // (host-set with tabKeys): tabs [0, pinnedTabs) are pinned
+    // Tab groups (host-set with tabKeys): per tab its group (0 none), per group its look. `groupChips`: the chips shown
+    // by the last Build, chip i is region TabGroupBase+i.
+    std::vector<int> tabLabels;std::map<int,TabGroups::Info> labels;
+    std::vector<int> groupChips;
+    int LabelOf(int i)const{return i>=0&&i<(int)tabLabels.size()&&labels.count(tabLabels[i])?tabLabels[i]:0;}
+    bool GroupFirst(int i)const{const int g=LabelOf(i);return g&&LabelOf(i-1)!=g;}
+    bool GroupFolded(int i)const{const int g=LabelOf(i);return g&&labels.at(g).collapsed;}
+    float ChipWidth(int group){const auto& name=labels.at(group).name;return name.empty()?22.f:std::min(140.f,std::ceil(TextWidth(name,Design::Type::label.size,false,true))+16);}
+    D2D1_RECT_F ChipRect(int i){   // the chip before the first tab of a group, at the strip's presented place
+        const float w=ChipWidth(LabelOf(i));float x=strip.X(i)-strip.scroll+Design::Space::tabGap+Design::TabStrip::Left();
+        for(auto& item:tabFrame.items)if(item.index==i)x=Design::TabStrip::Left()+item.slot-tabFrame.scroll+Design::Space::tabGap;
+        const float cy=(Design::TabStrip::top+Design::TabStrip::bottom)/2;return {x-w-Design::Space::tabGap,cy-10,x-Design::Space::tabGap,cy+10};}
+    void DrawChip(int group,D2D1_RECT_F r,int focusId,int focus){
+        const auto& g=labels.at(group);FillBox(r,6,Design::HexA(TabGroups::Rgb(g.colour),1.f));
+        if(!g.name.empty()){IDWriteTextLayout* layout=nullptr;TextMeasure m;const float size=Design::Type::label.size,w=std::ceil(TextWidth(g.name,size,false,true));
+            const D2D1_RECT_F slot{r.left+std::max(8.f,(r.right-r.left-w)/2),r.top,r.right-4,r.bottom};
+            if(SUCCEEDED(CachedTextLayout(g.name,slot,size,false,true,0,&layout,m))){brush->SetColor(Design::HexA(0x1A1522,1.f));   // dark ink on every group colour
+                target->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);EmojiText::Draw(target,D2D1::Point2F(slot.left,m.originY),layout,brush,D2D1::ColorF(0x1A1522),m.emoji);target->PopAxisAlignedClip();Drop(layout);}}
+        if(focus==focusId)FocusRing(r,6);}
     // ---- Tab open/close motion (presentation only) -------------------------------
     // The host sets `tabKeys` (stable, never-reused tab serials, in order) before
     // Build/Paint. Without matching keys (fixtures) the strip is drawn statically.
@@ -664,12 +686,13 @@ public:
         const bool follow=SelectionMoved(stripSelKey,count,selected,dragIndex>=0);
         if(!TabKeysValid(count)){
             tabFrame={};tabFrame.tab=strip.tab;tabFrame.scroll=strip.scroll;tabFrame.view=strip.view;tabFrame.content=strip.Content();
-            for(int i=0;i<count;i++){Motion::TabItem it;it.key=TabKey(i);it.index=i;it.slot=strip.X(i);if(strip.W(i)!=strip.tab)it.width=strip.W(i);tabFrame.items.push_back(it);}
+            for(int i=0;i<count;i++){Motion::TabItem it;it.key=TabKey(i);it.index=i;it.slot=strip.X(i);if(strip.Hidden(i))it.presence=0;if(strip.W(i)!=strip.tab)it.width=strip.W(i);tabFrame.items.push_back(it);}
             animateTabLayout=false;return;
         }
         tabMotion.SetParams(TopBarTabMotion());
         {std::set<unsigned> compact;for(int i=0;i<strip.pinned&&i<(int)tabKeys.size();++i)compact.insert(tabKeys[i]);tabMotion.SetCompact(std::move(compact),Design::Size::tabMin);}
         tabMotion.SetWide(strip.selected>=0?tabKeys[strip.selected]:0,strip.wide-strip.tab);
+        {std::map<unsigned,float> lead;std::set<unsigned> folded;for(int i=0;i<count&&i<(int)strip.lead.size();++i){if(strip.lead[i]>0)lead[tabKeys[i]]=strip.lead[i];if(strip.Hidden(i))folded.insert(tabKeys[i]);}tabMotion.SetGroups(std::move(lead),std::move(folded));}
         if(tabMotion.ReducedMotion()!=motion->ReducedMotion())tabMotion.SetReducedMotion(motion->ReducedMotion());
         if(tabMotion.Sync(tabKeys,{strip.tab,strip.scroll,strip.view,strip.Overflow()},Design::Space::tabGap,now,animateTabLayout||follow))tabMotionStarted=true;
         animateTabLayout=false;tabFrame=tabMotion.Sample(now);
@@ -770,7 +793,7 @@ public:
     // Tab strip: adaptive width + horizontal scroll (DIP). `lockedTab` (0 = off) is set by
     // the host after a pointer close and cleared when the pointer leaves the strip.
     float scroll=0,lockedTab=0;Design::TabStrip::Strip strip;
-    std::vector<std::wstring> tips;std::wstring brandTip,profileTip; // owned tooltip text for `regions`
+    std::vector<std::wstring> tips;std::wstring brandTip,profileTip;std::map<int,std::wstring> groupTips; // owned tooltip text for `regions`
     ID2D1GradientStopCollection* fadeStops=nullptr;ID2D1LinearGradientBrush* fadeBrush=nullptr;
     void DropFade(){Drop(fadeBrush);Drop(fadeStops);DropAddressFade();}
     // Canvas-coloured linear mask over the strip edge that still has hidden tabs:
@@ -1707,6 +1730,7 @@ public:
     static constexpr int SidebarGridToggleId=908,SidebarMoreId='O',SidebarManageId=910;   // 910: « Gérer les favoris » (grid or popover foot)   // « » » keeps the band overflow's id (its tile, its keyboard stop)
     Sidebar::Input SideInput(Sidebar::Mode m,int count,float zoneLeft=-1,bool compactZone=false)const{Sidebar::Input in;in.mode=m;in.zoneLeft=zoneLeft;in.width=width;in.height=height;
         if(compactZone){in.zoneSet=true;in.zoneMode=Sidebar::Mode::Compact;}
+        if(!labels.empty()){in.groupFirst.assign(std::max(0,count),0);in.groupHidden.assign(std::max(0,count),0);for(int i=0;i<count;++i){in.groupFirst[i]=GroupFirst(i);in.groupHidden[i]=GroupFolded(i);}}
         in.grid=bandShown;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;return in;}
     // Visible bookmark tiles of the column (index i = bandItems[i]): complete, the grid's at its scroll; compact, the first
     // four (five when they all fit).
@@ -1761,7 +1785,11 @@ public:
             if(full&&!C.gridToggle.Empty()){gridToggleTip=C.gridOpen?std::wstring(TR(sidebar_collapse_grid)):TRF(sidebar_all_bookmarks,std::to_wstring(bandItems.size()));regions.push_back({SidebarGridToggleId,R(C.gridToggle),nullptr});}
             if(C.emptyGrid&&!C.tiles.empty())regions.push_back({'E',R(C.tiles.front()),TR(chrome_tip_add_page_bookmark)});}
         // Tabs: close targets first (they win over their row), rows clipped to the list's view.
-        for(int i=0;i<count&&i<(int)C.tabs.size();++i){auto row=C.tabs[i];if(row.bottom<=C.tabsView.top||row.top>=C.tabsView.bottom)continue;
+        groupChips.clear();
+        for(int i=0;i<count&&i<(int)C.heads.size();++i){auto h=C.heads[i];if(h.Empty()||h.bottom<=C.tabsView.top||h.top>=C.tabsView.bottom)continue;
+            h.top=std::max(h.top,C.tabsView.top);h.bottom=std::min(h.bottom,C.tabsView.bottom);const int g=LabelOf(i);groupTips[g]=labels.at(g).name.empty()?std::wstring(TR(tab_group_unnamed)):labels.at(g).name;
+            regions.push_back({TabGroupBase+(int)groupChips.size(),R(h),groupTips[g].c_str()});groupChips.push_back(g);}
+        for(int i=0;i<count&&i<(int)C.tabs.size();++i){auto row=C.tabs[i];if(row.Height()<1||row.bottom<=C.tabsView.top||row.top>=C.tabsView.bottom)continue;
             row.top=std::max(row.top,C.tabsView.top);row.bottom=std::min(row.bottom,C.tabsView.bottom);const bool clear=C.tabs[i].top>=C.tabsView.top-.01f&&C.tabs[i].bottom<=C.tabsView.bottom+.01f;
             if(full&&clear)regions.push_back({CloseBase+i,R(SB::CloseIn(C.tabs[i])),TR(chrome_tip_close_tab)});
             regions.push_back({TabBase+i,R(row),tips[i].c_str(),clear});}
@@ -1852,6 +1880,7 @@ public:
         // The frame's hover, then the piece over it (two colours blended, never a level between them). `plate`: the selection is the sliding object; a pair: its own (PaintSideSplit).
         const float under=pair||(plate&&!member&&i==selected)?c:c+(base-c)*fillFactor,open=pair||member||plate?0.f:emphasis*fillFactor,fill=open>.5f?Design::Surface::piece:under;
         if(surface.bottom-surface.top>.5f){const float r=std::min(Design::Radius::control,(surface.bottom-surface.top)/2);if(under>c+.0001f)Round(surface,r,under);if(open>0)FillBox(surface,r,Design::Tone(Design::Surface::piece,open));}
+        DrawSideLabel(i,surface);
         if(shown)target->PushAxisAlignedClip(surface,D2D1_ANTIALIAS_MODE_ALIASED);
         alpha*=content;
         const Sidebar::Box rb{row.left,row.top,row.right,row.bottom};
@@ -1907,6 +1936,14 @@ public:
         target->DrawBitmap(bitmap,D2D1::RectF(origin.x,origin.y,origin.x+w,origin.y+h),alpha);++ghostFadeDraws;
         target->PopAxisAlignedClip();Drop(bitmap);
     }
+    // A tab group's head above its first row: the chip (complete), a bar of its colour (compact).
+    void DrawSideHead(const Sidebar::Layout& L,int i,float dy,int focus){
+        if(i>=(int)L.heads.size()||L.heads[i].Empty())return;auto h=R(L.heads[i]);h.top+=dy;h.bottom+=dy;
+        const int g=LabelOf(i);if(!g)return;int k=-1;for(int c=0;c<(int)groupChips.size();++c)if(groupChips[c]==g)k=c;const int id=k<0?-1:TabGroupBase+k;
+        if(L.mode!=Sidebar::Mode::Complete){const float cy=(h.top+h.bottom)/2;FillBox({h.left+6,cy-3,h.right-6,cy+3},3,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));if(focus==id)FocusRing(h,6);return;}
+        DrawChip(g,{h.left,h.top+2,std::min(h.right,h.left+(labels.at(g).name.empty()?40.f:ChipWidth(g))),h.bottom-2},id,focus);}
+    // The row's group colour on its left edge.
+    void DrawSideLabel(int i,D2D1_RECT_F row){const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left,row.top+6,row.left+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
     // Vue partagée dans la colonne (Sidebar::Split): each block's shared background
     // #262626 (radius 8) under its rows, the 10 x 1 #545454 line between joined rows. The rows paint over it (DrawSideTab).
     // Frozen look (the retouch): every block is a 1 DIP #262626 outline (no fill, radius 8) around its rows;
@@ -2012,7 +2049,8 @@ public:
                 if(rowDrop.pending&&it.key==rowDrop.key){auto& sp=rowShift[it.key];sp.Snap(rowDrop.top-L.tabs[i].top);sp.Throw(0,now,dropResponse,dropDamping,rowDrop.velocity,!motion||motion->ReducedMotion());rowDrop.pending=false;}
                 const float dy=(it.slot-i*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);auto rowFull=L.tabs[i];rowFull.top+=dy;rowFull.bottom+=dy;
                 auto rowShown=rowFull;rowShown.bottom=rowShown.top+rowFull.Height()*std::clamp(it.presence,0.f,1.f);
-                if(rowFull.bottom<=L.tabsView.top||rowFull.top>=L.tabsView.bottom)continue;
+                DrawSideHead(L,i,dy,focus);
+                if(rowFull.Height()<1||rowFull.bottom<=L.tabsView.top||rowFull.top>=L.tabsView.bottom)continue;
                 if(i==liftedIndex){emptySlot(R(rowFull));continue;}
                 const auto title=titleOf(i);const auto shown=R(rowShown);
                 const float fill=DrawSideTab(L,i,title,selected,hover,focus,now,R(rowFull),1.f,labels,&shown,it.opacity,it.fill,true);
@@ -2029,6 +2067,7 @@ public:
                 if(row.bottom<=L.tabsView.top||row.top>=L.tabsView.bottom)continue;
                 if(i==liftedIndex){emptySlot(R(row));continue;}
                 if(i==sidebarDrag)continue;   // it is the lifted row, drawn over the list below
+                DrawSideHead(L,i,o,focus);if(row.Height()<1)continue;
                 DrawSideTab(L,i,titleOf(i),selected,hover,focus,now,R(row),1.f,labels);}}
         PaintSideMenuTargets(L,now,rowOff,&L==&side);
         {const auto r=R(newRow);const float hv=Hovered('T',hover,now);if(hv>0)White(r,Design::Radius::control,K::tabHover*hv);if(focus=='T')FocusRing(r,Design::Radius::control);
@@ -2296,13 +2335,19 @@ public:
         if(Design::kUiDirection==Design::UiDirection::Frameless){   // one row: the tabs live between the address and the tools
             TS::left=AddressBox().right+Design::Space::groupGap-Design::Space::tabGap;TS::trailingReserve=width-toolsLeft+Design::Space::groupGap;}
         TS::leading=IdentityWidth()>0?IdentityWidth()+Design::Space::groupGap:0;
-        strip=TS::Layout(width,count,selected,scroll,lockedTab,pinnedTabs);scroll=strip.scroll;SyncTabMotion(count,now,selected);
+        std::vector<float> lead;std::vector<char> folded;
+        if(!labels.empty()){lead.assign(count,0);folded.assign(count,0);for(int i=0;i<count;++i){if(GroupFirst(i))lead[i]=ChipWidth(LabelOf(i))+Design::Space::tabGap;folded[i]=GroupFolded(i);}}
+        strip=TS::Layout(width,count,selected,scroll,lockedTab,pinnedTabs,std::move(lead),std::move(folded));scroll=strip.scroll;SyncTabMotion(count,now,selected);
         brandTip=TR(chrome_tip_menu);profileTip=TRF(chrome_tip_profile,profileButton.name);
         auto brand=Design::Brand::Region();regions.push_back({900,{brand.left,brand.top,brand.right,brand.bottom},brandTip.c_str()});
         if(privateChip||ProfilePill()){const auto c=PrivateChipRect();regions.push_back({PrivateChipId,{c.left,c.top,c.right,c.bottom},privateChip?nullptr:profileTip.c_str(),!privateChip});}
         // Tooltips carry the full title: compact tabs truncate or hide it.
         tips.reserve(count);for(int i=0;i<count;i++){const std::wstring title=titles&&i<(int)titles->size()?(*titles)[i]:L"";const std::wstring tip=title.empty()?std::wstring(TR(chrome_tab_untitled_tip)):title;tips.push_back(i<pinnedTabs?TRF(chrome_tab_pinned_tip,tip):HermesTip(i,tip));}
         const float viewRight=ShownViewRight();
+        groupChips.clear();
+        for(int i=0;i<count;++i)if(GroupFirst(i)){auto r=ChipRect(i);if(r.left<strip.ViewLeft()-1||r.right>viewRight+1)continue;
+            const auto& g=labels.at(LabelOf(i));groupTips[LabelOf(i)]=g.name.empty()?std::wstring(TR(tab_group_unnamed)):g.name;
+            regions.push_back({TabGroupBase+(int)groupChips.size(),r,groupTips[LabelOf(i)].c_str()});groupChips.push_back(LabelOf(i));}
         for(auto& item:tabFrame.items){const int i=item.index;if(i<0||i>=count)continue;
             auto surface=ShownSurface(item);if(surface.right-surface.left<.5f||surface.right<=strip.ViewLeft()||surface.left>=viewRight)continue;
             auto close=strip.CloseIn(ShownContent(item));auto region=ShownRegion(item);
@@ -2436,6 +2481,13 @@ public:
         for(auto& item:tabFrame.items)if(item.index>=0&&item.index!=dragIndex&&item.index!=selected)drawOne(item);
         for(auto& item:tabFrame.items)if(item.index>=0&&item.index!=dragIndex&&item.index==selected)drawOne(item);
         for(auto& item:tabFrame.items)if(item.index>=0&&item.index==dragIndex)drawOne(item);
+        // Tab groups: each chip before its first tab, a 2 DIP line of its colour under each member.
+        if(!labels.empty()){target->PushAxisAlignedClip(viewport,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            for(int i=0;i<strip.count;++i){const int g=LabelOf(i);if(!g)continue;
+                if(GroupFirst(i)){const auto r=ChipRect(i);int k=-1;for(int c=0;c<(int)groupChips.size();++c)if(groupChips[c]==g)k=c;DrawChip(g,r,k<0?-1:TabGroupBase+k,focus);}
+                if(!strip.Hidden(i)){auto t=ShownTab(i);if(i==dragIndex){t.left+=dragOffset;t.right+=dragOffset;}
+                    if(t.right-t.left>16)FillBox({t.left+8,t.bottom-3,t.right-8,t.bottom-1},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}}
+            target->PopAxisAlignedClip();}
         if(keyed)for(auto it=tabSnapshots.begin();it!=tabSnapshots.end();){if(std::none_of(tabFrame.items.begin(),tabFrame.items.end(),[&](const Motion::TabItem& i){return i.key==it->first;}))it=tabSnapshots.erase(it);else ++it;}
     }
     // Smoke diagnostics: why AssetsReady() is false (bitmap count, keys that failed to load, font families).

@@ -238,7 +238,7 @@ struct ErrorPageState { std::wstring shown,token; bool pending=false; int kind=0
     std::wstring code,triedUri; int tries=0;
     std::vector<std::wstring> links;   // where « Aller sur… » and the last pages lead (index 0, then 1..3): kept here, never taken from the page
     int forcedCert=-1; std::wstring forcedIssuer; /* sandbox: a certificate case to show (status, example issuer) */ };
-struct Tab { unsigned serial=NextTabSerial(); Com<ICoreWebView2Controller> controller; Com<ICoreWebView2> view; std::wstring youtubeCap;   /* its script's id (src/ad-sites.h) */ Com<ICoreWebView2_15> faviconView; NativeChrome::FaviconState favicon; NativeChrome::Loading::State loading; std::wstring title=TR(tab_new),uri; bool closed=false,home=true,refreshing=false,certificateError=false;bool settingsPage=false; /* « Réglages », without a WebView (src/settings-tab.h) */ double zoomApplied=0; /* the zoom factor Fae last put (site-zoom.h); 0: none yet */
+struct Tab { unsigned serial=NextTabSerial(); Com<ICoreWebView2Controller> controller; Com<ICoreWebView2> view; std::wstring youtubeCap;   /* its script's id (src/ad-sites.h) */ Com<ICoreWebView2_15> faviconView; NativeChrome::FaviconState favicon; NativeChrome::Loading::State loading; std::wstring title=TR(tab_new),uri; bool closed=false,home=true,refreshing=false,certificateError=false;bool settingsPage=false; /* « Réglages », without a WebView (src/settings-tab.h) */ int label=0; /* tab group (src/tab-groups.h) */ double zoomApplied=0; /* the zoom factor Fae last put (site-zoom.h); 0: none yet */
     ULONGLONG hiddenAt=GetTickCount64(); bool sleeping=false; bool pinned=false; /* pinned tabs come first */ HttpsOnlyState https; bool holed=false; /* #127: window region cut under the column over the page */ // hiddenAt: when it last stopped being shown
     AddressBar::Draft addressDraft;   // QA 16/12 Adresse 2: the address field's unsent text, kept with its tab
     // Split view: group id (0 = none), relative size, use order (rails collapse the least
@@ -310,8 +310,14 @@ std::vector<std::shared_ptr<Tab>> pages; int current=-1; bool halted=false;
 bool createUnloaded=false;   // « Mode Plume »: RestoreSession's tabs start without their WebView (src/plume.h)
 constexpr UINT PlumePictureMessage=WM_APP+114;void PlumeAim();void PlumePictureArrived();void PlumeLeft(const std::shared_ptr<Tab>& t);void TabMemorySchedule();void SuspendTab(const std::shared_ptr<Tab>& t);void PlumeRevive(const std::shared_ptr<Tab>& t);void PlumeShown(const std::shared_ptr<Tab>& t);
 std::vector<UserScripts::Script> userScripts;bool userScriptsRead=false;   // this profile's (src/user-scripts-host.h)
-struct ClosedTab { std::wstring uri,title; int index; unsigned long long closedAt=0; };   // closedAt: WindowSessions::Closed::NowMs (Ctrl+Maj+T: a tab or a window, the newest)
+struct ClosedTab { std::wstring uri,title; int index; unsigned long long closedAt=0; int label=0; /* its tab group */ };   // closedAt: WindowSessions::Closed::NowMs (Ctrl+Maj+T: a tab or a window, the newest)
 std::vector<ClosedTab> closedTabs; bool sessionReady=false;
+// Tab groups (src/groups-integration.h). `Tab::label` is the tab's group (0: none); not the split view's `group`.
+std::map<int,TabGroups::Info> tabGroups; int nextTabGroup=1;
+int nextTabLabel=-1;   // the next created tab's group (-1: from its neighbours, 0: none)
+struct Tab;void NormalizeTabGroups();void RegroupMoved(int index);int SkipFolded(int from,int to);
+void ToggleTabGroup(int id);void TabGroupMenu(int id,int anchor);
+void FillSessionGroups(BrowserSession::State& state,int own);void ApplySessionTabGroups(const std::vector<BrowserSession::TabGroup>& groups);
 std::wstring base,dataDir,profileDir,sessionFile,logFile,downloadsFile,settingsFile; COLORREF BG(){return NativeChrome::Design::NativeGray(NativeChrome::Design::Surface::canvas);} /* read when used: a private window's night is set after the command line */
 NativeChrome::Chrome chrome; NativeChrome::SettingsUI::Drawer settingsDrawer; NativeChrome::ContextMenu::Menu contextMenu; BrowserSettings::State settings; NativeUI::AddressKeyState addressKeys; NativeChrome::Motion::State motion; int pressed=0; bool motionMinimized=false; constexpr UINT_PTR MotionTimerId=72; std::optional<NativeChrome::Motion::Time> motionDeadline; HWND tooltip; int hover=0,keyboardFocus=0; bool editing=false,keyboardModality=false;
 namespace SV=NativeChrome::Split;
@@ -328,7 +334,7 @@ NativeChrome::SplitUI::Overlay splitOverlay;NativeChrome::StatusBubble::Bubble s
 NativeChrome::SplitFrames::Machine splitFramesMachine;NativeChrome::SplitFrames::Frames splitFrames;bool splitFramesPolling=false;constexpr UINT_PTR SplitFramesPollTimerId=0x5346; /* split view hover frames: state machine, windows, pointer poll */
 void SplitFramesEvaluate();void SplitFramesTick(NativeChrome::Motion::Time now);NativeChrome::Motion::Wake SplitFramesWake(NativeChrome::Motion::Time now);void SplitFramesFlash();void SplitFramesFlashIfMoved(const std::shared_ptr<Tab>& before,int group);
 struct SeparatorDrag { bool active=false; int handle=-1,slot=-1; float grab=0; std::vector<float> extents; float last=0; DWORD lastTime=0; float velocity=0; } sepDrag; int lastSeparator=-1; DWORD lastSeparatorClick=0;
-namespace CM=NativeChrome::ContextMenu; extern std::vector<CM::Item> lastSplitMenu; void TabContextMenu(int tabIndex,int anchor); bool ResizePlaceholdersUp(); extern std::vector<HWND> splitGrips; void SyncGripLooks(); bool PointerOnGrip(); bool GripsAnimating(); void GripFrame(NativeChrome::Motion::Time now); void Select(int n); void EndSplitDrag(bool restore); void SyncSplitDecor(); void ApplyPages(); bool SplitDragMove(POINT point); bool SplitAnimating(); void SplitFrame(NativeChrome::Motion::Time now);
+namespace CM=NativeChrome::ContextMenu; extern NativeUI::InlineRename tabGroupRename;std::vector<CM::Item> TabGroupMenuRows(const std::shared_ptr<Tab>& tab);bool RunTabGroupMenu(const std::shared_ptr<Tab>& tab,int chosen);std::wstring TabGroupName(int id); extern std::vector<CM::Item> lastSplitMenu; void TabContextMenu(int tabIndex,int anchor); bool ResizePlaceholdersUp(); extern std::vector<HWND> splitGrips; void SyncGripLooks(); bool PointerOnGrip(); bool GripsAnimating(); void GripFrame(NativeChrome::Motion::Time now); void Select(int n); void EndSplitDrag(bool restore); void SyncSplitDecor(); void ApplyPages(); bool SplitDragMove(POINT point); bool SplitAnimating(); void SplitFrame(NativeChrome::Motion::Time now);
 // Address bar (issue #20): visited-sites history, the suggestion list and the text the
 // user typed (the field may also show an inline completion or an arrowed row).
 AddressBar::History history; std::vector<AddressBar::PopularSite> popularSites; NativeChrome::AddressUI::Suggestions suggestions; std::wstring addressTyped; bool addressSetting=false,addressDeleting=false;
@@ -536,10 +542,10 @@ void SyncAddressDisplay(){auto t=Active();chrome.address=t&&t->settingsPage?Addr
 // without index reuse transferring one tab's visual state to its neighbour.
 int PinnedCount(){int p=0;while(p<(int)pages.size()&&pages[p]->pinned)++p;return p;}   // pinned tabs are [0, p)
 int OwnCount(){int n=(int)pages.size();while(n>0&&pages[n-1]->hermesSpace)--n;return n;}   // the person's tabs are [0, n), Hermès' own after them
-void SyncTabKeys(){chrome.tabKeys.clear();chrome.tabHermes.clear();for(auto& t:pages){chrome.tabKeys.push_back(t->serial);chrome.tabHermes.push_back(t->hermesOpened?t->hermesUnseen?2:1:0);}chrome.pinnedTabs=PinnedCount();chrome.hermesPill=HermesPill();}
+void SyncTabKeys(){chrome.tabKeys.clear();chrome.tabHermes.clear();for(auto& t:pages){chrome.tabKeys.push_back(t->serial);chrome.tabHermes.push_back(t->hermesOpened?t->hermesUnseen?2:1:0);}chrome.pinnedTabs=PinnedCount();chrome.tabLabels.clear();for(auto& t:pages)chrome.tabLabels.push_back(t->label);chrome.labels=tabGroups;chrome.hermesPill=HermesPill();}
 void SyncVaultKey(); void FormsSync(); void FormsHideAll();
 void SyncDrawerSide();void DrawerOpening();void CloseDockedDrawers();   // #143: the drawers on the tab panel's side (below, after the side Focus)
-void BuildChrome(){if(WorkspaceParked())return; /* a hidden profile's event: the window shows another profile */chrome.plumeButton=settings.plumeButton; /* the feather's place */SessionWatch(); /* the tab list may have changed: saved soon (src/tabs-integration.h) */SidePopoverWatch(); /* « Onglets » 18 */FormsSync(); /* #121: the list and the bubble belong to one tab, document and place (P8) */chrome.privateChip=privateWindow; /* the word « Privée » beside the barred eye, no window can be mistaken for a private one */SyncVaultKey(); /* decision 7: the chip is the private indication; P stays a normal command */SyncZoomPill(Active(),false); /* « 125 % » in the address field */SyncAddressDisplay();SyncBookmarkChrome();SyncTabKeys();auto titles=Titles();auto now=NativeChrome::Motion::Now();chrome.contentOnly=InFullscreen(); /* fullscreen: the page alone */SidebarPrepare();chrome.Build((int)pages.size(),current,&titles,now);SyncSplitDecor();SyncDrawerSide();if(chrome.TakeTabMotionStarted()){InvalidateChrome();ScheduleMotion(now);}}
+void BuildChrome(){if(WorkspaceParked())return; /* a hidden profile's event: the window shows another profile */chrome.plumeButton=settings.plumeButton; /* the feather's place */SessionWatch(); /* the tab list may have changed: saved soon (src/tabs-integration.h) */SidePopoverWatch(); /* « Onglets » 18 */FormsSync(); /* #121: the list and the bubble belong to one tab, document and place (P8) */chrome.privateChip=privateWindow; /* the word « Privée » beside the barred eye, no window can be mistaken for a private one */SyncVaultKey(); /* decision 7: the chip is the private indication; P stays a normal command */SyncZoomPill(Active(),false); /* « 125 % » in the address field */SyncAddressDisplay();SyncBookmarkChrome();NormalizeTabGroups();SyncTabKeys();auto titles=Titles();auto now=NativeChrome::Motion::Now();chrome.contentOnly=InFullscreen(); /* fullscreen: the page alone */SidebarPrepare();chrome.Build((int)pages.size(),current,&titles,now);SyncSplitDecor();SyncDrawerSide();if(chrome.TakeTabMotionStarted()){InvalidateChrome();ScheduleMotion(now);}}
 // After a pointer close the strip keeps its tab width until the pointer leaves
 // it, so repeated clicks keep landing on close buttons.
 void LockTabWidth(){chrome.lockedTab=chrome.strip.tab;}
@@ -643,9 +649,9 @@ void MoveTab(int from,int to){
     if(halted||from<0||to<0||from>=(int)pages.size()||to>=(int)pages.size())return;
     {const int p=PinnedCount();to=pages[from]->pinned?std::min(to,std::max(0,p-1)):std::max(to,p);}   // a pinned tab stays among the pinned, the others after them
     if(pages[from]->hermesSpace)return;to=std::min(to,OwnCount()-1);   // Hermès' tabs stay last
-    if(from==to)return;
+    to=SkipFolded(from,to);if(from==to)return;
     auto active=Active();auto tab=pages[from];pages.erase(pages.begin()+from);pages.insert(pages.begin()+to,tab);
-    current=(int)(std::find(pages.begin(),pages.end(),active)-pages.begin());
+    current=(int)(std::find(pages.begin(),pages.end(),active)-pages.begin());RegroupMoved(to);
     motion.ClearInteractions();hover=pressed=keyboardFocus=0;Update();
 }
 // #127 motion spec §1: 6 DIP before a tab (top bar) or a row (column) lifts, for a reorder or a split view: ONE threshold.
@@ -1355,7 +1361,7 @@ std::wstring LaunchUrl(const std::wstring& target){const std::wstring d=Destinat
 void OfferSideTabs();void NewTab(std::wstring uri=L"",int index=-1,std::wstring title=TR(tab_new));
 // SETTINGS(tabs): where a user-created tab ("+", Ctrl+T, menu) opens; -1 = at the end.
 int UserTabIndex(){return !smoke&&settings.tabPosition==BrowserSettings::TabPosition::NextToActive&&current>=0&&current<(int)pages.size()?current+1:-1;}
-void ReopenTab(){if(ReopenClosedWindow(-1,true))return; /* « Onglets » 13: a window closed after this window's last closed tab */if(closedTabs.empty())return;if(pages.size()>=128){ReopenTabLimit();return;}auto tab=closedTabs.back();NewTab(tab.uri,tab.index,tab.title);if(!halted)closedTabs.pop_back();}
+void ReopenTab(){if(ReopenClosedWindow(-1,true))return; /* « Onglets » 13: a window closed after this window's last closed tab */if(closedTabs.empty())return;if(pages.size()>=128){ReopenTabLimit();return;}auto tab=closedTabs.back();nextTabLabel=tabGroups.count(tab.label)?tab.label:0;NewTab(tab.uri,tab.index,tab.title);nextTabLabel=-1;if(!halted)closedTabs.pop_back();}
 // ---- « Dupliquer l'onglet » (tab menu under « Actualiser », Ctrl+Maj+K; A) --------
 // A new tab with the original's address and title, just right of it, active, opened like every new tab (CreateTab: the
 // tab-opening transition). Zoom, session and private window are the window's own. Not copied (WebView2 exposes neither):
@@ -1391,7 +1397,7 @@ void SettleDuplicate(const std::shared_ptr<Tab>& original,const std::shared_ptr<
 void DuplicateTab(std::shared_ptr<Tab> tab){
     if(halted||!tab||tab->closed||tab->settingsPage)return;const auto p=PlanDuplicate(tab);if(p.index<0)return;
     if(pages.size()>=128){ShowTabLimitToast(p.uri);return;}   // the usual « limit reached » message
-    const size_t before=pages.size();NewTab(p.uri,p.index,p.title);
+    const size_t before=pages.size();nextTabLabel=tab->label;NewTab(p.uri,p.index,p.title);nextTabLabel=-1;
     if(pages.size()!=before+1||p.index>=(int)pages.size())return;   // no engine yet: nothing opened
     auto copy=pages[p.index];if(copy==tab||copy!=Active())return;
     Log(L"TABS duplicated"+std::wstring(p.insert>=0?L" into the split view":L""));SettleDuplicate(tab,copy,p);
@@ -1541,7 +1547,7 @@ void CloseAt(int index,CloseReason why=CloseReason::User){if(halted||index<0||in
     {auto closing=pages[index];if(active&&closing->group){auto m=Members(closing->group);auto it=std::find(m.begin(),m.end(),closing);std::shared_ptr<Tab> heir=it!=m.end()&&it+1!=m.end()?*(it+1):it!=m.begin()&&it!=m.end()?*(it-1):nullptr;if(heir){const int j=TabIndexOf(heir);next=j>index?j-1:j;}}}
     // The person never lands on a tab of Hermès by a close: the last of theirs used, else a new tab.
     const bool ownLeft=OwnCount()>(agents?0:1);if(agents&&active){std::uint64_t used=0;for(int i=0;i<OwnCount();++i)if(pages[i]->usedAt>=used){next=i;used=pages[i]->usedAt;}}else if(active&&ownLeft)next=std::min(next,OwnCount()-2);
-    if(!WorkspaceParked()&&!quiet){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=pages[index];if(agents)HermesTabClosed(t);if(why!=CloseReason::Placeholder&&why!=CloseReason::Agent&&!t->home&&!t->uri.empty()){if(closedTabs.size()==25)closedTabs.erase(closedTabs.begin());closedTabs.push_back({t->uri,t->title,index,WindowSessions::Closed::NowMs()});}ElementsTabClosed(t);FormsTabClosed(t);t->closed=true;if(t->settingsPage)SettingsTabGone();ForgetPagePicture(t->serial);t->favicon.Close();if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();pages.erase(pages.begin()+index);DissolveSmallGroups();RefreshAudio();
+    if(!WorkspaceParked()&&!quiet){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=pages[index];if(agents)HermesTabClosed(t);if(why!=CloseReason::Placeholder&&why!=CloseReason::Agent&&!t->home&&!t->uri.empty()){if(closedTabs.size()==25)closedTabs.erase(closedTabs.begin());closedTabs.push_back({t->uri,t->title,index,WindowSessions::Closed::NowMs(),t->label});}ElementsTabClosed(t);FormsTabClosed(t);t->closed=true;if(t->settingsPage)SettingsTabGone();ForgetPagePicture(t->serial);t->favicon.Close();if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();pages.erase(pages.begin()+index);DissolveSmallGroups();RefreshAudio();
     if(pages.empty()||(!ownLeft&&(active||!agents))){current=-1;NewTab(NewTabTarget());}else if(active)Select(next);else{current=next;motion.SelectTab((int)pages[current]->serial,NativeChrome::Motion::Now());ApplyPages();Update();}
 }
 enum ShortcutCommand { FocusChrome=3000, FindPage, PrintActive, FocusChromeBack, MoveTabLeft='{', MoveTabRight='}', SelectTabBase=3010, DuplicateTabCommand=3080, CapturePageCommand=3081 };
@@ -1635,7 +1641,7 @@ void SplitFramesInit(HINSTANCE hi){
     splitFrames.action=[](int a){SplitFramesAction(a);};splitFrames.activate=[]{SplitFramesActivate();};splitFrames.changed=[]{SplitFramesPaint(NativeChrome::Motion::Now());};
 }
 bool HoldTab(const std::wstring& uri,const std::wstring& title); // a new tab asked before the engine is ready (CreateTab, below)
-void Command(int cmd){if(cmd==MotionLabCommand){if(motionLabMode)motionLab.Toggle();return;}if(halted||!chrome.Enabled(cmd))return;SideFocusCommand(cmd);
+void Command(int cmd){if(cmd==MotionLabCommand){if(motionLabMode)motionLab.Toggle();return;}if(halted||!chrome.Enabled(cmd))return;if(NativeChrome::IsTabGroup(cmd)){const size_t i=cmd-NativeChrome::TabGroupBase;if(i<chrome.groupChips.size())ToggleTabGroup(chrome.groupChips[i]);return;}SideFocusCommand(cmd);
     if(tabDrag.tab){CancelTabDrag();if(GetCapture()==window)ReleaseCapture();UpdateInteraction(hover,0);}auto t=Active();if(cmd>=SelectTabBase&&cmd<SelectTabBase+9){const auto before=Active();const int group=VisibleGroup();Select(cmd==SelectTabBase+8?std::max(0,OwnCount()-1):cmd-SelectTabBase);SplitFramesFlashIfMoved(before,group);return;}switch(cmd){case FocusChrome:ToggleChromeFocus();break;case FocusChromeBack:ToggleChromeFocus(true);break;case FindPage:if(SettingsPageOn())settingsDrawer.Search();else OpenFindBar();break;case '{':MoveTabByKeys(-1);break;case '}':MoveTabByKeys(1);break;case 'L':FocusAddress();break;case ']':if(!pages.empty()){const int group=VisibleGroup();{const int own=OwnCount(),n=current<own?own:(int)pages.size();Select((current+1)%n);} /* Ctrl+Tab goes round the person's tabs */SplitFramesFlashIfMoved(t,group);}break;case '[':if(!pages.empty()){const int group=VisibleGroup();{const int own=OwnCount(),n=current<own?own:(int)pages.size();Select((current+n-1)%n);}SplitFramesFlashIfMoved(t,group);}break;case 'T':if(HoldTab(NewTabTarget(),TR(tab_new)))break; /* the engine is still starting: opened once it is ready */NewTab(NewTabTarget(),UserTabIndex());FocusAddress();MarkHomeFocus();OfferSideTabs(); /* the page's search field takes the keyboard once shown (HomeFocusOnReveal) */break;case 'W':Close();break;case 'U':ReopenTab();break;case DuplicateTabCommand:DuplicateTab(t);break;case 'R':if(t&&t->view.p&&t->loading.IsLoading()){Check(t->view->Stop(),L"Stop");break;}if(t&&t->view.p&&CheckTab(t->view->Reload(),L"Reload")){t->refreshing=true;auto now=NativeChrome::Motion::Now();chrome.lottie.RefreshBegin(now);SyncStopMorph(now);InvalidateChrome();ScheduleMotion(now);}break;case 'H':Navigate(t,L"");break;case 'B':if(t&&t->view.p){BOOL yes=FALSE;t->view->get_CanGoBack(&yes);if(yes?Check(t->view->GoBack(),L"GoBack"):TabTravel(t,true)){auto now=NativeChrome::Motion::Now();chrome.nav.back.Kick(-1,now,motion.ReducedMotion(),TravelParams(true));InvalidateChrome();ScheduleMotion(now);}}break;case 'F':if(t&&t->view.p){BOOL yes=FALSE;t->view->get_CanGoForward(&yes);if(yes?Check(t->view->GoForward(),L"GoForward"):TabTravel(t,false)){auto now=NativeChrome::Motion::Now();chrome.nav.forward.Kick(1,now,motion.ReducedMotion(),TravelParams(false));InvalidateChrome();ScheduleMotion(now);}}break;default:ExtraCommand(cmd);break;}}
 bool BookmarkPopoverFocus();bool SmokeBookmarks();bool FolderRenameFocus();
 bool EscapeOwnedBySurface(HWND focus); // below, after the surfaces: a drawer or a toolbar popover with the keyboard closes on its own Échap
@@ -2186,11 +2192,11 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
     }
     std::vector<std::wstring> overflow; // past 128 tabs: offered in a new window, never dropped silently
     createUnloaded=!settings.smooth&&!smoke&&state.urls.size()>1;   // Plume, Équilibré: only the tab shown starts (Select below)
-    for(const auto& url:state.urls){int size=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,url.data(),(int)url.size(),nullptr,0);std::wstring uri(size,0);if(size)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,url.data(),(int)url.size(),uri.data(),size);if(!AddressBar::Navigable(uri))uri.clear(); /* an address the engine refuses comes back as a new tab */if(pages.size()>=128){overflow.push_back(uri);continue;}NewTab(uri);}
-    createUnloaded=false;
+    for(const auto& url:state.urls){nextTabLabel=0;int size=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,url.data(),(int)url.size(),nullptr,0);std::wstring uri(size,0);if(size)MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,url.data(),(int)url.size(),uri.data(),size);if(!AddressBar::Navigable(uri))uri.clear(); /* an address the engine refuses comes back as a new tab */if(pages.size()>=128){overflow.push_back(uri);continue;}NewTab(uri);}
+    createUnloaded=false;nextTabLabel=-1;
     if(!overflow.empty())Defer([overflow]{ShowPartialRestoreToast(overflow);});
     const bool fresh=pages.empty()&&opening.empty(); // nothing restored, no link: the start's own new tab
-    if(pages.empty()){NewTab(opening.empty()?NewTabTarget():opening);MarkHomeFocus();}else{if(pages.size()==state.urls.size()){ApplySessionGroups(state.groups);for(int i=0;i<state.pinned;++i)if(!pages[i]->group)pages[i]->pinned=true;else break;}   /* the pinned tabs (a split member never is) */Select(state.active);if(!opening.empty()){NewTab(opening);Select(OwnCount()-1);}}
+    if(pages.empty()){NewTab(opening.empty()?NewTabTarget():opening);MarkHomeFocus();}else{if(pages.size()==state.urls.size()){ApplySessionGroups(state.groups);ApplySessionTabGroups(state.tabGroups);for(int i=0;i<state.pinned;++i)if(!pages[i]->group)pages[i]->pinned=true;else break;}   /* the pinned tabs (a split member never is) */Select(state.active);if(!opening.empty()){NewTab(opening);Select(OwnCount()-1);}}
     OpenHeldTabs(fresh); // the new tabs asked for while the engine started, after the restored ones
     LowMemoryArm();   // src/tab-memory.h
     // Restored (or first) tabs are the initial state: no entrance cascade, no selection fade.
@@ -4476,7 +4482,13 @@ void CreateTab(std::wstring uri,int index,std::wstring title,const PopupHost::Re
     if(popup){t->home=false;t->blankIsHome=false;t->popupSetup=true;t->sizedPopup=popup->sized;t->sandboxPending=false;popup->target=t->serial;Workspace* owner=static_cast<Workspace*>(const_cast<void*>(popup->owner));const unsigned serial=t->serial;
         popup->dropTarget=[owner,serial]{if(halted||WorkspaceDead(owner))return;WorkspaceScope scope(owner);Defer([serial]{DropPopupTarget(serial);});};}
    if(hermes){t->hermesSpace=hermes;pages.push_back(t);HermesTabOpened(t);if(behind){if(!parked){chrome.animateTabLayout=true;Layout();}}else Select((int)pages.size()-1);StartTabEngine(t,uri,popup);return;}
-   if(index<0)index=OwnCount();index=std::clamp(index,PinnedCount(),OwnCount());   /* never among the pinned tabs *//* Opening a tab (« + », Ctrl+T, a link or window.open to a new tab) blurs the page on screen out and the new tab in (tab timing); a switch between existing tabs stays immediate. Not inside a profile switch or a session restore (their own transition, keepContentTransition). */const bool openTransition=!parked&&!keepContentTransition&&current>=0&&current<(int)pages.size()&&pages[current]&&!pages[current]->closed&&pages[current]->controller.p;if(openTransition)BeginContentTransition(ContentTransition::Kind::Tab); /* the outgoing page, captured before it is hidden */CancelTabDrag();pages.insert(pages.begin()+index,t);{KeepContentTransition keep;Select(index);}if(openTransition)RevealContentTransition();
+   if(index<0)index=OwnCount();index=std::clamp(index,PinnedCount(),OwnCount());   /* never among the pinned tabs *//* Opening a tab (« + », Ctrl+T, a link or window.open to a new tab) blurs the page on screen out and the new tab in (tab timing); a switch between existing tabs stays immediate. Not inside a profile switch or a session restore (their own transition, keepContentTransition). */{const int left=index>0?pages[index-1]->label:0,right=index<(int)pages.size()?pages[index]->label:0;
+     if(popup&&from&&tabGroups.count(from->label)){t->label=from->label;for(int i=0;i<OwnCount();++i)if(pages[i]->label==from->label)index=i+1;}
+     else if(nextTabLabel>=0)t->label=nextTabLabel;
+     else if(left&&left==right)t->label=left;
+     else if(current>=0&&current<(int)pages.size()&&index==current+1)t->label=pages[current]->label;
+     nextTabLabel=-1;if(tabGroups.count(t->label))tabGroups[t->label].collapsed=false;}
+    const bool openTransition=!parked&&!keepContentTransition&&current>=0&&current<(int)pages.size()&&pages[current]&&!pages[current]->closed&&pages[current]->controller.p;if(openTransition)BeginContentTransition(ContentTransition::Kind::Tab); /* the outgoing page, captured before it is hidden */CancelTabDrag();pages.insert(pages.begin()+index,t);{KeepContentTransition keep;Select(index);}if(openTransition)RevealContentTransition();
     // « Mode Plume »: a restored tab other than the one shown keeps only its address, title and icon; its
     // WebView starts when it is shown (ApplyPages → PlumeRevive).
     if(createUnloaded&&!popup&&!t->sandboxPending){t->unloaded=true;PlumeRestoredLook(t);return;}
@@ -5277,6 +5289,7 @@ void TabContextMenu(int tabIndex,int anchor){
     // V2 block: replaces the former four "Placer … de X" rows, same place, no shortcut.
     auto block=BuildSplitMenu(tab);
     std::vector<CM::Item> items=TabMenuTop(tab);
+    {const auto rows=TabGroupMenuRows(tab);items.insert(items.end()-1,rows.begin(),rows.end());}
     // A member of the shown group: its commands and "Avec un autre site ›" form one block (design 12b).
     if(!split.empty()){items.insert(items.end(),split.begin(),split.end());if(block.items.empty())items.push_back(CM::Separator());}
     if(!block.items.empty()){items.insert(items.end(),block.items.begin(),block.items.end());items.push_back(CM::Separator());}
@@ -5290,6 +5303,7 @@ void TabContextMenu(int tabIndex,int anchor){
     chrome.menuTab=tabIndex;InvalidateRect(window,nullptr,FALSE);
     splitMenuSource=tab;contextMenu.onHighlight=SplitMenuHighlight;const int chosen=anchor||chrome.sidebar?ShowMenu(items,anchor):ShowMenuUnderTab(items,tabIndex);contextMenu.onHighlight=nullptr;SplitMenuHighlight(nullptr);splitMenuSource=nullptr;chrome.menuTab=-1;InvalidateRect(window,nullptr,FALSE);
     if(chosen>=SplitMenuBase&&chosen-SplitMenuBase<(int)block.actions.size()){RunSplitMenuAction(tab,block.actions[chosen-SplitMenuBase]);return;}
+    if(RunTabGroupMenu(tab,chosen))return;
     switch(chosen){
     case PlaceRight:PlaceFromMenu(tab,SV::Side::Right);break;
     case PlaceLeft:PlaceFromMenu(tab,SV::Side::Left);break;
@@ -6416,11 +6430,15 @@ int AccessibleRegion(long long key){
 }
 // Spoken names: the tooltip text without its shortcut, which goes to AcceleratorKey.
 struct AccessibleLabel { std::wstring name,accelerator,help; const wchar_t* id; };
+std::wstring TabGroupName(int id);
 AccessibleLabel AccessibleButton(int id){
     if(NativeChrome::IsSplitBar(id)){   // a split view page's band: its two buttons, named after the site
         static const std::vector<std::wstring> ids=[]{std::vector<std::wstring> v;for(int n=0;n<NativeChrome::SplitBarLimit;++n)for(const wchar_t* part:{L"Site",L"Back",L"Close"})v.push_back(std::wstring(L"SplitBar.")+part+std::to_wstring(n));return v;}();   // i18n-exempt: UIA automation ids
         const int n=id-NativeChrome::SplitBarBase,i=n/3,tab=i<(int)chrome.split.bars.size()?chrome.split.bars[i].tab:-1;const std::wstring site=tab>=0&&tab<(int)pages.size()?SiteLabel(pages[tab]):L"";
         return {n%3==NativeChrome::SplitBarClose?TRF(split_bar_close_name,site):TRF(split_bar_back_name,site),L"",L"",ids[n].c_str()};}
+    if(NativeChrome::IsTabGroup(id)){const size_t i=id-NativeChrome::TabGroupBase;const int g=i<chrome.groupChips.size()?chrome.groupChips[i]:0;
+        static const std::vector<std::wstring> ids=[]{std::vector<std::wstring> v;for(int n=0;n<128;++n)v.push_back(L"TabGroup"+std::to_wstring(n));return v;}();   // i18n-exempt: UIA automation ids
+        return {TRF(tab_group_a11y,TabGroupName(g)),L"",tabGroups.count(g)&&tabGroups[g].collapsed?TR(tab_group_a11y_closed):TR(tab_group_a11y_open),ids[i%128].c_str()};}
     switch(id){
     // i18n-exempt-begin: the 4th field of each label is the UIA automation id (stable identifier)
     case 900:if(!chrome.sidebar)return {TR(chrome_tip_menu),L"",TRP(a11y_open_tabs,pages.size()),L"MainMenu"};
@@ -6487,6 +6505,7 @@ std::vector<Accessibility::Node> AccessibleNodes(){
             close.automationId=L"CloseTab";close.bounds=screen(r->rect);close.enabled=chrome.Enabled(r->id);nodes.push_back(std::move(close));
         }
     }
+    for(int i=0;i<(int)chrome.groupChips.size();++i)button(NativeChrome::TabGroupBase+i,AccessibleStrip);
     button('T',0);button('m',0);button('M',0);button('X',0);
     Node bar;bar.key=AccessibleToolbar;bar.role=Role::ToolBar;bar.name=TR(a11y_toolbar);bar.automationId=L"Toolbar";bar.focusable=false;
     bar.bounds=screen({6,chrome.bar.top,chrome.width-6,chrome.bar.bottom});nodes.push_back(bar);
@@ -7089,7 +7108,7 @@ void SidebarMoveBlock(int first,int count,int dest){
     dest=std::max(dest,PinnedCount());   // a block (never pinned) stays after the pinned tabs
     if(halted||first<0||count<=0||first+count>(int)pages.size()||dest<0||dest+count>(int)pages.size()||dest==first)return;
     auto active=Active();SBar::MoveRange(pages,first,count,dest);
-    current=(int)(std::find(pages.begin(),pages.end(),active)-pages.begin());
+    current=(int)(std::find(pages.begin(),pages.end(),active)-pages.begin());RegroupMoved(dest);
     motion.ClearInteractions();hover=pressed=keyboardFocus=0;Update();
 }
 void SidebarDragEnd(bool commit){
@@ -7217,10 +7236,11 @@ case WM_RBUTTONUP:{int id=chrome.Hit(GET_X_LPARAM(l)*96.f/GetDpiForWindow(h),GET
     if(chrome.sidebar&&!id&&chrome.bandShown&&chrome.SideColumn().gridBlock.Contains(GET_X_LPARAM(l)*96.f/GetDpiForWindow(h),y)){POINT p{};GetCursorPos(&p);BandContextMenu(p);return 0;}
     if(NativeChrome::IsExtensionButton(id)){ExtensionButtonMenu(id-NativeChrome::ExtensionButtonBase);return 0;}if(id==NativeChrome::ExtensionsMenuId){ExtensionsMenu(id);return 0;}
     if(id==NativeChrome::HermesPillId){HermesPillMenu();return 0;}if(id==NativeChrome::PlumeButtonId){PlumeButtonMenu();return 0;}if(id=='S'){SettingsButtonMenu();return 0;}
+    if(NativeChrome::IsTabGroup(id)){const size_t i=id-NativeChrome::TabGroupBase;if(i<chrome.groupChips.size())TabGroupMenu(chrome.groupChips[i],0);return 0;}
     if(NativeChrome::TabIndex(id)>=0)TabContextMenu(NativeChrome::TabIndex(id),0);else if(EmptyAreaMenuAt(id,GET_X_LPARAM(l)*96.f/GetDpiForWindow(h),y))EmptyAreaMenu(0);return 0;}   /* #127: the short menu with the 3 views */
 // Menu key / Shift+F10 arrive with lParam (-1,-1): on a focused tab or its close button, open the right-click menu
 // below it; on the flower or the gear, open their own menu.
-case WM_CONTEXTMENU:if(GET_X_LPARAM(l)==-1&&GET_Y_LPARAM(l)==-1&&GetFocus()==h){int tabIndex=NativeChrome::TabIndex(keyboardFocus);if(tabIndex>=0&&tabIndex<(int)pages.size()){keyboardModality=true;TabContextMenu(tabIndex,keyboardFocus);return 0;}if(keyboardFocus==900){keyboardModality=true;Command(keyboardFocus);return 0;}if(keyboardFocus=='S'){keyboardModality=true;SettingsButtonMenu();return 0;}if(keyboardFocus==NativeChrome::HermesPillId){keyboardModality=true;HermesPillMenu();return 0;}if(keyboardFocus==NativeChrome::PlumeButtonId){keyboardModality=true;PlumeButtonMenu();return 0;}   /* the gear's and the feather's menus */
+case WM_CONTEXTMENU:if(GET_X_LPARAM(l)==-1&&GET_Y_LPARAM(l)==-1&&GetFocus()==h){if(NativeChrome::IsTabGroup(keyboardFocus)){const size_t i=keyboardFocus-NativeChrome::TabGroupBase;if(i<chrome.groupChips.size()){keyboardModality=true;TabGroupMenu(chrome.groupChips[i],keyboardFocus);}return 0;}int tabIndex=NativeChrome::TabIndex(keyboardFocus);if(tabIndex>=0&&tabIndex<(int)pages.size()){keyboardModality=true;TabContextMenu(tabIndex,keyboardFocus);return 0;}if(keyboardFocus==900){keyboardModality=true;Command(keyboardFocus);return 0;}if(keyboardFocus=='S'){keyboardModality=true;SettingsButtonMenu();return 0;}if(keyboardFocus==NativeChrome::HermesPillId){keyboardModality=true;HermesPillMenu();return 0;}if(keyboardFocus==NativeChrome::PlumeButtonId){keyboardModality=true;PlumeButtonMenu();return 0;}   /* the gear's and the feather's menus */
     if(NativeChrome::IsBookmark(keyboardFocus)&&NativeChrome::BookmarkIndex(keyboardFocus)<(int)chrome.bandItems.size()){keyboardModality=true;const RECT r=RegionScreen(keyboardFocus);BookmarkContextMenu(chrome.bandItems[NativeChrome::BookmarkIndex(keyboardFocus)].id,{r.left,r.bottom},&r,true);if(GetForegroundWindow()==window&&!bookmarkPopover.Visible())SetFocus(window);InvalidateChrome();return 0;}}break;
 case WM_MOUSEWHEEL:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&p);if(chrome.sidebar){SidebarWheel(p,GET_WHEEL_DELTA_WPARAM(w));return 0;}float wx=p.x*96.f/GetDpiForWindow(h),wy=p.y*96.f/GetDpiForWindow(h);if(chrome.Local(wx,wy)&&S(wy)<S(44)&&!pages.empty())Command(GET_WHEEL_DELTA_WPARAM(w)>0?'[':']');return 0;}
 case WM_KEYDOWN:if(w==VK_ESCAPE&&chrome.sidebarPopover){if(!GridPopoverEscape())SidebarPopover(false);return 0;}if(w==VK_ESCAPE&&SideFocusEscape())return 0;if(w==VK_ESCAPE&&chrome.sidebar&&sidebarHover.open&&!tabDrag.tab){sidebarHover.Close();Layout();return 0;} /* #127: Échap closes the column opened over the page */if(w==VK_ESCAPE&&sepDrag.active){CancelSeparator();return 0;}if(splitResize>=0&&SplitResizeKey(w))return 0;if(w==VK_ESCAPE&&tabDrag.tab){CancelTabDrag(true);if(GetCapture()==h)ReleaseCapture();UpdateInteraction(hover,0);return 0;}
@@ -7232,6 +7252,7 @@ case WM_KEYDOWN:if(w==VK_ESCAPE&&chrome.sidebarPopover){if(!GridPopoverEscape())
     if((w==VK_LEFT||w==VK_RIGHT)&&NativeChrome::IsTab(keyboardFocus)&&!pages.empty()){int next=(NativeChrome::TabIndex(keyboardFocus)+(w==VK_LEFT?-1:1)+(int)pages.size())%(int)pages.size();keyboardFocus=NativeChrome::TabBase+next;Select(next);SetFocus(h);ChromeTipFocus(keyboardFocus);return 0;}break;
 case WM_CTLCOLOREDIT:{
     if(folderRename.Owns((HWND)l))return folderRename.Color((HDC)w);
+    if(tabGroupRename.Owns((HWND)l))return tabGroupRename.Color((HDC)w);
     using namespace NativeChrome::Design;
     static NativeUI::AddressBackground background;
     HDC dc=(HDC)w;RECT rect;GetClientRect(address,&rect);
@@ -8236,6 +8257,7 @@ void CancelContentTransitionIfMoved(){if(contentTransition.Active())contentTrans
 #include "workspace-failover.h"
 #include "profile-workspace.h"
 #include "tabs-integration.h"   // « Onglets » (quality review 16/12): src/tabs-integration.h
+#include "groups-integration.h"
 #include "onboarding-integration.h"
 #include "hermes-space.h"   // « Pont Hermès »
 #include "main-menu.h"      // The logo's menu

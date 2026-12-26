@@ -11,7 +11,11 @@ namespace BrowserSession {
 // Split view groups: tab indices in panel order, their
 // orientation (0 side by side, 1 stacked) and relative weights.
 struct Group { int orientation=0; std::vector<int> members; std::vector<float> weights; };
-struct State { std::vector<std::string> urls; int active=0; std::vector<Group> groups; int pinned=0; /* the first `pinned` tabs are pinned */ };
+// Tab groups (src/tab-groups.h), not the split view's: colour, collapsed, UTF-8 name, tab indices.
+struct TabGroup { int colour=0; bool collapsed=false; std::string name; std::vector<int> members; };
+struct State { std::vector<std::string> urls; int active=0; std::vector<Group> groups; int pinned=0; /* the first `pinned` tabs are pinned */
+    std::vector<TabGroup> tabGroups;
+};
 // An address longer than this (a `data:` image or document of several megabytes) is never written and, in an older
 // file, read as a new tab: the other tabs always come back (before: one such address cost the whole session).
 inline constexpr size_t MaxUrlBytes=1024*1024;
@@ -27,6 +31,12 @@ inline void Write(std::ostream& out,const State& state){
         out << '\n';
     }
     if(state.pinned>0)out << "pins " << state.pinned << '\n';
+    // Tagged records after the pins: an older Fae stops at the first it does not know and keeps the tabs.
+    for(const auto& g:state.tabGroups){
+        out << "tabgroup " << g.colour << ' ' << (g.collapsed?1:0) << ' ' << std::quoted(g.name) << ' ' << g.members.size();
+        for(int m:g.members)out << ' ' << m;
+        out << '\n';
+    }
 }
 inline State Read(std::istream& in){
     State state;std::string version;int count=0;
@@ -44,7 +54,16 @@ inline State Read(std::istream& in){
         parsed.push_back(std::move(group));
     }
     state.groups=std::move(parsed);
-    std::string tag;int pins=0;if(in>>tag&&tag=="pins"&&in>>pins&&pins>0&&pins<=count)state.pinned=pins;
+    std::string tag;std::set<int> grouped;
+    while(in>>tag){
+        if(tag=="pins"){int pins=0;if(!(in>>pins))break;if(pins>0&&pins<=count)state.pinned=pins;}
+        else if(tag=="tabgroup"){
+            TabGroup g;int collapsed=0,n=0;if(!(in>>g.colour>>collapsed>>std::quoted(g.name)>>n)||n<1||n>count||g.name.size()>512||state.tabGroups.size()>=128)break;
+            g.collapsed=collapsed!=0;bool ok=true;
+            for(int i=0;i<n;++i){int m=0;if(!(in>>m)||m<0||m>=count||!grouped.insert(m).second){ok=false;break;}g.members.push_back(m);}
+            if(!ok)break;state.tabGroups.push_back(std::move(g));
+        }else break;
+    }
     return state;
 }
 }

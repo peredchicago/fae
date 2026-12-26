@@ -302,13 +302,20 @@ struct Strip {
     int pinned=0;
     // The active tab is `wide` (>= tab) when the others are under Size::tabActive; -1: none (or pinned).
     int selected=-1; float wide=Size::tab;
+    // Tab groups: `lead` DIP before a tab for its group's chip; a `hidden` tab (collapsed group) takes no room.
+    std::vector<float> lead; std::vector<char> hidden;
+    bool Hidden(int i)const{return i>=0&&i<(int)hidden.size()&&hidden[i];}
+    float Lead(int i)const{return i>=0&&i<(int)lead.size()?lead[i]:0.f;}
+    float GroupShift(int i)const{float s=Lead(i);for(int j=0;j<i&&(j<(int)lead.size()||j<(int)hidden.size());++j)s+=Lead(j)-(Hidden(j)?Pitch():0.f);return s;}
     float Pitch()const{return tab+Space::tabGap;}
     static constexpr float PinPitch(){return Size::tabMin+Space::tabGap;}
     bool Pinned(int i)const{return i>=0&&i<pinned;}
-    float X(int i)const{return i<=pinned?PinPitch()*i:PinPitch()*pinned+Pitch()*(i-pinned)+(selected>=pinned&&i>selected?wide-tab:0);}   // content-space start of region i
-    float W(int i)const{return Pinned(i)?Size::tabMin:i==selected?wide:tab;}
+    float X(int i)const{return (i<=pinned?PinPitch()*i:PinPitch()*pinned+Pitch()*(i-pinned)+(selected>=pinned&&i>selected?wide-tab:0))+GroupShift(i);}   // content-space start of region i
+    float W(int i)const{return Hidden(i)?0.f:Pinned(i)?Size::tabMin:i==selected?wide:tab;}
     // The region under content-space x (may be out of 0..count-1).
-    int IndexAt(float x)const{const float p=PinPitch()*pinned;if(x<p)return static_cast<int>(std::floor(x/PinPitch()));
+    int IndexAt(float x)const{
+        if(!lead.empty()||!hidden.empty()){for(int i=0;i<count;++i)if(!Hidden(i)&&x<X(i)+W(i)+Space::tabGap)return i;return count;}
+        const float p=PinPitch()*pinned;if(x<p)return static_cast<int>(std::floor(x/PinPitch()));
         if(selected>=pinned&&x>=X(selected)){if(x<X(selected+1))return selected;x-=wide-tab;}
         return pinned+static_cast<int>(std::floor((x-p)/Pitch()));}
     float Content()const{return X(count);}
@@ -345,11 +352,12 @@ struct Strip {
 };
 // `locked` (0 = off) caps the width while the pointer stays on the strip after a
 // pointer close, so the next close button lands under the cursor.
-inline Strip Layout(float width,int count,int selected,float scroll,float locked=0,int pinned=0){
+inline Strip Layout(float width,int count,int selected,float scroll,float locked=0,int pinned=0,std::vector<float> lead={},std::vector<char> hidden={}){
     Strip s;s.count=std::max(0,count);s.pinned=std::clamp(pinned,0,s.count);s.room=std::floor(Room(width));
+    s.lead=std::move(lead);s.hidden=std::move(hidden);float chips=0;int folded=0;for(float v:s.lead)chips+=v;for(char h:s.hidden)folded+=h!=0;
     // The others share what the pinned ones leave, as all tabs share the room without them.
-    const int rest=s.count-s.pinned;s.tab=rest<=0?Size::Tab(width):std::clamp(std::floor((Room(width)-s.pinned*Strip::PinPitch())/rest-Space::tabGap),Size::tabFloor,Size::Tab(width));
-    const float left=Room(width)-s.pinned*Strip::PinPitch();float active=Size::tabActive;
+    const int rest=s.count-s.pinned-folded;s.tab=rest<=0?Size::Tab(width):std::clamp(std::floor((Room(width)-chips-s.pinned*Strip::PinPitch())/rest-Space::tabGap),Size::tabFloor,Size::Tab(width));
+    const float left=Room(width)-chips-s.pinned*Strip::PinPitch();float active=Size::tabActive;
     // The active tab first takes its own width, the others share what it leaves; when even favicons barely fit, all are equal.
     if(selected>=s.pinned&&selected<s.count){s.selected=selected;
         if(rest>1&&s.tab<Size::tabActive){active=std::clamp(std::floor(left-(rest-1)*(Size::tabTight+Space::tabGap)-Space::tabGap),Size::tabActiveTight,Size::tabActive);

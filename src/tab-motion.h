@@ -91,6 +91,7 @@ class TabStripMotion {
     float gap_ = 0;
     std::set<unsigned> compact_; float compactWidth_ = 0; unsigned wideKey_ = 0; float wideExtra_ = 0;   // the active tab: that much wider than the others
     // pinned tabs: their own fixed width
+    std::map<unsigned, float> lead_; std::set<unsigned> hidden_;   // tab groups: the chip's room before a tab, the folded tabs
     bool overflow_ = false, initialized_ = false, reduced_ = false;
     bool ViewSprung(Time now) const noexcept { return overflow_ || view_.Moving(now); }
     float Extra(unsigned key) const noexcept { return key == wideKey_ && !compact_.count(key) ? wideExtra_ : 0; }
@@ -113,6 +114,7 @@ public:
     void SetCompact(std::set<unsigned> keys, float width) { compact_ = std::move(keys); compactWidth_ = width; }
     // The one tab wider than the others, by `extra` (0: none).
     void SetWide(unsigned key, float extra) { wideKey_ = key; wideExtra_ = extra; }
+    void SetGroups(std::map<unsigned, float> lead, std::set<unsigned> hidden) { lead_ = std::move(lead); hidden_ = std::move(hidden); }
 
     // `keys`: stable, nonzero, never-reused tab identities in display order.
     // Returns true when this call started motion that needs frames.
@@ -197,6 +199,8 @@ public:
             item.exit = e.exit.Value(now);
             // Ghosts keep their content at full strength: the whole tab fades as one layer.
             item.opacity = e.closing ? 1.f : ContentOf(e, item.presence, now)*item.fill;
+            if (const auto lead = lead_.find(e.key); lead != lead_.end()) x += lead->second;
+            if (hidden_.count(e.key)) item.presence = 0;
             item.slot = x;
             if (compact_.count(e.key)) item.width = compactWidth_;
             else if (const float extra = e.extra.Value(now); extra > 0) item.width = f.tab+extra;
