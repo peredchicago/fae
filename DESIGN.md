@@ -80,7 +80,7 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 | Onglet | 180 (215 dès 1500 de large) ; 88 au moins, puis la rangée défile (36 pour un onglet épinglé) ; l'ouvert 168, puis 130 dès que les autres passent sous 100 ; 4 d'écart |
 | Logo | de x 0 à 44, dans la rangée d'onglets ; ailes de 24 de large |
 | Bouton d'outil | 34, icône 18, 2 d'écart |
-| Adresse | 760 au plus, centrée sur la fenêtre |
+| Adresse | 760 au plus, centrée sur la fenêtre ; réglage « Toute la largeur » : de la navigation aux outils (pas en Cadre effacé) |
 | Page | à 8 du bord, coins bas de 10 |
 | Ligne de menu ou de panneau, bouton | 34 |
 | Panneau | 12 de marge, 14 en haut |

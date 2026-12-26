@@ -262,6 +262,7 @@ struct State {
     // the panel compact without touching it.
     TabsPosition tabsPosition = TabsPosition::Top;
     Direction direction = Direction::Classic;
+    bool addressFullWidth = false; // the address field takes all the room between the navigation and the tools
     int colorTheme = 0;            // an index of ColorThemeInfo
     // The side panel's width (#127 « Redimensionner »): dragged on its edge, 220 .. 360 DIP, 248 by default; per profile
     // (this file is the profile's). Read back clamped; anything else keeps 248.
@@ -312,7 +313,7 @@ struct State {
                confirmCloseTabs == o.confirmCloseTabs && closeWithLastTab == o.closeWithLastTab && adBlock == o.adBlock && adBlocker == o.adBlocker && youtubeCap == o.youtubeCap &&
                httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
                muteBackground == o.muteBackground && autoplay == o.autoplay && grayscaleText == o.grayscaleText &&
-               bookmarksBar == o.bookmarksBar && tabsPosition == o.tabsPosition && direction == o.direction && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
+               bookmarksBar == o.bookmarksBar && tabsPosition == o.tabsPosition && direction == o.direction && addressFullWidth == o.addressFullWidth && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
                annotationConnectPrompt == o.annotationConnectPrompt && annotationConnectDeclines == o.annotationConnectDeclines &&
                annotationRetentionDays == o.annotationRetentionDays && annotationOnboarded == o.annotationOnboarded && defaultBrowserLaterAt == o.defaultBrowserLaterAt && sideTabsOffered == o.sideTabsOffered;
     }
@@ -325,6 +326,7 @@ enum class Change { Engine, RestoreTabs, DownloadFolder, AskWhereToSave, ReduceM
                     AnnotationConnectPrompt, DefaultBrowserLater, TabsPosition, FocusMode,
                     AnnotationRetention,   // Réglages › Annotations · B: « Garder les annotations terminées »
                     UiDirection,           // Réglages › Apparence › Disposition: the direction and the tabs' place, chosen as one
+                    AddressWidth,          // Réglages › Apparence › the address bar's width
                     ColorTheme,            // Réglages › Apparence › Couleurs
                     Plume,          // « Mode Plume »
                     Performance,    // Réglages › Performances: the preset (Fluide, Équilibré) or a threshold
@@ -394,6 +396,7 @@ inline void Write(std::ostream& out, const State& s) {
         << "bookmarks-bar=" << Info(s.bookmarksBar).key << '\n'
         << "tabs-position=" << Info(s.tabsPosition).key << '\n'
         << "ui-direction=" << Info(s.direction).key << '\n'
+        << "address-full-width=" << (s.addressFullWidth ? 1 : 0) << '\n'
         << "color-theme=" << ColorThemeInfo(s.colorTheme).key << '\n'
         << "side-width=" << s.sideWidth << '\n'
         << "accent=" << AccentText(s.accent) << '\n'
@@ -453,6 +456,7 @@ inline State Read(std::istream& in) {
         else if (key == "annotation-connect-prompt") flag(value, s.annotationConnectPrompt);
         else if (key == "annotation-onboarded") flag(value, s.annotationOnboarded);
         else if (key == "side-tabs-offered") flag(value, s.sideTabsOffered);
+        else if (key == "address-full-width") flag(value, s.addressFullWidth);
         else if (key == "annotation-connect-declines") { for (int n = 0; n <= MaxConnectDeclines; ++n) if (value == std::to_string(n)) s.annotationConnectDeclines = n; }
         else if (key == "default-browser-later") { char* end = nullptr; const long long t = value.empty() || value.size() > 18 ? 0 : std::strtoll(value.c_str(), &end, 10); if (end && !*end && t > 0) s.defaultBrowserLaterAt = t; }
         else if (key == "annotation-retention-days") { for (int d : RetentionChoices) if (value == std::to_string(d)) s.annotationRetentionDays = d; }

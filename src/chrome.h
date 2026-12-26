@@ -1708,7 +1708,7 @@ public:
     static constexpr int SidebarGridToggleId=908,SidebarMoreId='O',SidebarManageId=910;   // 910: « Gérer les favoris » (grid or popover foot)   // « » » keeps the band overflow's id (its tile, its keyboard stop)
     Sidebar::Input SideInput(Sidebar::Mode m,int count,float zoneLeft=-1,bool compactZone=false)const{Sidebar::Input in;in.mode=m;in.zoneLeft=zoneLeft;in.width=width;in.height=height;
         if(compactZone){in.zoneSet=true;in.zoneMode=Sidebar::Mode::Compact;}
-        in.grid=bandShown;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;return in;}
+        in.grid=bandShown;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;in.addressFullWidth=addressFullWidth;return in;}
     // Visible bookmark tiles of the column (index i = bandItems[i]): complete, the grid's at its scroll; compact, the first
     // four (five when they all fit).
     int SideBookmarkTiles(const Sidebar::Layout& L)const{if(L.emptyGrid)return 0;if(L.mode==Sidebar::Mode::Complete)return (int)L.grid.tiles.size();return L.more?(int)L.tiles.size()-1:(int)L.tiles.size();}
@@ -2276,11 +2276,13 @@ public:
     }
     // The top bar's address: centred on the window, 760 at most, between the navigation and the tools (Classic); after the
     // navigation, narrower as the window is (Frameless). `toolsLeft`: where the tools start (Build).
-    float toolsLeft=0;
+    float toolsLeft=0;bool addressFullWidth=false;   // host-set (Réglages › Apparence)
     float ToolsRight()const{return Design::kUiDirection==Design::UiDirection::Frameless?width-WindowButtons-Design::Space::md:width-Design::Toolbar::toolsRight;}
     // The field, always centred on the window: as wide as both sides allow, 760 at most. In a very narrow window it takes
     // what is left between the navigation and the tools.
     D2D1_RECT_F AddressBox()const{namespace T=Design::Toolbar;namespace V=Design::Vertical;const float l=T::AddressLeft(),r=toolsLeft-Design::Space::groupGap;
+        // Full width; the single row (Frameless) keeps its own: its tabs need the room.
+        if(addressFullWidth&&Design::kUiDirection!=Design::UiDirection::Frameless)return {l,V::fieldTop,std::max(l+120,r),V::fieldBottom};
         if(Design::kUiDirection==Design::UiDirection::Frameless)return {l,V::fieldTop,l+std::clamp(std::round(width*.3f),180.f,width<1440?360.f:640.f),V::fieldBottom};
         const float c=width/2,half=std::min(T::addressMax/2,std::min(c-l,r-c));
         if(half>=140)return {std::ceil(c-half),V::fieldTop,std::floor(c+half),V::fieldBottom};

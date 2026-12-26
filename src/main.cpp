@@ -2979,7 +2979,7 @@ void SaveSettings(){
 // The interface's direction (Réglages › Apparence › Disposition) laid on every surface: rows, ramp, caches.
 bool BandShown();
 void ApplyDirection(){
-    namespace D=NativeChrome::Design;D::SetDirection(static_cast<D::UiDirection>(settings.direction));D::Palette::ThemeIndex()=settings.colorTheme;++D::FontGeneration();chrome.DropFade();chrome.ResetTabMotion();
+    namespace D=NativeChrome::Design;D::SetDirection(static_cast<D::UiDirection>(settings.direction));D::Palette::ThemeIndex()=settings.colorTheme;chrome.addressFullWidth=settings.addressFullWidth;++D::FontGeneration();chrome.DropFade();chrome.ResetTabMotion();
     if(paper){DeleteObject(paper);paper=CreateSolidBrush(BG());if(window)SetClassLongPtrW(window,GCLP_HBRBACKGROUND,(LONG_PTR)paper);}
     if(window&&!halted){if(address)InvalidateRect(address,nullptr,TRUE);chrome.bandShown=BandShown();Layout();RefreshTools();InvalidateRect(window,nullptr,FALSE);}
 }
@@ -3910,6 +3910,7 @@ void SettingChanged(BrowserSettings::Change change){
     {forcedLayout=-1;if(!LayoutWaitsForDrawers())SwitchLayoutNow(); /* « Onglets » 20: the layouts glide (src/tabs-integration.h) */settingsDrawer.Changed();}Log(std::wstring(L"SETTINGS tabs position ")+BrowserSettings::Info(settings.tabsPosition).label);break;
     case Change::UiDirection:ApplyDirection();forcedLayout=-1;if(!LayoutWaitsForDrawers())SwitchLayoutNow();   // « Disposition » sets the direction and the tabs' place together
         BookmarksChanged();settingsDrawer.Changed();Log(L"SETTINGS layout "+std::wstring(settings.direction==BrowserSettings::Direction::Classic?L"classic":settings.direction==BrowserSettings::Direction::Frameless?L"frameless":L"rail")+L", tabs "+BrowserSettings::Info(settings.tabsPosition).label);break;
+    case Change::AddressWidth:ApplyDirection();settingsDrawer.Changed();Log(settings.addressFullWidth?L"SETTINGS address bar full width":L"SETTINGS address bar centered");break;
     case Change::ColorTheme:ApplyDirection();settingsDrawer.Changed();Log(L"SETTINGS colors "+std::to_wstring(settings.colorTheme));break;
     case Change::Plume:ApplyPlume(true);break;
     case Change::Performance:ApplyPerformance();break;
