@@ -3136,6 +3136,8 @@ I18N(hermes_task_stopped, L"Arrêtée", L"Stopped")
 // ---- Tab groups (src/groups-integration.h) ----
 I18N(tab_group_add, L"Ajouter au groupe", L"Add to group")
 I18N(tab_group_new, L"Nouveau groupe", L"New group")
+I18N(tabs_close_selected_one, L"Fermer {0} onglet", L"Close {0} tab")
+I18N(tabs_close_selected_other, L"Fermer les {0} onglets", L"Close {0} tabs")
 I18N(tab_group_remove, L"Retirer du groupe", L"Remove from group")
 I18N(tab_group_new_tab, L"Nouvel onglet dans le groupe", L"New tab in group")
 I18N(tab_group_rename, L"Renommer", L"Rename")

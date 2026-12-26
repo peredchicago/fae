@@ -209,8 +209,8 @@ bool RunContainerMenu(const std::shared_ptr<Tab>& tab,int chosen){
         ChangeContainers([&](Containers::List& l){if(auto* c=l.Find(id))c->colour=k%TabGroups::ColourCount;});Update();InvalidateChrome();return true;}
     if(chosen<ContainerNone||chosen>=ContainerPick+64)return false;
     const bool fresh=chosen==ContainerNew;const int id=ContainerChosen(ContainerNone,chosen);if(id<0)return true;
-    const bool blank=tab->home||tab->uri.empty()||IsSandboxUri(tab->uri);const int at=TabIndexOf(tab);
-    nextTabLabel=tab->label;OpenInContainer(blank?L"":tab->uri,id,at<0?-1:at+1);nextTabLabel=-1;
+    for(auto& t:SelectionOf(tab)){const bool blank=t->home||t->uri.empty()||IsSandboxUri(t->uri);const int at=TabIndexOf(t);
+        nextTabLabel=t->label;OpenInContainer(blank?L"":t->uri,id,at<0?-1:at+1);nextTabLabel=-1;}
     if(fresh&&Active()&&Active()->container==id)RenameContainer(id,current);
     return true;
 }

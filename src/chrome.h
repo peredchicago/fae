@@ -552,6 +552,10 @@ public:
     bool Enabled(int id)const{return disabled.count(id)==0;}
     void SetEnabled(int id,bool enabled){if(enabled)disabled.erase(id);else disabled.insert(id);}
     int dragIndex=-1;float dragOffset=0;
+    int dragCount=1,dragChip=0,dropGroup=0;   // several tabs dragged from dragIndex; a whole group by its chip; the group a drop joins
+    std::vector<char> picked;   // per tab: in the multi-selection
+    bool Picked(int i)const{return i>=0&&i<(int)picked.size()&&picked[i];}
+    bool Dragged(int i)const{return (dragIndex>=0&&i>=dragIndex&&i<dragIndex+dragCount)||(sidebarDrag>=0&&i==sidebarDrag);}
     int pinnedTabs=0;   // (host-set with tabKeys): tabs [0, pinnedTabs) are pinned
     // Tab groups (host-set with tabKeys): per tab its group (0 none), per group its look. `groupChips`: the chips shown
     // by the last Build, chip i is region TabGroupBase+i.
@@ -574,7 +578,13 @@ public:
             const D2D1_RECT_F slot{r.left+std::max(8.f,(r.right-r.left-w)/2),r.top,r.right-4,r.bottom};
             if(SUCCEEDED(CachedTextLayout(g.name,slot,size,false,true,0,&layout,m))){brush->SetColor(Design::HexA(0x1A1522,1.f));   // dark ink on every group colour
                 target->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);EmojiText::Draw(target,D2D1::Point2F(slot.left,m.originY),layout,brush,D2D1::ColorF(0x1A1522),m.emoji);target->PopAxisAlignedClip();Drop(layout);}}
+        if(group==dropGroup){brush->SetColor(Design::HexA(0xF7F3FC,1.f));StrokeCorners({r.left-2,r.top-2,r.right+2,r.bottom+2},8);}   // the drag lands here
         if(focus==focusId)FocusRing(r,6);}
+    // The multi-selection's mark, and while dragging the ring in the colour of the group the drop joins (none: it leaves).
+    void DrawPicked(int i,D2D1_RECT_F r,float radius){
+        if(Picked(i)){FillBox(r,radius,Design::HexA(0xC9B6FF,.16f));brush->SetColor(Design::HexA(0xC9B6FF,.9f));StrokeCorners(r,radius);}
+        if(Dragged(i)&&dropGroup&&labels.count(dropGroup)){brush->SetColor(Design::HexA(TabGroups::Rgb(labels.at(dropGroup).colour),1.f));StrokeCorners(r,radius);}
+    }
     // ---- Tab open/close motion (presentation only) -------------------------------
     // The host sets `tabKeys` (stable, never-reused tab serials, in order) before
     // Build/Paint. Without matching keys (fixtures) the strip is drawn statically.
@@ -1903,7 +1913,7 @@ public:
         // The frame's hover, then the piece over it (two colours blended, never a level between them). `plate`: the selection is the sliding object; a pair: its own (PaintSideSplit).
         const float under=pair||(plate&&!member&&i==selected)?c:c+(base-c)*fillFactor,open=pair||member||plate?0.f:emphasis*fillFactor,fill=open>.5f?Design::Surface::piece:under;
         if(surface.bottom-surface.top>.5f){const float r=std::min(Design::Radius::control,(surface.bottom-surface.top)/2);if(under>c+.0001f)Round(surface,r,under);if(open>0)FillBox(surface,r,Design::Tone(Design::Surface::piece,open));}
-        DrawSideLabel(i,surface);
+        DrawSideLabel(i,surface);DrawPicked(i,surface,Design::Radius::control);
         if(shown)target->PushAxisAlignedClip(surface,D2D1_ANTIALIAS_MODE_ALIASED);
         alpha*=content;
         const Sidebar::Box rb{row.left,row.top,row.right,row.bottom};
@@ -2030,7 +2040,7 @@ public:
         const bool drag=sidebarDrag>=0&&sidebarDrag<L.pinned;if(selected>=0&&selected<L.pinned)selPlateKey=0;
         auto draw=[&](int i,D2D1_RECT_F r,float over){
             const float emphasis=sidebarDrag<0&&motion&&animateSelection&&i<(int)tabKeys.size()?Motion::Clamp(motion->selection.Visual((int)TabKey(i),now)):(i==selected?1.f:0.f);
-            DrawPinTile(i,r,over,emphasis,1);if(focus==TabBase+i)FocusRing(r,Design::Radius::control);};
+            DrawPinTile(i,r,over,emphasis,1);DrawPicked(i,r,Design::Radius::control);if(focus==TabBase+i)FocusRing(r,Design::Radius::control);};
         for(int i=0;i<L.pinned&&i<(int)L.tabs.size();++i){if(drag&&i==sidebarDrag)continue;
             int at=i;if(drag&&sidebarInsert>=0){if(sidebarInsert<=i&&i<sidebarDrag)at=i+1;else if(sidebarDrag<i&&i<=sidebarInsert)at=i-1;}
             if(i==liftedIndex){Color(1,.14f);StrokeCorners(R(L.tabs[i]),std::min(Design::Radius::control,L.tabs[i].Height()/2));continue;}
@@ -2495,7 +2505,7 @@ public:
         auto drawOne=[&](const Motion::TabItem& item){
             const int n=item.index;
             D2D1_RECT_F tab=box2rect(ShownSurface(item)),content=box2rect(ShownContent(item));
-            if(n==dragIndex){auto s=strip.Surface(n);s.left+=dragOffset;s.right+=dragOffset;tab=content={s.left,s.top,s.right,s.bottom};}
+            if(Dragged(n)){auto s=strip.Surface(n);s.left+=dragOffset;s.right+=dragOffset;tab=content={s.left,s.top,s.right,s.bottom};}
             if(tab.right-tab.left<.25f||!visible(tab))return;
             const bool partial=n!=dragIndex&&(item.presence<1||content.right>tab.right+.5f);   // opening, or still growing to the active width
             const float radius=std::min(Design::Radius::field,(tab.right-tab.left)/2);
@@ -2505,7 +2515,7 @@ public:
             target->PushAxisAlignedClip(clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if(n==liftedIndex){Color(1,.14f);StrokeCorners(tab,radius);target->PopAxisAlignedClip();return;}
             if(strip.Pinned(n)){const float over=n==menuTab?1.f:motion?motion->Visual(TabBase+n,now).hover:(hover==TabBase+n?1.f:0.f);
-                DrawPinTile(n,tab,n==dragIndex?1.f:over,emphasis,item.opacity*item.fill);
+                DrawPinTile(n,tab,n==dragIndex?1.f:over,emphasis,item.opacity*item.fill);DrawPicked(n,tab,radius);
                 if(keyed){auto& snap=tabSnapshots[item.key];if(n<(int)titles.size())snap.title=titles[n];snap.favicon=n<(int)favicons.size()?favicons[n]:nullptr;snap.hover=1;snap.open=emphasis;snap.selected=n==selected;snap.veil=0;}
                 if(focus==TabBase+n)FocusRing(tab,radius);target->PopAxisAlignedClip();return;}
             const Design::Box box{content.left,content.top,content.right,content.bottom};
@@ -2516,7 +2526,7 @@ public:
             // The tabs of the split view on screen sit on their shared open tab. Reduced motion: an opening tab fades in (item.fill).
             const bool paired=pairOpen&&member&&group==visibleTabGroup;
             const float hoverFill=paired?0.f:((member&&group==visibleTabGroup)||n==dragIndex?1.f:std::clamp(tabHover,0.f,1.f))*item.fill,open=(paired||(n==dragIndex&&n==selected)?1.f:emphasis)*item.fill;
-            if(!paired)FillTab(tab,hoverFill,open);const auto surfaceColor=TabColor(hoverFill,open);
+            if(!paired)FillTab(tab,hoverFill,open);DrawPicked(n,tab,radius);const auto surfaceColor=TabColor(hoverFill,open);
             // Sleeping (never the selected tab): favicon at 40%, title at 32% instead of muted. The title (muted -> secondary)
             // and the dimming follow the surface's selection fade (Onglets 6), not the selection itself.
             const float dim=SleepDim(n,selected,emphasis),selectedness=Motion::Clamp(emphasis),titleRest=Motion::TabSleep::Title(Design::Text::label,dim);
@@ -2545,14 +2555,14 @@ public:
         if(strip.Sep()>0){const float x=std::round((ShownTab(strip.pinned-1).right+ShownTab(strip.pinned).left)/2),cy=(TS::top+TS::bottom)/2;
             target->PushAxisAlignedClip(viewport,D2D1_ANTIALIAS_MODE_ALIASED);Color(1,.28f);target->FillRectangle(D2D1::RectF(x,cy-11,x+1,cy+11),brush);target->PopAxisAlignedClip();}
         // Paint the grabbed tab last so it stays above its neighbours.
-        for(auto& item:tabFrame.items)if(item.index>=0&&item.index!=dragIndex&&item.index!=selected)drawOne(item);
-        for(auto& item:tabFrame.items)if(item.index>=0&&item.index!=dragIndex&&item.index==selected)drawOne(item);
-        for(auto& item:tabFrame.items)if(item.index>=0&&item.index==dragIndex)drawOne(item);
+        for(auto& item:tabFrame.items)if(item.index>=0&&!Dragged(item.index)&&item.index!=selected)drawOne(item);
+        for(auto& item:tabFrame.items)if(item.index>=0&&!Dragged(item.index)&&item.index==selected)drawOne(item);
+        for(auto& item:tabFrame.items)if(item.index>=0&&Dragged(item.index))drawOne(item);
         // Tab groups: each chip before its first tab, a 2 DIP line of its colour under each member.
         if(!labels.empty()){target->PushAxisAlignedClip(viewport,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             for(int i=0;i<strip.count;++i){const int g=LabelOf(i);if(!g)continue;
-                if(GroupFirst(i)){const auto r=ChipRect(i);int k=-1;for(int c=0;c<(int)groupChips.size();++c)if(groupChips[c]==g)k=c;DrawChip(g,r,k<0?-1:TabGroupBase+k,focus);}
-                if(!strip.Hidden(i)){auto t=ShownTab(i);if(i==dragIndex){t.left+=dragOffset;t.right+=dragOffset;}
+                if(GroupFirst(i)){auto r=ChipRect(i);if(dragChip==g){r.left+=dragOffset;r.right+=dragOffset;}int k=-1;for(int c=0;c<(int)groupChips.size();++c)if(groupChips[c]==g)k=c;DrawChip(g,r,k<0?-1:TabGroupBase+k,focus);}
+                if(!strip.Hidden(i)){auto t=ShownTab(i);if(Dragged(i)){t.left+=dragOffset;t.right+=dragOffset;}
                     if(t.right-t.left>16)FillBox({t.left+8,t.bottom-3,t.right-8,t.bottom-1},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}}
             target->PopAxisAlignedClip();}
         if(keyed)for(auto it=tabSnapshots.begin();it!=tabSnapshots.end();){if(std::none_of(tabFrame.items.begin(),tabFrame.items.end(),[&](const Motion::TabItem& i){return i.key==it->first;}))it=tabSnapshots.erase(it);else ++it;}
