@@ -155,7 +155,8 @@ try:
     (APP / 'containers').write_bytes(b'fae-containers-1\n3\n1 1 0 "Perso"\n2 4 0 "Travail"\n')
     (APP / 'settings').write_bytes(b'browser-settings 1\nperformance=smooth\nconfirm-close-tabs=0\n')
     quoted = ''.join(f'"{SITE}"\n' for _ in NAMES)
-    (APP / 'session').write_bytes(f'browser-session-2\n0\n3\n{quoted}0\ncontainers 2 1 1 2 2\n'.encode())
+    seed = f'browser-session-2\n0\n3\n{quoted}0\ntabgroup 1 0 "Live" 2 1 2\ncontainers 2 1 1 2 2\n'.encode()
+    (APP / 'session').write_bytes(seed)
     fae = Fae(); fae.wait_pages(1); tabs = fae.by_tab()
     contexts = [t['browserContextId'] for t in tabs]
     check(len(set(contexts)) == 3, f'three tabs, three engine profiles: {[c[:8] for c in contexts]}')
@@ -191,6 +192,7 @@ try:
     check(len(saved) == 1, f'one session saved: {[f.name for f in saved]}')
     text = saved[0].read_bytes(); print(text.decode(), flush=True)
     shutil.rmtree(APP / 'sessions'); (APP / 'session').write_bytes(text)
+    (APP / 'settings').write_bytes(b'browser-settings 1\nperformance=smooth\nconfirm-close-tabs=0\ntabs-position=side\nclear-on-exit=1\n')
     fae = Fae(); fae.wait_pages(1); tabs = fae.by_tab(7)
     for name, t in zip(NAMES, tabs): expect(fae, t['targetId'], name, f'after restart, tab {NAMES.index(name) + 1} ({name}) restored in its jar')
     counts = {}
@@ -198,7 +200,22 @@ try:
         s = state(fae, p['targetId'])['storage']; counts[s] = counts.get(s, 0) + 1
         check(state(fae, p['targetId'])['cookie'] == f'fae_jar={s}', f'after restart {p["url"]} cookie and storage agree ({s})')
     check(counts == {'default': 1, 'jar1': 3, 'jar2': 3}, f'after restart every popup and link is back in its jar: {counts}')
-    fae.shortcut(3011); fae.shot('containers-restored'); fae.close(); fae = None
+    fae.shortcut(3011); fae.shot('containers-restored-side')
+
+    # « Effacer en quittant » reaches every container, one with no open tab included.
+    for i in (6, 5, 2):   # close every jar2 tab (Ctrl+W)
+        fae.shortcut(3010 + i); fae.shortcut(ord('W'))
+    check(len(fae.pages()) == 4, f'jar2 has no tab left: {len(fae.pages())} pages')
+    fae.close()
+    log = (APP / 'prototype.log').read_text(encoding='utf-8', errors='replace')
+    check('clear data failed' not in log, 'no clear failed')
+    check((APP / 'containers').read_bytes().count(b' 1 "') == 0, 'no container still owes a wipe')
+    shutil.rmtree(APP / 'sessions', ignore_errors=True); (APP / 'session').write_bytes(seed)
+    (APP / 'settings').write_bytes(b'browser-settings 1\nperformance=smooth\nconfirm-close-tabs=0\n')
+    fae = Fae(); fae.wait_pages(1)
+    for name, p in zip(NAMES, fae.by_tab()):
+        got = state(fae, p['targetId']); check(got == {'cookie': '', 'storage': None}, f'{name} cleared at quitting: {got}')
+    fae.shot('containers-group'); fae.close(); fae = None
 finally:
     if fae and fae.p.poll() is None: fae.p.kill()
     shutil.rmtree(APP / 'sessions', ignore_errors=True)
