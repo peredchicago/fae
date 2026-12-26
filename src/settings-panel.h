@@ -48,7 +48,7 @@ enum Hit : int {
     ConfirmClose = 38, CloseWithLastTab = 39, AdBlock = 60, HttpsOnly = 61, ThirdPartyCookies = 62, MemorySaver = 63, MuteBackground = 64, GrayscaleText = 65,
     ClearData = 40, ResetAll = 42, ResetSite = 43, ManagePasswords = 44, ImportData = 46, ImportPasswords = 74, DefaultMake = 48,
     AboutVersion = 49,   // « À propos de Fae »
-    Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57,
+    Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57, BookmarksRowHit = 45,
     CustomSearchField = 70, HomepageField = 71, SearchField = 72, SearchDismiss = 73,
     CatEngine = 80, CatProfiles = 85, ProfileDelete = 86, ProfileEditorHit = 87, ProfileClearData = 88, ProfileRowBase = 700,   // the engine's choice; Général › Profils
     LanguageHit = 66,      // « Langue »: browser-wide interface language, applied at next start
@@ -93,8 +93,8 @@ inline bool IsProfileRow(int hit) { return hit >= ProfileRowBase && hit < Profil
 inline bool IsExtensionRow(int hit) { return hit >= ExtensionRowBase && hit < ExtensionRowBase + 64; }
 constexpr int SwitchHits[] = {RestoreTabs, AskWhere, ReduceMotion, Suggestions, Passwords, Autofill, ClearOnExit,
                               ConfirmClose, CloseWithLastTab, AdBlock, YouTubeCap, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground,
-                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit};
-constexpr int SwitchCount = 20;
+                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit, BookmarksRowHit};
+constexpr int SwitchCount = 21;
 static_assert(sizeof(SwitchHits) / sizeof(SwitchHits[0]) == SwitchCount, "one animated switch per entry");
 inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (SwitchHits[i] == hit) return i; return -1; }
 
@@ -476,7 +476,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         auto tiles = [&](int hit, bool beside) { const float h = choiceTitle + tile + tileName; auto* s = beside ? side(Kind::Tiles, hit, h, ChoiceTitle(hit)) : add(Kind::Tiles, hit, h + choiceAfter, ChoiceTitle(hit)); s->options = ChoiceOptions(hit); s->index = ChoiceIndex(hit, st); };
         if (split) side(Kind::Preview, None, previewHeight + 14);
         tiles(DirectionHit, false); tiles(ColorThemeHit, split);
-        choice(BookmarksBarHit); choice(Zoom); choice(HomePageHit);
+        choice(BookmarksBarHit); toggle(BookmarksRowHit, TR(settings_bookmarks_row)); choice(Zoom); choice(HomePageHit);
         fieldAt(HomepageField, in.homeReveal);
         toggle(FocusModeHit, TR(settings_focus_mode));
         toggle(ReduceMotion, TR(settings_reduce_motion));
@@ -721,6 +721,7 @@ inline const Searchable SearchIndex[] = {
     {ImportData, {I::settings_import_data}, {I::settings_general}, View::Main, {I::search_kw_import_data}},
     {ColorThemeHit, {I::settings_color}, {I::settings_display}, View::Display, {I::search_kw_colors}},
     {BookmarksBarHit, {I::settings_bookmarks_bar}, {I::settings_display}, View::Display, {I::search_kw_bookmarks_bar}},
+    {BookmarksRowHit, {I::settings_bookmarks_row}, {I::settings_display}, View::Display, {I::search_kw_bookmarks_bar}},
     {Zoom, {I::settings_page_size}, {I::settings_display}, View::Display, {I::search_kw_zoom}},
     {DirectionHit, {I::settings_direction}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {AddressWidthHit, {I::settings_address_width}, {I::settings_display}, View::Display, {I::search_kw_address_width}},
@@ -1043,7 +1044,7 @@ private:
         case ClearOnExit: return &state_->clearOnExit; case ConfirmClose: return &state_->confirmCloseTabs; case CloseWithLastTab: return &state_->closeWithLastTab;
         case AdBlock: return &state_->adBlock; case HttpsOnly: return &state_->httpsOnly; case ThirdPartyCookies: return &state_->blockThirdPartyCookies;
         case MemorySaver: return &state_->memorySaver; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
-        case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case HermesBridgeHit: return &state_->hermesBridge; default: return nullptr;
+        case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case BookmarksRowHit: return &state_->bookmarksBarRow; case HermesBridgeHit: return &state_->hermesBridge; default: return nullptr;
         }
     }
     static BrowserSettings::Change SwitchChange(int hit) {
@@ -1054,7 +1055,7 @@ private:
         case ConfirmClose: return C::ConfirmCloseTabs; case CloseWithLastTab: return C::CloseWithLastTab; case AdBlock: return C::AdBlock;
         case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver;
         case MuteBackground: return C::MuteBackground; case YouTubeCap: return C::YouTubeCap; case ExtAutoUpdate: return C::ExtensionUpdates; case FaeAutoUpdate: return C::FaeUpdates; case GrayscaleText: return C::GrayscaleText;
-        case FocusModeHit: return C::FocusMode; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
+        case FocusModeHit: return C::FocusMode; case BookmarksRowHit: return C::BookmarksBar; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
         }
     }
     bool SwitchValue(int hit) const { auto* f = SwitchField(hit); return f && *f; }

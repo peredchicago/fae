@@ -323,6 +323,7 @@ struct Input {
     int tools = 4;                // footer buttons
     float scroll = 0;             // tab list scroll (clamped)
     float band = 0;               // annotation band at the top of the page zone (answer 6)
+    float row = 0;                // the bookmarks' row between the window bar and the page (0: none)
     float reserve = 0;            // an open drawer's column: the page stops `inset` before it
     bool reserveLeft = true;      // #143 (owner 2026-11-25): the drawer docks on the panel's side, against the column: the page starts `inset` after it
     float dockAt = -1;            // #143: the host's dock (DIP) when DrawerLayout::Side's other choices move it off the column's edge; -1 none
@@ -477,9 +478,9 @@ inline Layout Compute(const Input& in) {
         float pageRight = std::max(zoneLeft, W - Z::inset), pageLeft = zoneLeft;
         L.drawerDock = in.dockAt >= 0 ? in.dockAt : zoneLeft;   // #143: against the docked column
         if (in.reserve > 0) { if (in.reserveLeft) pageLeft = std::min(pageRight, std::max(zoneLeft, L.drawerDock + in.reserve + Z::inset)); else pageRight = std::max(zoneLeft, std::min(pageRight, W - in.reserve - Z::inset)); }
-        const float pageBottom = std::max(L.bar, H - Z::inset);
-        L.band = in.band > 0 ? Box{pageLeft, L.bar, pageRight, L.bar + in.band} : Box{};
-        L.page = {pageLeft, L.bar + in.band, pageRight, std::max(L.bar + in.band, pageBottom)};
+        const float pageBottom = std::max(L.bar, H - Z::inset), under = L.bar + in.row;
+        L.band = in.band > 0 ? Box{pageLeft, under, pageRight, under + in.band} : Box{};
+        L.page = {pageLeft, under + in.band, pageRight, std::max(under + in.band, pageBottom)};
         L.drawerTop = zoneMode == Mode::Complete ? Z::drawerTop : Z::compactDrawerTop;
     }
     auto pairAt = [&](float x, float top) {

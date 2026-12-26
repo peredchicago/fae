@@ -19,6 +19,7 @@ inline constexpr float padding = edge - itemPad;                     // the firs
 inline constexpr float gap = 4, maxGap = 26;                         // between two items: 18 to 40 from a name to the next icon
 inline constexpr float maxItem = 190;                                // a very long name fades out there
 inline constexpr float iconOnly = 2 * itemPad + NativeChrome::Design::Size::icon;   // 30: a site without its name
+inline constexpr float separator = 9;                               // a separator: a 1 DIP line, 4 each side
 inline constexpr float overflow = 96;                                // « 8 autres », until the host measures it
 inline const float &top = NativeChrome::Design::Vertical::bandTop, &bottom = NativeChrome::Design::Vertical::bandBottom;   // the direction's
 // Natural width of an item whose title measures `title` DIP (0 = untitled: icon only).

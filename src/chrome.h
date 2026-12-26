@@ -1106,11 +1106,22 @@ public:
     }
     // ---- Bookmarks (star in the field, optional band under the toolbar) -------------
     // Set by the host before Build/Paint. `bandShown` false keeps the 81 DIP chrome.
-    struct BandItem { unsigned id=0; std::wstring title,tip; bool folder=false,local=false; std::shared_ptr<const FaviconImage> image;
+    struct BandItem { unsigned id=0; std::wstring title,tip; bool folder=false,local=false; std::shared_ptr<const FaviconImage> image; bool separator=false;
         FolderStyle::Look look;   // #138: a folder's icon and colour (unstyled: the grey folder)
         std::wstring sideTip;     // #138: the side grid's folder tip on one line, « name · N favoris » (empty: `tip`)
         const wchar_t* SideTip()const{return sideTip.empty()?tip.c_str():sideTip.c_str();} };
     std::vector<BandItem> bandItems; bool bandShown=false,bandButtonForced=false;
+    // Side tabs with the « row » setting: the bar lies above the page as in the top layout, the column has no grid.
+    bool bandRow=false;
+    bool RowWanted()const{return sidebar&&bandRow&&bandShown;}
+    float SideRow()const{return RowWanted()&&!sideHidden&&!contentOnly?Design::Vertical::bandExtra:0.f;}
+    bool BandInRow()const{return !sidebar||SideRow()>0;}
+    float BandLeft()const{return SideRow()>0?SidebarZoneLeft():0.f;}
+    float BandNatural(const BandItem& item){return item.separator?BookmarksBar::Layout::separator:BookmarksBar::Layout::Natural(BandTitleWidth(item));}
+    // Bookmarks behind « N others » (separators are not counted).
+    int BandHidden()const{int n=0;for(size_t i=(size_t)band.visible;i<bandItems.size();++i)if(!bandItems[i].separator)++n;return n;}
+    // The bar's rows follow where the band is drawn (BookmarksBar::Layout::top / bottom read them).
+    void PlaceBand(){namespace V=Design::Vertical;V::bandTop=SideRow()>0?side.bar:V::top;V::bandBottom=V::bandTop+V::bandItem;}
     bool starred=false;            // the active page is bookmarked: filled star
     int bandOpen=0;                // region whose menu is open: keeps its hover fill, chevron points up
     int bandRenaming=-1;           // band index renamed in place: hover surface, its title drawn by the editor
@@ -1179,8 +1190,8 @@ public:
     // UIA HelpText of 'N': how to use the mode when it can start, else why not (the tooltip, E1a's sentence on a live site).
     std::wstring AnnotateHelp() const { return Enabled('N')&&!annotateOff ? std::wstring(TR(a11y_annotate_help)) : std::wstring(AnnotateTip()); }
     std::function<void(ID2D1RenderTarget*,ID2D1Factory*,ID2D1SolidColorBrush*,D2D1_RECT_F,Motion::InteractionVisual,bool focus)> paintAnnotate;
-    float ContentTop()const{if(glideTop>=0&&!contentOnly)return glideTop;   /* « Onglets » 20: on the layouts' glide */if(sidebar&&!contentOnly)return side.bar+annotationBand;   /* #127: 40 over the complete column, 32 over the compact one */return Design::Vertical::ContentTop(bandShown)+annotationBand;}
-    D2D1_RECT_F BandRect(int i)const{if(sidebar){if(sidebarPopover&&i>=0&&i<(int)sidePop.grid.tiles.size())return R(sidePop.grid.tiles[i]);const auto& L=SideColumn();if(i>=0&&i<SideBookmarkTiles(L))return R(SideBookmarkTile(L,i));return {};}if(i<0||i>=(int)band.left.size())return {};return {band.left[i],BookmarksBar::Layout::top,band.left[i]+band.width[i],BookmarksBar::Layout::bottom};}
+    float ContentTop()const{if(glideTop>=0&&!contentOnly)return glideTop;   /* « Onglets » 20: on the layouts' glide */if(sidebar&&!contentOnly)return side.bar+SideRow()+annotationBand;   /* #127: 40 over the complete column, 32 over the compact one */return Design::Vertical::ContentTop(bandShown)+annotationBand;}
+    D2D1_RECT_F BandRect(int i)const{if(!BandInRow()){if(sidebarPopover&&i>=0&&i<(int)sidePop.grid.tiles.size())return R(sidePop.grid.tiles[i]);const auto& L=SideColumn();if(i>=0&&i<SideBookmarkTiles(L))return R(SideBookmarkTile(L,i));return {};}if(i<0||i>=(int)band.left.size())return {};return {band.left[i],BookmarksBar::Layout::top,band.left[i]+band.width[i],BookmarksBar::Layout::bottom};}
     // The title's box inside band item i (DIP): after the 16 DIP icon and its gap;
     // the in-place rename editor sits exactly here.
     D2D1_RECT_F BandTitleBox(int i)const{namespace L=BookmarksBar::Layout;const auto box=BandRect(i);const float right=std::max(box.right-L::itemPad,box.left+110);return {box.left+L::itemPad+Design::Size::icon+L::iconGap,box.top,right,box.bottom};}
@@ -1188,12 +1199,14 @@ public:
     void BuildBand(){
         band={};if(!bandShown)return;
         std::vector<BookmarksBar::Item> items;items.reserve(bandItems.size());
-        for(auto& item:bandItems)items.push_back({BookmarksBar::Layout::Natural(BandTitleWidth(item)),item.folder});
-        band=BookmarksBar::Arrange(width,items,bandButtonForced,MoreWidth(0));
-        if(const int hidden=(int)bandItems.size()-band.visible;hidden>0)band=BookmarksBar::Arrange(width,items,bandButtonForced,MoreWidth(hidden));
+        for(auto& item:bandItems)items.push_back({BandNatural(item),item.folder});
+        const float x0=BandLeft(),room=width-x0;
+        band=BookmarksBar::Arrange(room,items,bandButtonForced,MoreWidth(0));
+        if(const int hidden=BandHidden();hidden>0)band=BookmarksBar::Arrange(room,items,bandButtonForced,MoreWidth(hidden));
+        for(auto& x:band.left)x+=x0;band.overflowLeft+=x0;
         for(int i=0;i<band.visible&&i<BookmarkLimit;++i)regions.push_back({BookmarkBase+i,BandRect(i),bandItems[i].tip.c_str(),i==bandRover||(bandRover<0&&i==0)});
         if(band.overflow)regions.push_back({'O',{band.overflowLeft,BookmarksBar::Layout::top,band.overflowLeft+band.overflowWidth,BookmarksBar::Layout::bottom},TR(chrome_tip_bookmarks_overflow),bandRover<0&&band.visible==0});
-        if(bandItems.empty()&&!band.overflow)regions.push_back({'E',{BookmarksBar::Layout::padding,BookmarksBar::Layout::top,BookmarksBar::Layout::padding+EmptyBandWidth(),BookmarksBar::Layout::bottom},TR(chrome_tip_add_page_bookmark)});
+        if(bandItems.empty()&&!band.overflow)regions.push_back({'E',{x0+BookmarksBar::Layout::padding,BookmarksBar::Layout::top,x0+BookmarksBar::Layout::padding+EmptyBandWidth(),BookmarksBar::Layout::bottom},TR(chrome_tip_add_page_bookmark)});
     }
     // The last thing of the row when something is not on it: « 8 autres », or « Autres favoris » alone.
     std::wstring MoreLabel(int hidden)const{return hidden>0?TRP(chrome_bookmarks_more,hidden,std::to_wstring(hidden)):std::wstring(TR(bookmarks_other_root));}
@@ -1211,6 +1224,7 @@ public:
         const float surface=dragged?Design::Surface::hover:BandSurface(v.hover,v.press);
         if(dragged||v.hover>0||v.press>0)Round(box,Design::Radius::control,surface);
         if(focus==id)FocusRing(box,Design::Radius::control);
+        if(item.separator){const float cx=std::round((box.left+box.right)/2);FillBox({cx,box.top+6,cx+1,box.bottom-6},0,Design::Tone(Design::Surface::selected));return;}
         const float cy=(box.top+box.bottom)/2;const D2D1_RECT_F icon{box.left+L::itemPad,cy-8,box.left+L::itemPad+16,cy+8};
         if(item.folder&&item.look.styled)FolderLook(item.look,icon,FolderStyle::Size::For(FolderStyle::Size::bar,FolderStyle::Size::barPlain,item.look));   // #138
         else if(item.folder)Icon(L"folder-closed",icon,Design::Size::glyphSmall,1);
@@ -1238,7 +1252,7 @@ public:
         namespace BL=BookmarksBar::Layout;const auto accent=Design::Hex(Design::Palette::LavenderInk());
         // Atelier B: a tab over the bar. No zone highlight (26 nov.: no blue): only the place it would take, which
         // fades in and out with `glow`, and the items stepping aside.
-        std::vector<D2D1_RECT_F> at;const float glow=sidebar?0.f:BandTabFrame(now,at);
+        std::vector<D2D1_RECT_F> at;const float glow=BandInRow()?BandTabFrame(now,at):0.f;
         const float clipRight=bandTab.on&&bandTab.overflow?bandTab.overflowLeft-BL::gap:band.overflow?band.overflowLeft-BL::gap:width;
         if(!at.empty())target->PushAxisAlignedClip(D2D1::RectF(0,BL::top-BL::gap,std::max(0.f,clipRight),BL::bottom+BL::gap),D2D1_ANTIALIAS_MODE_ALIASED);   // pushed-off items slide under « » »
         auto shownAt=[&](int i)->const D2D1_RECT_F*{return i<(int)at.size()?&at[i]:nullptr;};
@@ -1255,7 +1269,7 @@ public:
             if(bandDrag<0&&bandDropInto>=0&&bandDropInto<band.visible)FillBox(shownAt(bandDropInto)?*shownAt(bandDropInto):BandRect(bandDropInto),Design::Radius::control,D2D1::ColorF(accent.r,accent.g,accent.b,.18f));
             if(bandInsertX>=0)FillBox({bandInsertX-1,BookmarksBar::Layout::top+4,bandInsertX+1,BookmarksBar::Layout::bottom-4},1,D2D1::ColorF(accent.r,accent.g,accent.b,1));
         }
-        if(band.overflow||(bandTab.on&&bandTab.overflow)){const float ol=bandTab.on&&bandTab.overflow?bandTab.overflowLeft:band.overflowLeft;const int hidden=std::max(0,(int)bandItems.size()-band.visible);const D2D1_RECT_F box{ol,BL::top,ol+(band.overflow?band.overflowWidth:MoreWidth(1)),BL::bottom};
+        if(band.overflow||(bandTab.on&&bandTab.overflow)){const float ol=bandTab.on&&bandTab.overflow?bandTab.overflowLeft:band.overflowLeft;const int hidden=BandHidden();const D2D1_RECT_F box{ol,BL::top,ol+(band.overflow?band.overflowWidth:MoreWidth(1)),BL::bottom};
             auto v=motion?motion->Visual('O',now):Motion::InteractionVisual{hover=='O'?1.f:0.f,0};if(bandOpen=='O')v.hover=1;
             const auto style=Design::Resolve(Design::ButtonVariant::Ghost,{v.hover,v.press,false,focus=='O'},Design::BarSurface());if(style.fill)Round(box,style.radius,style.surface);if(style.focus)FocusRing(box,style.radius);
             const float ix=box.left+BL::itemPad;Icon(L"folder-closed",{ix,box.top,ix+16,box.bottom},Design::Size::glyphSmall);
@@ -1263,7 +1277,7 @@ public:
             if(bandTab.on&&bandTab.toOverflow)FillBox(box,Design::Radius::control,D2D1::ColorF(accent.r,accent.g,accent.b,.18f));}   // atelier B: it goes behind « » »
         if(bandItems.empty()&&!band.overflow){
             // "Toujours" with no bookmark yet: one quiet way in, never an empty strip.
-            const D2D1_RECT_F box{BookmarksBar::Layout::padding,BookmarksBar::Layout::top,BookmarksBar::Layout::padding+EmptyBandWidth(),BookmarksBar::Layout::bottom};
+            const float l=BandLeft()+BookmarksBar::Layout::padding;const D2D1_RECT_F box{l,BookmarksBar::Layout::top,l+EmptyBandWidth(),BookmarksBar::Layout::bottom};
             auto v=motion?motion->Visual('E',now):Motion::InteractionVisual{hover=='E'?1.f:0.f,0};
             const auto style=Design::Resolve(Design::ButtonVariant::Ghost,{v.hover,v.press,false,focus=='E'},Design::BarSurface());
             if(style.fill)Round(box,style.radius,style.surface);
@@ -1708,7 +1722,7 @@ public:
     static constexpr int SidebarGridToggleId=908,SidebarMoreId='O',SidebarManageId=910;   // 910: « Gérer les favoris » (grid or popover foot)   // « » » keeps the band overflow's id (its tile, its keyboard stop)
     Sidebar::Input SideInput(Sidebar::Mode m,int count,float zoneLeft=-1,bool compactZone=false)const{Sidebar::Input in;in.mode=m;in.zoneLeft=zoneLeft;in.width=width;in.height=height;
         if(compactZone){in.zoneSet=true;in.zoneMode=Sidebar::Mode::Compact;}
-        in.grid=bandShown;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;in.addressFullWidth=addressFullWidth;return in;}
+        in.grid=bandShown&&SideRow()<=0;in.row=SideRow();in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;in.addressFullWidth=addressFullWidth;return in;}
     // Visible bookmark tiles of the column (index i = bandItems[i]): complete, the grid's at its scroll; compact, the first
     // four (five when they all fit).
     int SideBookmarkTiles(const Sidebar::Layout& L)const{if(L.emptyGrid)return 0;if(L.mode==Sidebar::Mode::Complete)return (int)L.grid.tiles.size();return L.more?(int)L.tiles.size()-1:(int)L.tiles.size();}
@@ -1761,6 +1775,7 @@ public:
             if(full&&!C.manage.Empty())regions.push_back({SidebarManageId,R(C.manage),nullptr});   // the row says what it does: no tooltip
             if(full&&!C.gridToggle.Empty()){gridToggleTip=C.gridOpen?std::wstring(TR(sidebar_collapse_grid)):TRF(sidebar_all_bookmarks,std::to_wstring(bandItems.size()));regions.push_back({SidebarGridToggleId,R(C.gridToggle),nullptr});}
             if(C.emptyGrid&&!C.tiles.empty())regions.push_back({'E',R(C.tiles.front()),TR(chrome_tip_add_page_bookmark)});}
+        PlaceBand();if(SideRow()>0)BuildBand();
         // Tabs: close targets first (they win over their row), rows clipped to the list's view.
         for(int i=0;i<count&&i<(int)C.tabs.size();++i){auto row=C.tabs[i];if(row.bottom<=C.tabsView.top||row.top>=C.tabsView.bottom)continue;
             row.top=std::max(row.top,C.tabsView.top);row.bottom=std::min(row.bottom,C.tabsView.bottom);const bool clear=C.tabs[i].top>=C.tabsView.top-.01f&&C.tabs[i].bottom<=C.tabsView.bottom+.01f;
@@ -2063,7 +2078,8 @@ public:
         float hv=Hovered(id,hover,now);if(id==bandOpen||(gridTab.on&&i==gridTab.duplicate))hv=1;White(t,Design::Radius::r8,rest+(K::tileHover-rest)*std::clamp(hv,0.f,1.f));if(focus==id)FocusRing(t,Design::Radius::r8);
         if(i<0||i>=(int)bandItems.size()){return;}const auto& item=bandItems[i];const float cx=(t.left+t.right)/2,cy=(t.top+t.bottom)/2;
         if(i==bandDropInto){const auto a=Design::Accent::Get();FillBox(t,Design::Radius::r8,D2D1::ColorF(a.r,a.g,a.b,.18f));}   // a drag would file it here (the bar's look)
-        if(item.folder&&item.look.styled)FolderLook(item.look,t,FolderStyle::Size::For(FolderStyle::Size::tile,FolderStyle::Size::tilePlain,item.look));   // #138
+        if(item.separator)FillBox({std::round(cx),cy-9,std::round(cx)+1,cy+9},0,Design::Tone(Design::Surface::selected));
+        else if(item.folder&&item.look.styled)FolderLook(item.look,t,FolderStyle::Size::For(FolderStyle::Size::tile,FolderStyle::Size::tilePlain,item.look));   // #138
         else if(item.folder)SideGlyph(Sidebar::Glyph::folder,t,Design::Size::icon,K::glyph);
         else if(!DrawSiteImage(item.image,{cx-9,cy-9,cx+9,cy+9}))Icon(item.local?L"file":L"favicon",t,Design::Size::icon,1);
         if(i==bandDrag){const float c=Design::Surface::canvas;FillBox(t,Design::Radius::r8,Design::Tone(c, 1-K::origin));}}   // the dragged tile stays, dimmed (the tab drag's origin look)
@@ -2265,6 +2281,9 @@ public:
             PaintSideColumn(side,titles,selected,editing&&!sidebarOverlay,sidebarOverlay?0:hover,sidebarOverlay?0:focus,now,false);
             target->PopAxisAlignedClip();
             if(side.column>edge+.5f||sideMorphing)DrawEdgeFade(edge);}
+        if(SideRow()>0){const float l=side.zone.left,r=width-Design::Page::inset;   // the bookmarks' row, the top of the page's piece
+            if(Design::BarSurface()!=Design::Surface::canvas){brush->SetColor(Design::Tone(Design::BarSurface()));FillRadii({l,side.bar,r,side.bar+SideRow()},Design::Radius::tab,Design::Radius::tab,0,0);}
+            DrawBand(hover,focus,now);}
         DrawSplitBars(hover,focus,now);   // under an unfolded column
         if(sidebarOverlay)PaintSideColumn(sideOver,titles,selected,editing,hover,focus,now,true);
         PaintSidePopover(hover,focus,now);
@@ -2291,6 +2310,7 @@ public:
         if(!sidebar){sideChip=false;addressTextRight=1e9f;}
         if(!sidebar&&addressFadeSurface!=Design::FieldSurface()){addressFadeSurface=Design::FieldSurface();DropAddressFade();}   // the top bar's field
         if(sidebar){BuildSidebar(count,selected,titles,now);PushSplitBars();return;}
+        PlaceBand();
         addressHostOnly=false;addressGlyphOpacity=Design::Text::label;addressFont=Design::Type::address.size;addressGlyph=Design::Size::icon;addressTextInset=Design::Address::textInset;addressSlotInset=Design::Address::slotInset;addressSlotSize=Design::Address::slot;
         namespace TS=Design::TabStrip;
         // Private window or another profile: reserve the chip and its gap before any tab computation (capacity,

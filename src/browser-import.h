@@ -688,7 +688,7 @@ inline RootRole RoleOf(const std::string& key) {
 inline Icon::Sites SitesOf(const std::vector<Item>& roots) {
     Icon::Sites out;
     auto add = [&](const Item& it) {
-        const std::wstring site = AddressBar::SiteOf(it.url); if (site.empty()) return;
+        const std::wstring site = AddressBar::SiteOf(it.url); if (site.empty() || Bookmarks::IsSeparator(it.url)) return;
         auto f = out.links.find(site);
         if (f == out.links.end()) { if (out.order.size() >= Icon::sites) return; out.order.push_back(site); f = out.links.emplace(site, std::set<std::wstring>{}).first; }
         if (f->second.size() < Icon::links) f->second.insert(it.url);
@@ -984,6 +984,10 @@ inline Bookmarks_ ParseHtmlBookmarks(const std::string& bytes) {
                 else if (Html::Lower(Html::Attribute(inner, L"unfiled_bookmarks_folder")) == L"true") pendingFolder->key = "html:unfiled";
             }
             pendingFolder->title = textUntil(L"</h3");
+        } else if (name == L"hr" && sawDl) {   // Firefox's export writes its separators so
+            if (pendingFolder) { stack.back()->children.push_back(std::move(*pendingFolder)); pendingFolder.reset(); }
+            if (++count > Bound::items || stack.size() > Bound::nesting) { r = Bookmarks_{}; r.failure = stack.size() > Bound::nesting ? Failure::TooDeep : Failure::TooLarge; return r; }
+            Item line; line.url = Bookmarks::SeparatorUrl; stack.back()->children.push_back(std::move(line));
         } else if (name == L"a") {
             if (pendingFolder) { stack.back()->children.push_back(std::move(*pendingFolder)); pendingFolder.reset(); }
             if (++count > Bound::items || stack.size() > Bound::nesting) { r = Bookmarks_{}; r.failure = stack.size() > Bound::nesting ? Failure::TooDeep : Failure::TooLarge; return r; }
@@ -1036,7 +1040,7 @@ inline Bookmarks_ ReadFirefoxBookmarks(Sql::sqlite3* db) {
             const Row& row = rows.at(id);
             if (row.type == 1) { if (row.url.empty()) { ++r.ignored; continue; } Item it; it.title = row.title; it.url = Clip(row.url); it.added = row.added; into.children.push_back(std::move(it)); }
             else if (row.type == 2) { Item it; it.folder = true; it.title = row.title; it.added = row.added; if (!row.guid.empty() && row.guid.size() <= 64 && row.guid.find_first_of(L"\t\r\n|") == std::wstring::npos) it.key = "g:" + NativeChrome::Downloads::ToUtf8(row.guid); fill(id, it, depth + 1); into.children.push_back(std::move(it)); }
-            // type 3: separator, not a bookmark
+            else if (row.type == 3) { Item it; it.url = Bookmarks::SeparatorUrl; it.added = row.added; into.children.push_back(std::move(it)); }
         }
     };
     struct RootName { const wchar_t* guid; std::wstring title; };
@@ -1279,8 +1283,9 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
         }
         if (!BM::Admissible(it.url)) { ++c.unsupported; continue; }
         const std::wstring key = BM::UrlKey(it.url);
-        if (++linkSeen[key] <= links[key]) { ++c.present; continue; }
-        if (s.Add(dest, BM::End, it.title, it.url, it.added > 0 ? Clamp(it.added, now) : now) == BM::NoId) ++c.full; else ++c.imported;
+        const bool line = BM::IsSeparator(it.url);   // kept in place, not counted as a bookmark
+        if (++linkSeen[key] <= links[key]) { if (!line) ++c.present; continue; }
+        if (s.Add(dest, BM::End, it.title, it.url, it.added > 0 ? Clamp(it.added, now) : now) == BM::NoId) ++c.full; else if (!line) ++c.imported;
     }
 }
 } // namespace detail

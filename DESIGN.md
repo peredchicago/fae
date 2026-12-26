@@ -89,6 +89,8 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 
 Dans l'ordre : écart plus serré ; puis les sites perdent leur nom **en partant de la fin** (les dossiers le gardent) ; puis seulement « N autres ». Un favori sans nom le dit au survol. `BookmarksBar::Arrange`, `src/bookmarks-bar.h`.
 
+Un titre fait d'espaces ou de caractères de largeur nulle compte pour « sans nom ». Un séparateur est un favori vers `www.separator.mayastudios.com` (format de fichier inchangé) : un trait de 1 DIP, 9 de large. Onglets sur le côté, le réglage « Favoris en rangée » remet la barre au-dessus de la page, à droite du panneau.
+
 ## Les trois directions, une seule « Disposition »
 
 Constante `kUiDirection`, réglée dans **Réglages › Apparence › Disposition**. Le changement est immédiat. Ce réglage choisit à la fois la direction et la place des onglets, en quatre vignettes : En haut, Une rangée, Sur le côté, Icônes seules (`LayoutOf`, `SetLayout`). Il n'y en a pas d'autre pour la même chose. Une fois par profil, quand les onglets n'ont plus la place de leur titre, Fae propose de les mettre sur le côté.

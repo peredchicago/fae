@@ -43,11 +43,11 @@ class Page final : public Sheet::Page {
     void Model() {
         entries_.clear(); cards_.clear(); if (!store_) return;
         if (Searching()) {
-            for (BM::Id root : {BM::BarRoot, BM::OtherRoot}) for (BM::Id top : store_->Root(root).children) for (BM::Id id : store_->Subtree(top)) if (const auto* n = store_->Find(id); n && Matches(*n, query)) { auto e = Make(*n); e.detail = e.folder ? PathOf(*store_, id) : e.detail; entries_.push_back(std::move(e)); } return;
+            for (BM::Id root : {BM::BarRoot, BM::OtherRoot}) for (BM::Id top : store_->Root(root).children) for (BM::Id id : store_->Subtree(top)) if (const auto* n = store_->Find(id); n && !BM::IsSeparator(*n) && Matches(*n, query)) { auto e = Make(*n); e.detail = e.folder ? PathOf(*store_, id) : e.detail; entries_.push_back(std::move(e)); } return;
         }
         const auto card = [&](BM::Id id) {
             const auto* n = store_->Find(id); if (!n) return; Card c; c.header = static_cast<int>(entries_.size()); auto e = Make(*n); e.header = true; if (!BM::Store::IsRoot(id) && !BM::Store::IsRoot(n->parent)) { const auto path = PathOf(*store_, id); const auto cut = path.find(L" › "); if (cut != std::wstring::npos) e.detail = path.substr(cut + 3); }
-            int links = 0; entries_.push_back(e); for (BM::Id k : n->children) if (const auto* x = store_->Find(k); x && x->kind == BM::Kind::Link) { ++links; c.lines.push_back(static_cast<int>(entries_.size())); entries_.push_back(Make(*x)); }
+            int links = 0; entries_.push_back(e); for (BM::Id k : n->children) if (const auto* x = store_->Find(k); x && x->kind == BM::Kind::Link && !BM::IsSeparator(*x)) { ++links; c.lines.push_back(static_cast<int>(entries_.size())); entries_.push_back(Make(*x)); }
             entries_[c.header].count = links; if (links || !BM::Store::IsRoot(id)) cards_.push_back(std::move(c)); };
         for (BM::Id root : {BM::BarRoot, BM::OtherRoot}) for (BM::Id top : store_->Root(root).children) for (BM::Id id : store_->Subtree(top)) if (const auto* n = store_->Find(id); n && n->kind == BM::Kind::Folder) card(id);
         card(BM::OtherRoot); card(BM::BarRoot);
@@ -57,7 +57,7 @@ class Page final : public Sheet::Page {
     void Rank() {
         tops_.clear(); if (!store_) return; const auto dir = hooks_.archive ? hooks_.archive() : L""; if (dir.empty()) return; auto kept = HistorySheet::Pictured(dir); for (auto& name : plain_) kept.erase(name); if (kept.empty()) return;
         const auto visits = hooks_.visits ? hooks_.visits() : std::map<std::wstring, int>{}; struct Pick { bool pictured; int visits; BM::Id id; std::wstring site, page; }; std::vector<Pick> all; std::set<std::wstring> pages;
-        for (BM::Id root : {BM::BarRoot, BM::OtherRoot}) for (BM::Id top : store_->Root(root).children) for (BM::Id id : store_->Subtree(top)) if (const auto* n = store_->Find(id); n && n->kind == BM::Kind::Link) { auto page = HistorySheet::PictureName(dir, n->url); const auto v = visits.find(AddressBar::Key(n->url)); const bool pictured = kept.count(page) > 0; if (pictured) pages.insert(page); all.push_back({pictured, v == visits.end() ? 0 : v->second, id, AddressBar::SiteOf(n->url), std::move(page)}); }
+        for (BM::Id root : {BM::BarRoot, BM::OtherRoot}) for (BM::Id top : store_->Root(root).children) for (BM::Id id : store_->Subtree(top)) if (const auto* n = store_->Find(id); n && n->kind == BM::Kind::Link && !BM::IsSeparator(*n)) { auto page = HistorySheet::PictureName(dir, n->url); const auto v = visits.find(AddressBar::Key(n->url)); const bool pictured = kept.count(page) > 0; if (pictured) pages.insert(page); all.push_back({pictured, v == visits.end() ? 0 : v->second, id, AddressBar::SiteOf(n->url), std::move(page)}); }
         if (pages.size() < 2) return; std::stable_sort(all.begin(), all.end(), [](const Pick& a, const Pick& b) { return a.pictured != b.pictured ? a.pictured : a.visits > b.visits; });
         std::set<std::wstring> sites; pages.clear(); for (int pass = 0; pass < 2; ++pass) for (auto& p : all) if (tops_.size() < 4 && std::find(tops_.begin(), tops_.end(), p.id) == tops_.end() && (pass || sites.insert(p.site).second) && pages.insert(p.page).second) tops_.push_back(p.id);   // never one page's picture twice
     }

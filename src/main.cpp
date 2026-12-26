@@ -3929,7 +3929,7 @@ void SettingChanged(BrowserSettings::Change change){
     case Change::MemorySaver:ApplyMemorySaver();break;
     case Change::HermesBridge:HermesSettingChanged();break;
     case Change::NewTabPage:case Change::Homepage:ApplyNewTabPage();break;
-    case Change::BookmarksBar:{const bool shown=chrome.bandShown;BookmarksChanged();if(chrome.bandShown!=shown)accessibility.Notify('K',chrome.bandShown?TR(bookmarks_bar_shown):TR(bookmarks_bar_hidden),L"Bookmarks" /* i18n-exempt: UIA activity id */);Log(L"SETTINGS bookmarks bar "+std::wstring(BrowserSettings::ShortLabel(settings.bookmarksBar)));break;}
+    case Change::BookmarksBar:{const bool shown=chrome.bandShown;BookmarksChanged();Layout();if(chrome.bandShown!=shown)accessibility.Notify('K',chrome.bandShown?TR(bookmarks_bar_shown):TR(bookmarks_bar_hidden),L"Bookmarks" /* i18n-exempt: UIA activity id */);Log(L"SETTINGS bookmarks bar "+std::wstring(BrowserSettings::ShortLabel(settings.bookmarksBar)));break;}
     }
 }
 // Where the sheet opens (screen px): under the bookmarks (or the panel of the layout), to the page's sides and foot.
@@ -5426,7 +5426,7 @@ BM::Store bookmarksBase;
 // « Autres favoris », depth first; at most 64 (the page keeps one per site).
 std::vector<std::pair<std::wstring,std::wstring>> HomeFavorites(){
     std::vector<std::pair<std::wstring,std::wstring>> out;
-    auto take=[&](const BM::Node& n){if(out.size()<64&&n.kind==BM::Kind::Link&&!n.url.empty())out.push_back({n.url,n.title.empty()?AddressBar::SiteOf(n.url):n.title});};
+    auto take=[&](const BM::Node& n){if(out.size()<64&&n.kind==BM::Kind::Link&&!n.url.empty()&&!BM::IsSeparator(n))out.push_back({n.url,n.title.empty()?AddressBar::SiteOf(n.url):n.title});};
     for(BM::Id id:bookmarks.Root(BM::BarRoot).children)if(const auto* n=bookmarks.Find(id))take(*n);
     std::function<void(BM::Id,int)> walk=[&](BM::Id id,int depth){const auto* n=bookmarks.Find(id);if(!n||out.size()>=64||depth>32)return;if(n->kind==BM::Kind::Link){if(depth>1)take(*n);return;}for(BM::Id c:n->children)walk(c,depth+1);};
     walk(BM::BarRoot,0);walk(BM::OtherRoot,1);
@@ -5533,17 +5533,18 @@ bool BookmarkedSite(const std::wstring& site){
     return false;
 }
 std::wstring ReadableUrl(const std::wstring& url){AddressBar::Parts p;if(AddressBar::Split(url,p)&&(p.scheme==L"http"||p.scheme==L"https"))return AddressBar::PercentDecode(AddressBar::MatchText(url));return AddressBar::PercentDecode(url);}
-std::wstring FolderSummary(BM::Id id){const auto* n=bookmarks.Find(id);const size_t items=n?n->children.size():0;return TRP(bookmarks_folder_summary,items);}
+std::wstring FolderSummary(BM::Id id){const auto* n=bookmarks.Find(id);size_t items=0;if(n)for(BM::Id c:n->children)if(const auto* x=bookmarks.Find(c))items+=!BM::IsSeparator(*x);return TRP(bookmarks_folder_summary,items);}
 // The star, the band and the chrome height follow the store and the active page.
 // Returns true when the band appeared or disappeared (the page moves: Layout()).
 bool SyncBookmarkChrome(){
-    const bool shown=BandShown(),changed=shown!=chrome.bandShown;chrome.bandShown=shown;
+    const bool shown=BandShown(),changed=shown!=chrome.bandShown;chrome.bandShown=shown;chrome.bandRow=settings.bookmarksBarRow;
     chrome.bandItems.clear();
     for(BM::Id id:bookmarks.Root(BM::BarRoot).children){const auto* n=bookmarks.Find(id);if(!n)continue;
         NativeChrome::Chrome::BandItem item;item.id=id;item.folder=n->kind==BM::Kind::Folder;item.title=BM::DisplayTitle(*n);
         if(item.folder){item.tip=item.title+L"\n"+FolderSummary(id);item.look=FolderStyle::Resolve(n->icon,n->color);   // #138
             item.sideTip=TRF(bookmarks_folder_tip_line,item.title.empty()?std::wstring(TR(bookmarks_unnamed_folder)):item.title,TRP(bookmarks_count,bookmarks.CountLinks(id)));}   
-        else{AddressBar::Parts p;item.local=AddressBar::Split(n->url,p)&&p.scheme==L"file";item.image=SiteIcon(AddressBar::SiteOf(n->url));item.tip=(item.title.empty()?ReadableUrl(n->url):item.title+L"\n"+ReadableUrl(n->url));}
+        else if(BM::IsSeparator(*n)){item.separator=true;item.title.clear();item.tip=TR(bookmark_separator);}
+        else{if(BM::Blank(item.title))item.title.clear();AddressBar::Parts p;item.local=AddressBar::Split(n->url,p)&&p.scheme==L"file";item.image=SiteIcon(AddressBar::SiteOf(n->url));item.tip=(item.title.empty()?ReadableUrl(n->url):item.title+L"\n"+ReadableUrl(n->url));}
         chrome.bandItems.push_back(std::move(item));}
     chrome.bandButtonForced=!bookmarks.Root(BM::OtherRoot).children.empty();
     auto t=Active();const bool page=t&&!t->home&&BM::Admissible(t->uri);
@@ -5797,7 +5798,7 @@ void OpenBookmarkUrl(const std::wstring& url,int mode){ // 0 here, 1 background 
 }
 void OpenUrls(const std::vector<std::wstring>& urls);
 void OpenAllIn(BM::Id folder){
-    std::vector<std::wstring> urls;for(BM::Id id:bookmarks.Subtree(folder)){auto* n=bookmarks.Find(id);if(n&&n->kind==BM::Kind::Link)urls.push_back(n->url);}
+    std::vector<std::wstring> urls;for(BM::Id id:bookmarks.Subtree(folder)){auto* n=bookmarks.Find(id);if(n&&n->kind==BM::Kind::Link&&!BM::IsSeparator(*n))urls.push_back(n->url);}
     if(urls.empty())return;
     if(urls.size()>20){AskModal(MD::OpenManyTabsSpec((int)urls.size()),nullptr,[urls](const MD::Result& r){if(r.button==MD::AcceptButton)OpenUrls(urls);});return;}
     OpenUrls(urls);
@@ -5824,6 +5825,7 @@ std::vector<CM::Item> BookmarkFolderItems(BM::Id folder,int depth=0){
 }
 // A favourite or a folder (its own contents behind it) as a menu item.
 CM::Item BookmarkTile(const BM::Node& n,int depth){
+    if(BM::IsSeparator(n)){auto line=CM::Separator();line.id=MenuId(MenuOpen,n.id);return line;}
     if(n.kind!=BM::Kind::Folder){auto item=CM::Command(MenuId(MenuOpen,n.id),NativeUI::EscapeMenuText(BM::DisplayTitle(n)));item.image=SiteIcon(AddressBar::SiteOf(n.url));item.icon=L"favicon";item.help=ReadableUrl(n.url);item.nameTip=true;return item;}
     CM::Item sub;sub.id=MenuId(MenuOpen,n.id);sub.label=NativeUI::EscapeMenuText(n.title.empty()?std::wstring(TR(bookmarks_unnamed_folder)):n.title);sub.icon=L"folder-closed";sub.look=FolderStyle::Resolve(n.icon,n.color);sub.folderName=true;sub.nameTip=true;sub.help=FolderSummary(n.id);
     if(depth<(int)BM::Store::MaxDepth)sub.children=BookmarkFolderItems(n.id,depth+1);
@@ -5955,11 +5957,21 @@ void PromoteToBar(BM::Id id){
     PushUndo(std::move(steps),TR(bookmark_undo_move));
     const std::wstring text=TRP(bookmark_promoted_to_bar,r.moved.size());ShowBookmarkToast(text,true);AnnounceBookmark(TRF(bookmark_announce_undo_hint,text));
 }
-namespace BookmarkMenu{enum{OpenTab=1,OpenAll,Edit,Duplicate,Copy,Delete,NewFolderItem,AddHere,ToggleBar,Promote,Customize};}
+void AddSeparator(BM::Id parent,size_t index){
+    const BM::Id id=bookmarks.Add(parent,index,L"",BM::SeparatorUrl,NativeChrome::DownloadsUI::UnixNowMs());
+    if(!id){BookmarkAddRefused();return;}
+    PushUndo({{BookmarkStep::Created,id}},TR(bookmark_undo_add));SaveBookmarks();BookmarksChanged();AnnounceBookmark(TR(bookmark_separator_added));
+}
+namespace BookmarkMenu{enum{OpenTab=1,OpenAll,Edit,Duplicate,Copy,Delete,NewFolderItem,AddHere,ToggleBar,Promote,Customize,SeparatorAfter};}
 // The rows of a bookmark's own menu (tests read them: #138 « Personnaliser… » under « Renommer… », folders only).
 std::vector<CM::Item> BookmarkMenuItems(BM::Id id){
     using namespace BookmarkMenu;std::vector<CM::Item> items;
     const auto* n=bookmarks.Find(id);if(!n||BM::Store::IsRoot(id))return items;const bool folder=n->kind==BM::Kind::Folder;
+    auto line=CM::With(CM::Command(SeparatorAfter,TR(bookmark_add_separator)),L"plus");
+    auto del=CM::With(CM::Command(Delete,TR(common_delete),TR(key_delete)),L"corbeille");del.danger=true;
+    CM::Item move;move.label=TR(cmd_move_to);move.icon=L"dossier";move.children=MoveToItems(id);if(move.children.empty())move.enabled=false;
+    auto toggle=CM::With(CM::Command(ToggleBar,BandToggleLabel(),TR(key_ctrl_shift_b)),L"signet");
+    if(BM::IsSeparator(*n))return {del,CM::Separator(),line,move,toggle};
     if(folder){const size_t links=bookmarks.CountLinks(id);auto all=CM::With(CM::Command(OpenAll,TRP(bookmark_open_all,links),L"",links>0),L"ouvrir");items.push_back(all);}
     else items.push_back(CM::With(CM::Command(OpenTab,TR(history_open_new_tab)),L"onglet"));
     items.push_back(CM::Separator());
@@ -5968,13 +5980,14 @@ std::vector<CM::Item> BookmarkMenuItems(BM::Id id){
     items.push_back(CM::With(CM::Command(Duplicate,TR(cmd_duplicate)),L"copier"));
     if(!folder)items.push_back(CM::With(CM::Command(Copy,TR(chrome_tip_copy_link)),L"lien"));
     items.push_back(CM::Separator());
-    auto del=CM::With(CM::Command(Delete,TR(common_delete),TR(key_delete)),L"corbeille");del.danger=true;items.push_back(del);
+    items.push_back(del);
     items.push_back(CM::Separator());
     items.push_back(CM::With(CM::Command(NewFolderItem,TR(bookmark_new_folder_menu)),L"dossierplus"));
     if(folder){auto t=Active();items.push_back(CM::With(CM::Command(AddHere,TR(bookmark_add_here),L"",t&&!t->home&&BM::Admissible(t->uri)),L"etoile"));}
-    CM::Item move;move.label=TR(cmd_move_to);move.icon=L"dossier";move.children=MoveToItems(id);if(move.children.empty())move.enabled=false;items.push_back(move);
+    items.push_back(line);
+    items.push_back(move);
     if(folder&&n->parent!=BM::BarRoot)items.push_back(CM::With(CM::Command(Promote,TR(bookmark_promote_to_bar),L"",!n->children.empty()),L"haut"));
-    items.push_back(CM::With(CM::Command(ToggleBar,BandToggleLabel(),TR(key_ctrl_shift_b)),L"signet"));
+    items.push_back(toggle);
     return items;
 }
 void BookmarkContextMenu(BM::Id id,POINT at,const RECT* anchor,bool keyboard){
@@ -6001,17 +6014,22 @@ void BookmarkContextMenu(BM::Id id,POINT at,const RECT* anchor,bool keyboard){
     case ToggleBar:ToggleBookmarkBar();break;
     case Promote:PromoteToBar(id);break;
     case Customize:CustomizeFolder(id,surface,region,edit,keyboard);break;
+    case SeparatorAfter:AddSeparator(n->parent,bookmarks.IndexOf(id)+1);break;
     default:break;
     }
 }
 // Right click on the band outside an item.
 void BandContextMenu(POINT at){
-    enum{AddPage=1,NewFolderItem,ToggleBar};auto t=Active();
-    const std::vector<CM::Item> items{CM::With(CM::Command(AddPage,TR(bookmark_add_page_cmd),L"Ctrl+D",t&&!t->home&&BM::Admissible(t->uri)),L"etoile"),CM::With(CM::Command(NewFolderItem,TR(bookmark_new_folder_menu)),L"dossierplus"),CM::Separator(),CM::With(CM::Command(ToggleBar,BandToggleLabel(),TR(key_ctrl_shift_b)),L"signet")};
+    enum{AddPage=1,NewFolderItem,ToggleBar,Line};auto t=Active();
+    // A separator goes where the click was: after the items whose middle is left of it.
+    POINT c=at;ScreenToClient(window,&c);float x=c.x*96.f/GetDpiForWindow(window),y=c.y*96.f/GetDpiForWindow(window);chrome.Local(x,y);
+    size_t slot=BM::End;if(chrome.BandInRow())for(int i=0;i<chrome.band.visible;++i){const auto r=chrome.BandRect(i);if(x<(r.left+r.right)/2){slot=(size_t)i;break;}}
+    const std::vector<CM::Item> items{CM::With(CM::Command(AddPage,TR(bookmark_add_page_cmd),L"Ctrl+D",t&&!t->home&&BM::Admissible(t->uri)),L"etoile"),CM::With(CM::Command(NewFolderItem,TR(bookmark_new_folder_menu)),L"dossierplus"),CM::With(CM::Command(Line,TR(bookmark_add_separator)),L"plus"),CM::Separator(),CM::With(CM::Command(ToggleBar,BandToggleLabel(),TR(key_ctrl_shift_b)),L"signet")};
     switch(contextMenu.Track(items,at,nullptr,false,motion.ReducedMotion())){
     case AddPage:lastFolder=BM::BarRoot;BookmarkStar(false);break;
     case NewFolderItem:if(BM::Id made=NewFolder(BM::BarRoot)){RECT r=RegionScreen(NativeChrome::BookmarkBase+(int)bookmarks.IndexOf(made));if(r.right<=r.left)r={at.x,at.y,at.x,at.y};RenameOrEdit(made,RenameBand,r,false,0);}break;
     case ToggleBar:ToggleBookmarkBar();break;
+    case Line:AddSeparator(BM::BarRoot,slot);break;
     default:break;
     }
 }
@@ -6019,6 +6037,7 @@ void BandContextMenu(POINT at){
 void BandActivate(int index,bool ctrl,bool shift,bool keyboard){
     if(index<0||index>=(int)chrome.bandItems.size())return;chrome.bandRover=index;
     const auto& item=chrome.bandItems[index];
+    if(item.separator)return;
     if(item.folder){FolderMenu(index,keyboard);return;}
     if(const auto* n=bookmarks.Find(item.id))OpenBookmarkUrl(n->url,shift?2:ctrl?1:0);
 }
@@ -6110,10 +6129,10 @@ BookmarkDrag::Drop DropTargetAt(BM::Id id,POINT client){
     bookmarksPage.ClearDrop();
     // #127 column (« Glisser une case sur un dossier la range aussi »): a tile
     // of the grid, the compact column or the « » » popover dropped on a folder tile goes inside it (at its end).
-    if(chrome.sidebar){const int i=chrome.SideFolderAt(x,y,(unsigned)id);
+    if(!chrome.BandInRow()){const int i=chrome.SideFolderAt(x,y,(unsigned)id);
         if(i>=0&&BookmarkDrag::Accepts(bookmarks,id,chrome.bandItems[i].id)){drop.parent=chrome.bandItems[i].id;drop.index=BM::End;drop.valid=true;chrome.bandDropInto=i;}
         return drop;}
-    if(onChrome&&chrome.bandShown&&y>=BookmarksBar::Layout::top-6&&y<BookmarksBar::Layout::bottom+6&&x>=0){
+    if(onChrome&&chrome.bandShown&&y>=BookmarksBar::Layout::top-6&&y<BookmarksBar::Layout::bottom+6&&x>=chrome.BandLeft()){
         std::vector<BookmarkDrag::Box> boxes;for(int i=0;i<chrome.band.visible;++i){const auto r=chrome.BandRect(i);boxes.push_back({r.left,r.right});}
         RECT client{};GetClientRect(window,&client);const float end=chrome.band.overflow?chrome.band.overflowLeft:chrome.floating?chrome.width:client.right*k;
         if(x<end){   // the bar's own width (trailing blank included), never the overflow button or past the window
@@ -6169,6 +6188,7 @@ void FavoriteLeave(){   // out of the favorites, the button still down: they res
 bool OverFavorites(float x,float y,float ly,bool onChrome){
     namespace V=NativeChrome::Design::Vertical;if(!chrome.bandShown||InFullscreen())return false;
     if(!chrome.sidebar)return onChrome&&ly>=V::toolbarBottom&&ly<V::ContentTop(true);
+    if(chrome.SideRow()>0)return x>=chrome.BandLeft()&&ly>=chrome.side.bar&&ly<chrome.side.bar+chrome.SideRow();
     const auto& L=chrome.SideColumn();
     // The grid itself, 4 DIP around it: the band between it and the tab list stays the list's (a reorder
     // that overshoots the first row never turns into a favorite).
@@ -6197,15 +6217,15 @@ bool FavoriteDragMove(POINT point){
     }
     // Where it lands: the rest boxes (never the stepped-aside ones, so the target holds while the items move).
     TabFavorite::Target target;chrome.bandTab={};chrome.gridTab={};
-    if(!chrome.sidebar){
+    if(chrome.BandInRow()){
         std::vector<BookmarkDrag::Box> boxes;for(int i=0;i<chrome.band.visible;++i){const auto r=chrome.BandRect(i);boxes.push_back({r.left,r.right});}
         target=TabFavorite::BarTarget(bookmarks,t->uri,boxes,lx);
         auto& b=chrome.bandTab;b.on=true;b.duplicate=target.duplicate;b.overflow=chrome.band.overflow;b.overflowLeft=chrome.band.overflowLeft;
         if(target.valid&&target.slot>=0){
-            std::vector<BookmarksBar::Item> items;for(auto& item:chrome.bandItems)items.push_back({BookmarksBar::Layout::Natural(chrome.BandTitleWidth(item)),item.folder});
+            std::vector<BookmarksBar::Item> items;for(auto& item:chrome.bandItems)items.push_back({chrome.BandNatural(item),item.folder});
             NativeChrome::Chrome::BandItem fresh;fresh.title=FavoriteTitle(t);
-            const auto p=TabFavorite::Opened(chrome.width,items,target.slot,BookmarksBar::Layout::Natural(chrome.BandTitleWidth(fresh)),chrome.bandButtonForced,chrome.band.overflow?chrome.band.overflowWidth:chrome.MoreWidth(1));
-            b.left=p.left;b.width=p.width;b.shown=p.shown;b.slot=p.slotShown;b.slotLeft=p.slotLeft;b.slotWidth=p.slotWidth;b.overflow=p.overflow;b.overflowLeft=p.overflowLeft;b.toOverflow=!p.slotShown;
+            const float x0=chrome.BandLeft();auto p=TabFavorite::Opened(chrome.width-x0,items,target.slot,BookmarksBar::Layout::Natural(chrome.BandTitleWidth(fresh)),chrome.bandButtonForced,chrome.band.overflow?chrome.band.overflowWidth:chrome.MoreWidth(1));
+            for(auto& v:p.left)v+=x0;p.slotLeft+=x0;p.overflowLeft+=x0;b.left=p.left;b.width=p.width;b.shown=p.shown;b.slot=p.slotShown;b.slotLeft=p.slotLeft;b.slotWidth=p.slotWidth;b.overflow=p.overflow;b.overflowLeft=p.overflowLeft;b.toOverflow=!p.slotShown;
         }
     }else{
         const auto& L=chrome.SideColumn();const bool compact=L.mode==NativeChrome::Sidebar::Mode::Compact;const int shown=chrome.SideBookmarkTiles(L);
@@ -6241,11 +6261,11 @@ void CommitFavoriteDrag(){
     AnnounceBookmark(TRF(bookmark_added_to,FavoriteFolderName(target.parent)));Log(L"BOOKMARKS tab dropped on the favorites");
     // Where it now is: its item / tile, the folder it went into, or « » » / « Tous les favoris » when it went behind it.
     D2D1_RECT_F to{};const auto& bar=bookmarks.Root(BM::BarRoot).children;
-    const int shown=chrome.sidebar?chrome.SideBookmarkTiles(chrome.SideColumn()):chrome.band.visible;
+    const int shown=chrome.BandInRow()?chrome.band.visible:chrome.SideBookmarkTiles(chrome.SideColumn());
     if(target.parent==BM::BarRoot){const int at=(int)(std::find(bar.begin(),bar.end(),id)-bar.begin());if(at<shown)to=chrome.BandRect(at);}
     else if(target.into>=0&&target.into<shown)to=chrome.BandRect(target.into);
     if(to.right<=to.left){
-        if(!chrome.sidebar&&chrome.band.overflow)to={chrome.band.overflowLeft,BookmarksBar::Layout::top,chrome.band.overflowLeft+chrome.band.overflowWidth,BookmarksBar::Layout::bottom};
+        if(chrome.BandInRow()&&chrome.band.overflow)to={chrome.band.overflowLeft,BookmarksBar::Layout::top,chrome.band.overflowLeft+chrome.band.overflowWidth,BookmarksBar::Layout::bottom};
         else if(chrome.sidebar){const auto& L=chrome.SideColumn();const NativeChrome::Sidebar::Box o=L.mode==NativeChrome::Sidebar::Mode::Complete?L.gridToggle:L.more?L.tiles.back():NativeChrome::Sidebar::Box{};if(!o.Empty())to={o.left,o.top,o.right,o.bottom};}
     }
     if(motion.ReducedMotion()||!splitOverlay.Visible()||to.right<=to.left){FinishSplitAnimation();return;}
@@ -6297,7 +6317,7 @@ bool BandKey(WPARAM w){
     case VK_HOME:return rove(0);
     case VK_END:return rove((int)order.size()-1);
     case VK_DOWN:if(focus=='O'){OverflowMenu(true);return true;}if(chrome.bandItems[index].folder){FolderMenu(index,true);return true;}return false;
-    case VK_F2:if(index>=0){const BM::Id id=chrome.bandItems[index].id;if(chrome.bandItems[index].folder)RenameOrEdit(id,RenameBand,RegionScreen(focus),true,focus);else EditBookmark(id,RegionScreen(focus),false,true,false,focus);return true;}return false;
+    case VK_F2:if(index>=0&&!chrome.bandItems[index].separator){const BM::Id id=chrome.bandItems[index].id;if(chrome.bandItems[index].folder)RenameOrEdit(id,RenameBand,RegionScreen(focus),true,focus);else EditBookmark(id,RegionScreen(focus),false,true,false,focus);return true;}return false;
     case VK_DELETE:if(index>=0){RemoveBookmark(chrome.bandItems[index].id);if(chrome.band.visible>0)rove(std::min(at,chrome.band.visible-1));else ToggleChromeFocus();return true;}return false;
     case VK_ESCAPE:FocusPage();return true;
     case VK_RETURN:if(index>=0){keyboardModality=true;BandActivate(index,ctrl,shift,true);return true;}return false;
@@ -6351,7 +6371,7 @@ bool BookmarkPopoverFocus(){HWND f=GetFocus();return bookmarkPopover.Visible()&&
 void ExtraCommand(int cmd){auto t=Active();if(NativeChrome::IsSplitBar(cmd)){SplitBarCommand(cmd);return;}if(cmd>=ToolTranslate&&RunTool(cmd))return;if(ExtensionCommand(cmd))return;if(cmd==NativeChrome::PlumeButtonId){PlumeToggle();return;}if(cmd==NativeChrome::HermesPillId){HermesPillClick();return;}if(NativeChrome::IsBookmark(cmd)){BandActivate(NativeChrome::BookmarkIndex(cmd),false,false,KeyboardAnchor()!=0||keyboardModality);return;}switch(cmd){
 case 'K':BookmarkStar(KeyboardAnchor()!=0||keyboardModality);break;
 case 'E':lastFolder=BM::BarRoot;BookmarkStar(KeyboardAnchor()!=0||keyboardModality);break;
-case 'O':if(chrome.sidebar){SidebarPopover(!chrome.sidebarPopover);break;}OverflowMenu(KeyboardAnchor()!=0);break;
+case 'O':if(!chrome.BandInRow()){SidebarPopover(!chrome.sidebarPopover);break;}OverflowMenu(KeyboardAnchor()!=0);break;
 case NativeChrome::Chrome::SidebarManageId:SidebarPopover(false);ShowBookmarksDrawer(keyboardModality);break;   // « Gérer les favoris »: the whole drawer (Ctrl+Maj+O)
 case NativeChrome::Chrome::SidebarEdgeId:SidebarEdgeReset();break;   // UI Automation Invoke / Entrée: 248
 case NativeChrome::Chrome::SidebarGridToggleId:if(chrome.side.toggleOpens){GridToggleCommand();break;}chrome.sidebarGridOpen=!chrome.sidebarGridOpen;if(!chrome.sidebarGridOpen)chrome.sidebarGridScroll=0;BuildChrome();InvalidateChrome();{const std::wstring said=chrome.sidebarGridOpen?std::wstring(TR(sidebar_collapse_grid)):TRF(sidebar_all_bookmarks,std::to_wstring(chrome.bandItems.size()));accessibility.Notify('K',said.c_str(),L"Bookmarks" /* i18n-exempt: UIA activity id */);}break;
@@ -6438,7 +6458,7 @@ AccessibleLabel AccessibleButton(int id){
     case 'R':return {chrome.navigationLoading?TR(a11y_stop):TR(cmd_reload),L"Ctrl+R",L"",L"Reload"};
     case 'C':return {TR(chrome_tip_copy_link),L"",L"",L"CopyLink"};
     case 'K':return {chrome.starred?TR(bookmark_title_edit):TR(a11y_add_bookmark),L"Ctrl+D",L"",L"Bookmark.Star"};
-    case 'O':{const size_t hidden=chrome.bandItems.size()-std::min(chrome.bandItems.size(),(size_t)chrome.band.visible),other=bookmarks.Root(BM::OtherRoot).children.size();return {TRF(a11y_other_bookmarks_count,std::to_wstring(hidden+other)),L"",TR(a11y_other_bookmarks_help),L"Bookmarks.Overflow"};}
+    case 'O':{const size_t hidden=(size_t)chrome.BandHidden(),other=bookmarks.Root(BM::OtherRoot).children.size();return {TRF(a11y_other_bookmarks_count,std::to_wstring(hidden+other)),L"",TR(a11y_other_bookmarks_help),L"Bookmarks.Overflow"};}
     case 'E':return {TR(chrome_bookmarks_add_page_full),L"Ctrl+D",L"",L"Bookmarks.AddPage"};
     case 'D':return {TR(downloads_title),L"Ctrl+J",L"",L"Downloads"};
     case 'V':return {AU::ButtonName(AudioRows(NativeChrome::Motion::Now()),audioToolbar.Music()),L"",TR(a11y_audio_help),L"SiteAudio"};
@@ -6536,12 +6556,12 @@ std::vector<Accessibility::Node> AccessibleNodes(){
     // "Barre de favoris": every item of the bar root, those behind » listed off screen (still invocable).
     if(chrome.bandShown){
         Node band;band.key=AccessibleBandKey;band.role=Role::ToolBar;band.name=TR(bookmarks_bar_root);band.automationId=L"BookmarksBar";band.focusable=false;
-        band.bounds=screen({6,BookmarksBar::Layout::top,chrome.width-6,BookmarksBar::Layout::bottom});nodes.push_back(band);
+        band.bounds=screen({chrome.BandLeft()+6,BookmarksBar::Layout::top,chrome.width-6,BookmarksBar::Layout::bottom});nodes.push_back(band);
         const int n=(int)chrome.bandItems.size();
         for(int i=0;i<n;++i){const auto& item=chrome.bandItems[i];Node b;b.key=(4LL<<32)|item.id;b.parent=AccessibleBandKey;
-            b.name=item.title.empty()?std::wstring(TR(a11y_untitled_bookmark)):item.title;b.automationId=L"Bookmark."+std::to_wstring(item.id);b.position=i+1;b.count=n;
+            b.name=item.separator?std::wstring(TR(bookmark_separator)):item.title.empty()?std::wstring(TR(a11y_untitled_bookmark)):item.title;b.automationId=L"Bookmark."+std::to_wstring(item.id);b.position=i+1;b.count=n;
             if(item.folder){b.help=FolderSummary(item.id);b.expand=chrome.bandOpen==NativeChrome::BookmarkBase+i?2:1;}
-            else if(const auto* node=bookmarks.Find(item.id))b.help=ReadableUrl(node->url);
+            else if(const auto* node=item.separator?nullptr:bookmarks.Find(item.id))b.help=ReadableUrl(node->url);
             if(auto* r=region(NativeChrome::BookmarkBase+i)){b.bounds=screen(r->rect);b.focusable=true;}else{b.offscreen=true;b.focusable=false;}
             nodes.push_back(std::move(b));}
         if(auto* r=region('O')){auto label=AccessibleButton('O');Node o;o.key='O';o.parent=AccessibleBandKey;o.name=label.name;o.help=label.help;o.automationId=label.id;o.bounds=screen(r->rect);o.expand=chrome.bandOpen=='O'?2:1;nodes.push_back(std::move(o));}
@@ -6566,7 +6586,7 @@ void AccessibleAction(int action,long long key){
         // Band item, on the band or behind »: Invoke opens a link, Expand / Invoke a folder opens its menu.
         const BM::Id bid=(BM::Id)(key&0xffffffff);const auto* n=bookmarks.Find(bid);if(!n||halted)return;keyboardModality=true;
         const int region=AccessibleRegion(key);
-        if(n->kind==BM::Kind::Link){OpenBookmarkUrl(n->url,0);return;}
+        if(n->kind==BM::Kind::Link){if(!BM::IsSeparator(*n))OpenBookmarkUrl(n->url,0);return;}
         if(region){SetFocus(window);keyboardFocus=region;InvalidateChrome();FolderMenu(NativeChrome::BookmarkIndex(region),true);}
         else{SetFocus(window);keyboardFocus='O';RunBookmarkMenu(BookmarkFolderItems(bid),'O',true);}
         return;
@@ -6721,7 +6741,7 @@ void SidebarPrepare(){
     {const bool hidden=SideFocusWanted();if(hidden!=chrome.sideHidden){chrome.sideHidden=hidden;SideFocusReset();}}   // Mode Focus: the column hides
     // Drawers start under the window bar: 40 in the complete layout, 25 in the compact one; in Focus at the
     // page's top (4, under the annotation banner when it is there).
-    V::DrawerTopValue()=!chrome.sidebar?V::ContentTop(chrome.bandShown):chrome.sideHidden?std::max(chrome.annotationBand,SBar::Zone::inset):(SidebarEffective()==SBar::Mode::Compact?SBar::Zone::compactDrawerTop:SBar::Zone::drawerTop);
+    V::DrawerTopValue()=!chrome.sidebar?V::ContentTop(chrome.bandShown):chrome.sideHidden?std::max(chrome.annotationBand,SBar::Zone::inset):(SidebarEffective()==SBar::Mode::Compact?SBar::Zone::compactDrawerTop:SBar::Zone::drawerTop)+chrome.SideRow();
     if(!chrome.sidebar){chrome.sidebarResizable=false;chrome.sidebarEdge=0;LayoutGlideApply();LogLayout();return;}const double now=SidebarNowMs();const auto mode=SidebarEffective();
     // The complete width: the profile's « side-width », or the edge being dragged.
     if(!SidebarEdgeDragging()){const auto mnow=NativeChrome::Motion::Now();const float saved=SBar::Resize::Clamp((float)settings.sideWidth);
@@ -7214,7 +7234,7 @@ case WM_RBUTTONUP:{int id=chrome.Hit(GET_X_LPARAM(l)*96.f/GetDpiForWindow(h),GET
     if(NativeChrome::IsSplitBar(id)){const int i=(id-NativeChrome::SplitBarBase)/3;if(i<(int)chrome.split.bars.size()&&chrome.split.bars[i].tab>=0)TabContextMenu(chrome.split.bars[i].tab,0);return 0;}
     if(!chrome.Local(x,y))return 0;   // Mode Focus: outside the floating panel there is no chrome to open a menu on (y is chrome-local below)
     if(NativeChrome::IsBookmark(id)&&NativeChrome::BookmarkIndex(id)<(int)chrome.bandItems.size()){POINT p{};GetCursorPos(&p);BookmarkContextMenu(chrome.bandItems[NativeChrome::BookmarkIndex(id)].id,p,nullptr,false);return 0;}
-    if(!chrome.sidebar&&chrome.bandShown&&y>=NativeChrome::Design::Vertical::toolbarBottom&&y<chrome.ContentTop()){POINT p{};GetCursorPos(&p);BandContextMenu(p);return 0;}
+    if(chrome.BandInRow()&&chrome.bandShown&&y>=(chrome.sidebar?chrome.side.bar:NativeChrome::Design::Vertical::toolbarBottom)&&y<chrome.ContentTop()&&x>=chrome.BandLeft()){POINT p{};GetCursorPos(&p);BandContextMenu(p);return 0;}
     if(chrome.sidebar&&!id&&chrome.bandShown&&chrome.SideColumn().gridBlock.Contains(GET_X_LPARAM(l)*96.f/GetDpiForWindow(h),y)){POINT p{};GetCursorPos(&p);BandContextMenu(p);return 0;}
     if(NativeChrome::IsExtensionButton(id)){ExtensionButtonMenu(id-NativeChrome::ExtensionButtonBase);return 0;}if(id==NativeChrome::ExtensionsMenuId){ExtensionsMenu(id);return 0;}
     if(id==NativeChrome::HermesPillId){HermesPillMenu();return 0;}if(id==NativeChrome::PlumeButtonId){PlumeButtonMenu();return 0;}if(id=='S'){SettingsButtonMenu();return 0;}
@@ -7903,6 +7923,7 @@ FX::Layout FocusLayoutFor(bool focus){
         // page under the bar from the column's edge; Focus (FocusSide), no column, no bar, the page 4 DIP inside the window
         // (under the annotation banner). Radius 8 in both; the chat card (4 DIP in from the right and bottom) moves its top.
         auto in=chrome.SideInput(chrome.sidebarMode,(int)pages.size());in.hidden=focus;in.top=focus?std::max(0.f,band):0.f;
+        {const bool row=!focus&&chrome.RowWanted();in.row=row?V::bandExtra:0.f;in.grid=chrome.bandShown&&!row;}
         const auto L=SBar::Compute(in);
         l.column=focus?0.f:L.column;l.barHeight=focus?0.f:L.bar;
         l.page={L.page.left,L.page.top,std::max(L.page.left,std::min(L.page.right,W-Z::inset-chat)),L.page.bottom};
