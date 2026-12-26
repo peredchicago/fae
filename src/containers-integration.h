@@ -178,7 +178,7 @@ void SettingsContainerAction(int id,NativeChrome::SettingsUI::ContainerAction ac
     namespace SU=NativeChrome::SettingsUI;keyboardModality=keyboard;
     if(action==SU::ContainerCreate){NewContainer();return;}
     const auto* c=ContainerList(true).Find(id);if(!c)return;
-    if(action==SU::ContainerRename)RenameContainer(id,row);
+    if(action==SU::ContainerRename)Defer([id,row]{RenameContainer(id,row);});   // once the page has taken its focus back: a field losing it closes
     else if(action==SU::ContainerRecolour){
         std::vector<CM::Item> items;
         for(int k=0;k<TabGroups::ColourCount;++k){auto item=CM::Command(k+1,TabGroupColourName(k),L"",true,k==c->colour);item.image=TabGroups::Dot(TabGroups::Rgb(k));items.push_back(item);}
