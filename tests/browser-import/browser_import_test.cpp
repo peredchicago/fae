@@ -197,6 +197,15 @@ int main(int argc, char** argv) {
         OK(found[1].browser == Browser::Chrome && found[1].profile == L"Profile 2" && !found[1].bookmarks && found[1].history);
         OK(found[2].browser == Browser::Edge && found[2].soleProfile && found[2].bookmarks && !found[2].history);
         OK(found[3].browser == Browser::Firefox && found[3].profile == L"default-release" && found[3].isDefault && found[3].dir == ffProfile && found[3].bookmarks && found[3].history);
+        OK(MainProfile(found, Browser::Chrome)->profile == L"Default" && !MainProfile(found, Browser::Brave));
+        {   // no « Default »: the last used profile, else the first one
+            const std::vector<Source> rest{found[1], found[2]};
+            OK(MainProfile(rest, Browser::Chrome)->profile == L"Profile 2");
+            Source other = found[1]; other.profile = L"Profile 5";
+            Put(chrome + L"\\Local State", "{\"profile\":{\"last_used\":\"Profile 5\"}}");
+            OK(MainProfile({found[1], other}, Browser::Chrome)->profile == L"Profile 5");
+            Put(chrome + L"\\Local State", "{\"never\":\"read\"}");
+        }
         OK(Label(found[0]) == L"Chrome — profil principal" && Label(found[1]) == L"Chrome — Profile 2" && Label(found[2]) == L"Edge" && Label(found[3]) == L"Firefox");
         OK(FolderTitle(found[2]) == L"Importés de Edge" && FolderTitle(HtmlSource(L"x")) == L"Importés d'un fichier HTML");
         OK(Discover(Roots{work + L"\\nothing", L""}).empty());

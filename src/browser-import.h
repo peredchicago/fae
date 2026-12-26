@@ -596,6 +596,18 @@ inline std::vector<Source> DiscoverChromium(const Roots& roots, Browser b) {
     for (const std::wstring& root : ChromiumRoots(roots, b)) { auto v = DiscoverChromiumIn(root, b); if (!v.empty()) return v; }
     return {};
 }
+// `--import-brave`: « Default », else the profile « Local State » says was used last, else the first one found.
+inline std::optional<Source> MainProfile(const std::vector<Source>& all, Browser b) {
+    const Source* first = nullptr;
+    for (const auto& s : all) if (s.browser == b) { if (s.isDefault) return s; if (!first) first = &s; }
+    if (!first) return std::nullopt;
+    std::string bytes; StrictJson::Value doc; StrictJson::Limits limits; limits.maxBytes = Bound::jsonBytes; limits.allowBom = true;
+    if (ReadFileBounded(first->root + L"\\Local State", Bound::jsonBytes, bytes) == Failure::None && StrictJson::Parse(bytes, doc, nullptr, limits) && doc.IsObject())
+        if (const auto* profile = doc.Get("profile"); profile && profile->IsObject())
+            if (const auto* last = profile->Get("last_used"); last && last->IsString())
+                for (const auto& s : all) if (s.browser == b && s.profile == Widen(last->string)) return s;
+    return *first;
+}
 // profiles.ini (metadata: names and folders). Only relative profiles that stay inside the Firefox folder.
 inline std::vector<Source> DiscoverFirefox(const Roots& roots) {
     std::vector<Source> out; const std::wstring root = FirefoxRoot(roots);
