@@ -562,7 +562,8 @@ public:
     int LabelOf(int i)const{return i>=0&&i<(int)tabLabels.size()&&labels.count(tabLabels[i])?tabLabels[i]:0;}
     bool GroupFirst(int i)const{const int g=LabelOf(i);return g&&LabelOf(i-1)!=g;}
     bool GroupFolded(int i)const{const int g=LabelOf(i);return g&&labels.at(g).collapsed;}
-    float ChipWidth(int group){const auto& name=labels.at(group).name;return name.empty()?22.f:std::min(140.f,std::ceil(TextWidth(name,Design::Type::label.size,false,true))+16);}
+    int renamingGroup=0;   // its chip makes room for the name field, the tabs move over
+    float ChipWidth(int group){const auto& name=labels.at(group).name;if(group==renamingGroup)return 140.f;return name.empty()?22.f:std::min(140.f,std::ceil(TextWidth(name,Design::Type::label.size,false,true))+16);}
     D2D1_RECT_F ChipRect(int i){   // the chip before the first tab of a group, at the strip's presented place
         const float w=ChipWidth(LabelOf(i));float x=strip.X(i)-strip.scroll+Design::Space::tabGap+Design::TabStrip::Left();
         for(auto& item:tabFrame.items)if(item.index==i)x=Design::TabStrip::Left()+item.slot-tabFrame.scroll+Design::Space::tabGap;

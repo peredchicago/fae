@@ -79,15 +79,15 @@ void CloseTabGroup(int id){
 }
 std::wstring TabGroupName(int id){return !tabGroups.count(id)||tabGroups[id].name.empty()?std::wstring(TR(tab_group_unnamed)):tabGroups[id].name;}
 void RenameTabGroup(int id){
-    if(!tabGroups.count(id)||!window)return;BuildChrome();
+    if(!tabGroups.count(id)||!window)return;tabGroupRename.Cancel();chrome.renamingGroup=id;motion.ClearInteractions();BuildChrome();InvalidateChrome();
     RECT box{};for(size_t i=0;i<chrome.groupChips.size();++i)if(chrome.groupChips[i]==id){box=RegionScreen(NativeChrome::TabGroupBase+(int)i);MapWindowPoints(nullptr,window,(POINT*)&box,2);}
-    if(IsRectEmpty(&box))return;
-    box.left+=S(6);box.right=std::max(box.right-S(4),box.left+S(120));
+    if(IsRectEmpty(&box)){chrome.renamingGroup=0;BuildChrome();return;}
+    box.left+=S(6);box.right-=S(4);
     if(tabGroupRenameFont)DeleteObject(tabGroupRenameFont);
     tabGroupRenameFont=CreateFontW(-S(13),0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Geist");
     namespace D=NativeChrome::Design;NativeUI::InlineRename::Style style;style.font=tabGroupRenameFont;style.text=D::NativeGray(D::Text::primary);style.back=D::NativeGray(D::Surface::piece);
     tabGroupRename.Begin(window,id,box,tabGroups[id].name,style,TR(tab_group_name_field),[](unsigned long long group,bool ok,const std::wstring& text){
-        auto it=tabGroups.find((int)group);if(ok&&it!=tabGroups.end())it->second.name=text.substr(0,64);InvalidateRect(window,nullptr,FALSE);TabGroupsChanged();});
+        chrome.renamingGroup=0;auto it=tabGroups.find((int)group);if(ok&&it!=tabGroups.end())it->second.name=text.substr(0,64);InvalidateRect(window,nullptr,FALSE);TabGroupsChanged();});
 }
 // ---- Menus -----------------------------------------------------------------------------------------------------------
 constexpr int TabGroupNewItem=700,TabGroupRemoveItem=701,TabGroupAddBase=710,TabGroupAddLimit=64;
