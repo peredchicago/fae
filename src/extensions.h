@@ -78,8 +78,10 @@ void RefreshExtensions(){
             e.builtIn=true;e.folder=AdBlockSource(0);ReadExtensionManifest(e);e.name=TRF(extension_builtin,std::wstring(AdBlockName));blocker.push_back(e);
         }
         Log(L"EXTENSIONS engine has "+std::to_wstring(count)+L":"+ids);
-        std::vector<UserExtension> ordered;for(const auto& r:records)for(const auto& e:known)if(e.id==r.id)ordered.push_back(e);
-        ordered.insert(ordered.end(),blocker.begin(),blocker.end());
+        // The records' order is the toolbar's (drag and drop rewrites it); what has no record comes last.
+        known.insert(known.end(),blocker.begin(),blocker.end());std::vector<UserExtension> ordered;
+        for(const auto& r:records)for(const auto& e:known)if(e.id==r.id)ordered.push_back(e);
+        for(const auto& e:known)if(std::none_of(records.begin(),records.end(),[&](const ExtensionRecord& r){return r.id==e.id;}))ordered.push_back(e);
         userExtensions=std::move(ordered);PublishExtensions();ExtensionUpdatesLoaded(present);
     });
 }
@@ -96,6 +98,38 @@ void PublishExtensions(){
 }
 // The toolbar button k → its extension.
 const UserExtension* PinnedExtension(int k){int n=0;for(const auto& e:userExtensions)if(e.pinned&&e.enabled){if(n==k)return &e;++n;}return nullptr;}
+// ---- Reordering the pinned icons --------------------------------------------------------------------------------------
+// Puts the pinned icon `id` in toolbar slot `slot`; the others, unpinned ones included, keep their order.
+void MovePinnedExtension(const std::wstring& id,int slot){
+    std::vector<int> pins;for(int i=0;i<(int)userExtensions.size();++i)if(userExtensions[i].pinned&&userExtensions[i].enabled)pins.push_back(i);
+    int from=-1;for(int k=0;k<(int)pins.size();++k)if(userExtensions[pins[k]].id==id)from=k;
+    if(from<0)return;slot=std::clamp(slot,0,(int)pins.size()-1);if(slot==from)return;
+    const auto moved=userExtensions[pins[from]];userExtensions.erase(userExtensions.begin()+pins[from]);userExtensions.insert(userExtensions.begin()+pins[slot],moved);
+    PublishExtensions();
+}
+void SaveExtensionOrder(){
+    auto records=ExtensionRecords();std::vector<ExtensionRecord> out;
+    for(const auto& e:userExtensions){auto r=std::find_if(records.begin(),records.end(),[&](const ExtensionRecord& x){return x.id==e.id;});
+        if(r==records.end())out.push_back({e.id,L"",e.pinned});else{out.push_back(*r);records.erase(r);}}
+    out.insert(out.end(),records.begin(),records.end());SaveExtensionRecords(out);
+}
+// A press on a pinned icon; past the drag threshold it moves under the pointer, saved at the release.
+struct PinDrag{std::wstring id;POINT start{};int origin=-1;bool active=false;}pinDrag;
+void StartPinDrag(int k,POINT at){pinDrag={};if(const auto* e=PinnedExtension(k))pinDrag={e->id,at,k,false};}
+// Returns the dragged icon's slot, -1 while it is still a click.
+int MovePinDrag(POINT at){
+    if(pinDrag.origin<0)return -1;
+    if(!pinDrag.active){if(std::abs(at.x-pinDrag.start.x)<std::max<int>(S(6),GetSystemMetrics(SM_CXDRAG)+1))return -1;pinDrag.active=true;}
+    const float d=GetDpiForWindow(window)/96.f;float x=at.x/d,y=at.y/d;chrome.Local(x,y);
+    int slot=0;for(const auto& r:chrome.regions)if(NativeChrome::IsExtensionButton(r.id)&&x>=r.rect.left)slot=std::max(slot,r.id-NativeChrome::ExtensionButtonBase);
+    MovePinnedExtension(pinDrag.id,slot);return slot;
+}
+// True when a drag was under way (the release is then no click). Not committed: back where it was.
+bool EndPinDrag(bool commit){
+    const auto drag=pinDrag;pinDrag={};if(!drag.active)return false;
+    if(commit)SaveExtensionOrder();else MovePinnedExtension(drag.id,drag.origin);
+    return true;
+}
 std::vector<const UserExtension*> ListedExtensions(){std::vector<const UserExtension*> out;for(const auto& e:userExtensions)if(!e.builtIn)out.push_back(&e);return out;}
 void ShowExtensionToast(const std::wstring& message,const std::wstring& detail,bool error){
     namespace CT=NativeChrome::ContextToast;CT::Spec s;s.automationId=L"ExtensionToast";s.subject=L"extension";s.icon=error?CT::Icon::Error:CT::Icon::Success;s.error=error;
@@ -349,9 +383,11 @@ void ExtensionsMenu(bool keyboard){
 void ExtensionButtonMenu(int k){
     const auto* p=PinnedExtension(k);if(!p)return;const auto e=*p;
     std::vector<CM::Item> items;if(!e.options.empty())items.push_back(CM::Command(1,TR(extension_options)));if(!e.sidePanel.empty())items.push_back(CM::Command(5,TR(extension_side_panel)));
+    // The drag's keyboard and screen reader equivalent.
+    items.push_back(CM::Command(6,TR(extension_move_left),L"",k>0));items.push_back(CM::Command(7,TR(extension_move_right),L"",PinnedExtension(k+1)!=nullptr));
     items.push_back(CM::Command(2,TR(extension_unpin)));if(!e.builtIn)items.push_back(CM::Command(3,TR(extension_remove)));
     items.push_back(CM::Separator());items.push_back(CM::Command(4,TR(extensions_manage)));
-    switch(ShowMenu(items,NativeChrome::ExtensionButtonBase+k)){case 1:OpenExtensionOptions(e);break;case 2:SetExtensionPinned(e.id,false);break;case 3:RemoveUserExtension(e.id);break;case 4:ShowExtensionsManager();break;case 5:OpenExtensionPanel(e);break;default:break;}
+    switch(ShowMenu(items,NativeChrome::ExtensionButtonBase+k)){case 1:OpenExtensionOptions(e);break;case 2:SetExtensionPinned(e.id,false);break;case 3:RemoveUserExtension(e.id);break;case 4:ShowExtensionsManager();break;case 5:OpenExtensionPanel(e);break;case 6:MovePinnedExtension(e.id,k-1);SaveExtensionOrder();break;case 7:MovePinnedExtension(e.id,k+1);SaveExtensionOrder();break;default:break;}
 }
 // From Command / ExtraCommand: true when `cmd` was an extensions button.
 bool ExtensionCommand(int cmd){
