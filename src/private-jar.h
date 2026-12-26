@@ -58,19 +58,44 @@ void PrivateJarReady(const std::shared_ptr<Tab>& t,const std::wstring& uri){
     ContainerBlocker(base->p,Containers::PrivateId,0,[base,into,done]{PrivateJarExtensions(into,done);});
 }
 
-// Jar folders under `engineDir` that no live jar owns: a dead process's, or one of ours already dropped.
-// False: one is still held (the engine has not let go yet).
+// A jar name with no owner: a dead process's, or one of ours already dropped. `name` starts at « fae-tmp- ».
+bool PrivateJarDead(const std::wstring& name){
+    const DWORD pid=wcstoul(name.c_str()+8,nullptr,10);
+    if(pid==GetCurrentProcessId()){for(const auto& [dir,jar]:privateJars)if(jar&&_wcsicmp(jar->name.c_str(),name.c_str())==0)return false;return true;}
+    // shortcut: a reused pid keeps a dead jar until that process ends; a named mutex if it ever matters.
+    HANDLE h=OpenProcess(SYNCHRONIZE,FALSE,pid);if(!h)return true;const bool dead=WaitForSingleObject(h,0)!=WAIT_TIMEOUT;CloseHandle(h);return dead;
+}
+// The engine's « Local State » keeps each profile it made (and recreates the folder of the one « last_used »): the
+// dead jars' members and list entries are cut out of its compact JSON.
+std::string PrivateJarScrub(std::string s){
+    for(size_t at=0;(at=s.find("\"WV2Profile_fae-tmp-",at))!=std::string::npos;){
+        const size_t quote=s.find('"',at+1);if(quote==std::string::npos)break;
+        const std::string name=s.substr(at+12,quote-at-12);if(!PrivateJarDead(std::wstring(name.begin(),name.end()))){at=quote+1;continue;}
+        size_t end=quote+1;
+        if(at>=12&&s.compare(at-12,12,"\"last_used\":")==0){s.replace(at,end-at,"\"Default\"");continue;}
+        if(end<s.size()&&s[end]==':'){int depth=0;bool text=false;   // a member: its value goes with it
+            for(++end;end<s.size();++end){const char c=s[end];
+                if(text){if(c=='\\')++end;else if(c=='"')text=false;}
+                else if(c=='"')text=true;else if(c=='{'||c=='[')++depth;
+                else if(c=='}'||c==']'){if(!depth)break;--depth;}else if(c==','&&!depth)break;}}
+        size_t from=at;if(end<s.size()&&s[end]==',')++end;else if(from&&s[from-1]==',')--from;
+        s.erase(from,end-from);at=from;
+    }
+    return s;
+}
+// Everything of the dead jars under `engineDir`. False: something is still held (the engine has not let go yet).
 bool PrivateJarSweep(const std::wstring& engineDir){
-    bool clean=true;std::error_code ec;std::vector<std::filesystem::path> gone;
-    for(const auto& entry:std::filesystem::directory_iterator(std::filesystem::path(engineDir+L"\\EBWebView"),ec)){
-        const std::wstring name=entry.path().filename().wstring();const size_t at=name.find(L"fae-tmp-");if(at==std::wstring::npos)continue;
-        const DWORD pid=wcstoul(name.c_str()+at+8,nullptr,10);bool live=false;
-        if(pid==GetCurrentProcessId()){for(const auto& [dir,jar]:privateJars)live|=jar&&_wcsicmp(jar->name.c_str(),name.c_str()+at)==0;}
-        else if(HANDLE h=OpenProcess(SYNCHRONIZE,FALSE,pid)){live=WaitForSingleObject(h,0)==WAIT_TIMEOUT;CloseHandle(h);}
-        // shortcut: a reused pid keeps a dead folder until that process ends; a named mutex if it ever matters.
-        if(!live)gone.push_back(entry.path());
+    const std::wstring engine=engineDir+L"\\EBWebView";bool clean=true;std::error_code ec;std::vector<std::filesystem::path> gone;
+    for(const auto& entry:std::filesystem::directory_iterator(std::filesystem::path(engine),ec)){
+        const std::wstring name=entry.path().filename().wstring();const size_t at=name.find(L"fae-tmp-");
+        if(at!=std::wstring::npos&&PrivateJarDead(name.substr(at)))gone.push_back(entry.path());
     }
     for(const auto& path:gone){std::error_code failed;std::filesystem::remove_all(path,failed);if(failed)clean=false;}
+    std::string state;
+    if(ProfileStore::ReadAll(engine+L"\\Local State",state)){const std::string cut=PrivateJarScrub(state);if(cut!=state&&!ProfileStore::WriteAtomic(engine+L"\\Local State",cut))clean=false;}
+    // The engine's own diagnostic file of the default profile names every profile it met.
+    const std::wstring diagnostic=engine+L"\\Default\\favorites_diagnostic.log";std::string noted;
+    if(ProfileStore::ReadAll(diagnostic,noted)&&noted.find("fae-tmp-")!=std::string::npos&&!DeleteFileW(diagnostic.c_str()))clean=false;
     return clean;
 }
 void PrivateJarSweepSoon(std::wstring engineDir,int tries){
@@ -88,7 +113,8 @@ void PrivateJarClosed(){
     for(auto& d:privateDownloads)if(d->view)return;
     if(extensionPopup.privateJar)CloseExtensionPopup();
     if(SidePanel::PrivateOpen())SidePanel::Close();
-    const auto jar=found->second;privateJars.erase(found);PrivateJarDelete(jar);
+    const auto jar=found->second;found->second.reset();   // the folder stays listed for the sweep at quit
+   PrivateJarDelete(jar);
     PrivateJarSweepSoon(profileDir,10);
 }
 // Quitting: delete every jar while the engine is there; after the message loop, wait for it and remove what is left.
