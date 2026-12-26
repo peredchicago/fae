@@ -26,6 +26,12 @@
     // "icon": "#CFC6DA",           // the toolbar's icons
     // "accent": "#F7C9A8",         // focus ring, caret, progress, the Fae mark, the filled star
     // "folder": "#C9B6FF",         // folders and file icons
+    // "line": "#352D4B",           // separators and thin borders
+    // "selected": "#504472",       // the chosen row or segment
+    // "neon": "#FF2D7A",           // a line on the selected tab, ring of the focused field, edge of menus
+    // "success": "#39FF88",        // a switch that is on, the success mark
+    // "warning": "#FFD93D",        // "not secure" in the address field
+    // "info": "#00E5FF",           // the information mark
   },
   "font": {
     // "family": "Segoe UI",        // any font installed on Windows; empty or absent: Geist (bundled)

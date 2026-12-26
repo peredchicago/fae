@@ -137,7 +137,7 @@ constexpr Rgb Ramp(const RampTable& t,float level){return RampOf(t.a,anchorCount
 // The look in use when it is not one of Fae's own themes (src/chrome-theme.h builds it): a Chrome theme and/or
 // fae-theme.json give their own ramp (same levels, levels strictly increasing) and inks; -1 / empty: Fae's own.
 // Never in a private window (its own night).
-struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1; };
+struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1, neon=-1, success=-1, warning=-1, info=-1; };   // the last four: fae-theme.json only
 inline Live& Current(){static Live live;return live;}
 inline unsigned long IconInk(){return Current().icon>=0?(unsigned long)Current().icon:icon;}
 inline unsigned long LavenderInk(){return Current().lavender>=0?(unsigned long)Current().lavender:lavender;}
@@ -191,8 +191,8 @@ inline float WhiteContrast(Rgb c){return 1.05f/(Luminance(c)+.05f);}
 inline Rgb Deepen(Rgb c,float k){k=std::clamp(k,0.f,1.f);return {c.r*(1-k),c.g*(1-k),c.b*(1-k)};}
 inline Rgb Mix(Rgb a,Rgb b,float t){t=std::clamp(t,0.f,1.f);return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t};}
 // A light fill (the default peach) carries dark text (OnFill): its states deepen by k only, never toward white text.
-inline bool LightFill(Rgb c){return WhiteContrast(c)<3;}
-inline Rgb Reach(Rgb fill,float k){Rgb c=Deepen(fill,k);if(LightFill(fill))return c;while(WhiteContrast(c)<minWhiteContrast&&k<.9f){k+=.01f;c=Deepen(fill,k);}return c;}
+inline bool LightFill(Rgb c){return WhiteContrast(c)<(Palette::Current().neon>=0?minWhiteContrast:3);}   // neon theme: dark ink as soon as white fails
+inline Rgb Reach(Rgb fill,float k){Rgb c=Deepen(fill,k);if(LightFill(fill)){if(Palette::Current().neon>=0)return {fill.r+(1-fill.r)*k,fill.g+(1-fill.g)*k,fill.b+(1-fill.b)*k};return c;}while(WhiteContrast(c)<minWhiteContrast&&k<.9f){k+=.01f;c=Deepen(fill,k);}return c;}
 // Text and glyphs drawn ON a filled accent: white on a profile fill (solved for white >= 4.6:1), the deep night ink
 // #2A1A12 on the light peach (>= 7:1 in every state).
 inline Rgb OnFill(Rgb fill){return LightFill(fill)?Hex(Palette::onPeach):Rgb{1,1,1};}

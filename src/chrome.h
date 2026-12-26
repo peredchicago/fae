@@ -1076,7 +1076,9 @@ public:
     bool keyboardModality=true;
     // The address field's outline while it has the focus (#5): white 5 % after a
     // click, in the three layouts; reached from the keyboard (Ctrl+L, F6, Tab) it keeps the focus ring's 50 % (WCAG 2.4.7).
-    void AddressRing(D2D1_RECT_F box,float radius){brush->SetColor(Design::Lavender(keyboardModality?1.f:.55f));StrokeCorners(box,radius,1);}
+    void AddressRing(D2D1_RECT_F box,float radius){const long neon=Design::Palette::Current().neon;brush->SetColor(neon>=0?D2D1_COLOR_F(Design::HexA(neon)):D2D1_COLOR_F(Design::Lavender(keyboardModality?1.f:.55f)));StrokeCorners(box,radius,1);}
+    // fae-theme.json « neon »: a 2 DIP line on what is selected (left edge of a row, top of a tab). Absent: nothing.
+    void NeonLine(D2D1_RECT_F r,bool top,float opacity=1){const long neon=Design::Palette::Current().neon;if(neon<0)return;brush->SetColor(Design::HexA(neon,opacity));target->FillRectangle(top?D2D1::RectF(r.left,r.top,r.right,r.top+2):D2D1::RectF(r.left,r.top,r.left+2,r.bottom),brush);}
     void FocusRing(D2D1_RECT_F box,float radius){brush->SetColor(Design::FocusInk(keyboardModality));StrokeCorners(box,radius,keyboardModality?2.f:Design::Size::focusStroke);}
     // Back / Forward: ghosts like the other tools; the glyph rides the travel spring, the surface never moves.
     void DrawNavButton(int id,const wchar_t* icon,D2D1_RECT_F box,Design::ButtonState state,Motion::Time now){
@@ -1602,6 +1604,7 @@ public:
             if(sideChip)glyph={plate.left+SideChip::pad,cy-SideChip::icon/2,plate.left+SideChip::pad+SideChip::icon,cy+SideChip::icon/2};
             if(danger)TintedIcon(address.icon(),glyph,A::chipIcon,DangerColor());else Icon(address.icon(),glyph,A::chipIcon,A::secondary);
             if(danger)ink=DangerColor();
+            if(const long warn=Design::Palette::Current().warning;warn>=0&&address.security==Security::Insecure)ink=Design::HexA(warn);
             if(sideChip)Text(chip,{glyph.right+SideChip::gap,line.top,plate.right,line.bottom},SideChip::font,danger?1.f:SideChip::text,false,false,0);
             else Text(chip,{glyph.right+Design::Space::xs,line.top,plate.right,line.bottom},Design::Type::label.size,danger?1.f:A::secondary,false,true,Design::Type::label.tracking);
             ink=Design::Tone(1, 1);
@@ -1838,7 +1841,7 @@ public:
     bool addressHostOnly=false;float addressFadeSurface=Design::Surface::piece;float addressTextRight=1e9f;   // the drawn address at rest stops here (the column: before Copy)
     // The field's colour under the native EDIT while typing (WM_CTLCOLOREDIT): the top bar's field; the column's and the
     // compact bar's, the piece's own.
-    float EditSurface()const{return !sidebar||contentOnly?Design::FieldSurface():Design::Surface::piece;}
+    float EditSurface()const{return !sidebar||contentOnly?Design::FieldSurface():Design::Palette::Current().neon>=0?Design::Surface::field:Design::Surface::piece;}
     // Address metrics (the toolbar's by default; the column sets the design's: 14 / 12 DIP glyphs, text 28 in).
     float AddressTracking()const{return Design::Type::address.tracking*addressFont/Design::Type::address.size;}   // -0.01 em
     float addressGlyphOpacity=Design::Address::secondary;   // the column's glyphs are the design's #FFFFFF80 (the 50 % bitmap at 1)
@@ -1901,8 +1904,8 @@ public:
         const D2D1_RECT_F surface=shown?*shown:row;const float c=Design::Surface::canvas,base=c+(Design::Surface::tabHover-c)*std::clamp(h,0.f,1.f);
         // The frame's hover, then the piece over it (two colours blended, never a level between them). `plate`: the selection is the sliding object; a pair: its own (PaintSideSplit).
         const float under=pair||(plate&&!member&&i==selected)?c:c+(base-c)*fillFactor,open=pair||member||plate?0.f:emphasis*fillFactor,fill=open>.5f?Design::Surface::piece:under;
-        if(surface.bottom-surface.top>.5f){const float r=std::min(Design::Radius::control,(surface.bottom-surface.top)/2);if(under>c+.0001f)Round(surface,r,under);if(open>0)FillBox(surface,r,Design::Tone(Design::Surface::piece,open));}
-        DrawSideLabel(i,surface);
+        if(surface.bottom-surface.top>.5f){const float r=std::min(Design::Radius::control,(surface.bottom-surface.top)/2);if(under>c+.0001f)Round(surface,r,under);if(open>0){FillBox(surface,r,Design::Tone(Design::Surface::piece,open));NeonLine(surface,false,open);}}
+        DrawSideLabel(i,surface,i==selected&&Design::Palette::Current().neon>=0?4.f:0.f);
         if(shown)target->PushAxisAlignedClip(surface,D2D1_ANTIALIAS_MODE_ALIASED);
         alpha*=content;
         const Sidebar::Box rb{row.left,row.top,row.right,row.bottom};
@@ -1934,7 +1937,7 @@ public:
         else{selTop.Snap(row.top);selBottom.Snap(row.bottom);selLeft.Snap(row.left);selRight.Snap(row.right);}
         selPlateKey=key;
         const D2D1_RECT_F p{selLeft.Value(now),selTop.Value(now),selRight.Value(now),selBottom.Value(now)};
-        if(p.bottom-p.top>.5f&&p.right-p.left>.5f)Round(p,std::min(Design::Radius::control,(p.bottom-p.top)/2),Design::Surface::piece);
+        if(p.bottom-p.top>.5f&&p.right-p.left>.5f){Round(p,std::min(Design::Radius::control,(p.bottom-p.top)/2),Design::Surface::piece);NeonLine(p,false);}
     }
     // A closing row's ghost (the strip's DrawGhost on a row): drawn as it last looked, at full height in its old place,
     // into the shared ghost layer, then composited with the blur (0 -> 4 DIP) and opacity (1 -> 0) of the exit.
@@ -1965,8 +1968,8 @@ public:
         if(L.mode!=Sidebar::Mode::Complete){const float cy=(h.top+h.bottom)/2;FillBox({h.left+6,cy-3,h.right-6,cy+3},3,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));if(focus==id)FocusRing(h,6);return;}
         DrawChip(g,{h.left,h.top+2,std::min(h.right,h.left+(labels.at(g).name.empty()?40.f:ChipWidth(g))),h.bottom-2},id,focus);}
     // The row's group colour on its left edge.
-    void DrawSideLabel(int i,D2D1_RECT_F row){if(const unsigned jar=ContainerOf(i);jar&&row.bottom-row.top>14)FillBox({row.right-3,row.top+6,row.right,row.bottom-6},1.5f,Design::HexA(jar,1.f));
-        const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left,row.top+6,row.left+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
+    void DrawSideLabel(int i,D2D1_RECT_F row,float inset=0){if(const unsigned jar=ContainerOf(i);jar&&row.bottom-row.top>14)FillBox({row.right-3,row.top+6,row.right,row.bottom-6},1.5f,Design::HexA(jar,1.f));
+        const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left+inset,row.top+6,row.left+inset+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
     // Vue partagée dans la colonne (Sidebar::Split): each block's shared background
     // #262626 (radius 8) under its rows, the 10 x 1 #545454 line between joined rows. The rows paint over it (DrawSideTab).
     // Frozen look (the retouch): every block is a 1 DIP #262626 outline (no fill, radius 8) around its rows;
@@ -2269,7 +2272,8 @@ public:
     }
     void PaintSideAddressAt(const Sidebar::Layout& L,bool editing,int hover,int focus,Motion::Time now,float labels){
         namespace K=Sidebar::Look;const auto box=R(L.address);
-        if(L.addressPlate||editing)Round(box,Design::Radius::control,Design::Surface::piece);
+        if(Design::Palette::Current().neon>=0){Round(box,Design::Radius::field,Design::Surface::field);brush->SetColor(Design::Tone(Design::Surface::line));StrokeCorners(box,Design::Radius::field,1);}
+        else if(L.addressPlate||editing)Round(box,Design::Radius::control,Design::Surface::piece);
         DrawLoading(box);   // the compact bar's field has no background (the retouch)
         if(editing||focus=='L')AddressRing(box,Design::Radius::control);   // #5: 5 % after a click, 50 % from the keyboard
         const auto keepBar=bar,keepEdit=edit;const float k1=addressFont,k2=addressGlyph,k3=addressTextInset,k4=addressSlotInset,k5=addressSlotSize,k7=addressFadeSurface,k9=sideChipInset,k10=addressTextRight;const bool k6=addressHostOnly,k8=sideChip;
@@ -2457,7 +2461,8 @@ public:
         if(hover>0&&open<1)FillBox(r,std::min(Design::Radius::field,(r.right-r.left)/2),Design::Tone(Design::Surface::tabHover,hover));
         if(open<=0)return;
         brush->SetColor(Design::Tone(Design::Surface::piece,open));
-        if(Design::TabStrip::Attached())FillOpenTab(r,Design::Vertical::rowBottom);else FillCorners(r,std::min(Design::Radius::field,(r.right-r.left)/2));}
+        if(Design::TabStrip::Attached())FillOpenTab(r,Design::Vertical::rowBottom);else FillCorners(r,std::min(Design::Radius::field,(r.right-r.left)/2));
+        NeonLine(r,true,open);}
     // A pinned tab is a tile with its own plate and edge (both strips and the column): the site's icon, larger; the open
     // one is the piece, ringed in the accent. The corners are the theme's (radius 0: square).
     void DrawPinTile(int n,D2D1_RECT_F r,float hover,float emphasis,float opacity){
@@ -2521,7 +2526,7 @@ public:
             const float dim=SleepDim(n,selected,emphasis),selectedness=Motion::Clamp(emphasis),titleRest=Motion::TabSleep::Title(Design::Text::label,dim);
             if(keyed){auto& snap=tabSnapshots[item.key];if(n<(int)titles.size())snap.title=titles[n];snap.favicon=n<(int)favicons.size()?favicons[n]:nullptr;snap.hover=hoverFill;snap.open=open;snap.selected=n==selected;}
             if(focus==TabBase+n)FocusRing(tab,radius);
-            if(const unsigned jar=ContainerOf(n);jar&&tab.right-tab.left>20)FillBox({tab.left+10,tab.top,tab.right-10,tab.top+3},1.5f,Design::HexA(jar,1.f));   // the container's line on top
+            if(const unsigned jar=ContainerOf(n);jar&&tab.right-tab.left>20){const float y=tab.top+(n==selected&&Design::Palette::Current().neon>=0?2.f:0.f);FillBox({tab.left+10,y,tab.right-10,y+3},1.5f,Design::HexA(jar,1.f));}   // the container's line on top
             if(partial)target->PushAxisAlignedClip(tab,D2D1_ANTIALIAS_MODE_ALIASED);
             const float a=item.opacity;
             // Narrow selected tab: the close glyph cross-fades in over the favicon it replaces.
@@ -2669,7 +2674,7 @@ public:
         // Classic: the address and the bookmarks are one piece with the open tab (a Chrome theme's picture shows a little through it).
         if(Design::BarSurface()!=Design::Surface::canvas){brush->SetColor(Design::Tone(Design::BarSurface(),themeFrameImage.empty()||!lowerEdge?1.f:.92f));
             FillPiece(width-Design::Piece::left,lowerEdge?ContentTop():Design::Vertical::ContentTop(bandShown),!lowerEdge);}
-        Round(bar,Design::Radius::field,Design::FieldSurface());DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
+        Round(bar,Design::Radius::field,Design::FieldSurface());if(Design::Palette::Current().neon>=0){brush->SetColor(Design::Tone(Design::Surface::line));StrokeCorners(bar,Design::Radius::field,1);}DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
         if(!editing)DrawAddress(editing,hover=='I');   // under the key, the zoom and Copy
         // Skip controls wholly outside the dirty rectangle (4 DIP margin covers focus rings).
         auto visible=[&](D2D1_RECT_F b){return !dirty||(b.right+4>dirty->left&&b.left-4<dirty->right&&b.bottom+4>dirty->top&&b.top-4<dirty->bottom);};

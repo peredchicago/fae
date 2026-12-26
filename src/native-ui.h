@@ -513,7 +513,7 @@ inline bool edgeByWindows=false;
 inline bool Attributes(HWND window,bool round){
     const DWMNCRENDERINGPOLICY policy=DWMNCRP_DISABLED;DwmSetWindowAttribute(window,DWMWA_NCRENDERING_POLICY,&policy,sizeof(policy));
     const int corner=round?2/*DWMWCP_ROUND*/:1/*DWMWCP_DONOTROUND*/;const bool taken=SUCCEEDED(DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&corner,sizeof(corner)));
-    const auto line=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const auto byte=[](float v){return (int)std::lround(v*255);};const COLORREF edge=round?RGB(byte(line.r),byte(line.g),byte(line.b)):0xFFFFFFFE/*DWMWA_COLOR_NONE*/;
+    const auto line=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const auto byte=[](float v){return (int)std::lround(v*255);};const COLORREF edge=round||NativeChrome::Design::Palette::Current().neon>=0/* square theme: menus keep a thin edge */?RGB(byte(line.r),byte(line.g),byte(line.b)):0xFFFFFFFE/*DWMWA_COLOR_NONE*/;
     DwmSetWindowAttribute(window,34/*DWMWA_BORDER_COLOR*/,&edge,sizeof(edge));return round&&taken;
 }
 inline void StripClass(HWND window){

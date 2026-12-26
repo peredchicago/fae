@@ -102,6 +102,8 @@ inline constexpr Key Keys[] = {
     {"panel", 29}, {"back_forward", 31}, {"tab_hover", 24}, {"hover", 51}, {"pressed", 62},
     {"muted_text", 133}, {"secondary_text", 143}, {"bookmark_text", 219},
     {"icon", -1}, {"accent", -1}, {"folder", -1},
+    {"line", 27}, {"selected", 58},
+    {"neon", -1}, {"success", -1}, {"warning", -1}, {"info", -1},   // state inks; absent: nothing changes
 };
 inline bool ReadUser(std::string_view text, User& u, std::string& error) {
     u = {}; StrictJson::Value v;
@@ -215,6 +217,8 @@ Look Build(const Theme* theme, const User* user, Average average) {
     if (icon) look.live.icon = (long)Pack(*icon);
     if (peach) look.live.peach = (long)Pack(*peach);
     if (folder) look.live.lavender = (long)Pack(*folder);
+    if (user) for (auto [k, ink] : {std::pair{"neon", &look.live.neon}, {"success", &look.live.success}, {"warning", &look.live.warning}, {"info", &look.live.info}})
+        if (auto it = user->colors.find(k); it != user->colors.end()) *ink = (long)Pack(it->second);
     return look;
 }
 }
