@@ -14,7 +14,7 @@ struct Group { int orientation=0; std::vector<int> members; std::vector<float> w
 // Tab groups (src/tab-groups.h), not the split view's: colour, collapsed, UTF-8 name, tab indices.
 struct TabGroup { int colour=0; bool collapsed=false; std::string name; std::vector<int> members; };
 struct State { std::vector<std::string> urls; int active=0; std::vector<Group> groups; int pinned=0; /* the first `pinned` tabs are pinned */
-    std::vector<TabGroup> tabGroups;
+    std::vector<TabGroup> tabGroups; std::vector<int> containers; /* per tab, 0 none; empty: no tab has one (src/containers.h) */
 };
 // An address longer than this (a `data:` image or document of several megabytes) is never written and, in an older
 // file, read as a new tab: the other tabs always come back (before: one such address cost the whole session).
@@ -37,6 +37,8 @@ inline void Write(std::ostream& out,const State& state){
         for(int m:g.members)out << ' ' << m;
         out << '\n';
     }
+    size_t contained=0;for(int c:state.containers)if(c>0)++contained;
+    if(contained){out << "containers " << contained;for(size_t i=0;i<state.containers.size();++i)if(state.containers[i]>0)out << ' ' << i << ' ' << state.containers[i];out << '\n';}
 }
 inline State Read(std::istream& in){
     State state;std::string version;int count=0;
@@ -62,6 +64,10 @@ inline State Read(std::istream& in){
             g.collapsed=collapsed!=0;bool ok=true;
             for(int i=0;i<n;++i){int m=0;if(!(in>>m)||m<0||m>=count||!grouped.insert(m).second){ok=false;break;}g.members.push_back(m);}
             if(!ok)break;state.tabGroups.push_back(std::move(g));
+        }else if(tag=="containers"){
+            int n=0;if(!(in>>n)||n<1||n>count)break;std::vector<int> per(count,0);bool ok=true;
+            for(int i=0;i<n;++i){int tab=0,id=0;if(!(in>>tab>>id)||tab<0||tab>=count||id<1){ok=false;break;}per[tab]=id;}
+            if(!ok)break;state.containers=std::move(per);
         }else break;
     }
     return state;

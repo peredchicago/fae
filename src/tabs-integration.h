@@ -124,7 +124,7 @@ std::string ClosedWindowText(){
     if(smoke||privateWindow||!sessionReady||halted||closeWithoutPrompt||selfUpdateRestart||!window||pages.empty()||pages.size()>128)return {};
     BrowserSession::State state;const int own=OwnCount();std::vector<std::string> titles;   // without Hermès' tabs
     for(int i=0;i<own;++i){auto& tab=pages[i];if(tab->settingsPage)continue; /* « Réglages » is not kept */state.urls.push_back(tab->home?"":Utf8(tab->uri));titles.push_back(Utf8(tab->title));}
-    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();FillSessionGroups(state,own);
+    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();FillSessionGroups(state,own);FillSessionContainers(state,own);
     WINDOWPLACEMENT wp{sizeof(wp)};RECT place{};bool maximized=false;
     if(!InFullscreen()&&GetWindowPlacement(window,&wp)){place=wp.rcNormalPosition;maximized=IsZoomed(window)!=FALSE;}   // full screen: Windows' usual place
     return WindowSessions::Closed::Text(WindowSessions::Closed::NowMs(),place,maximized,titles,state);
@@ -202,7 +202,7 @@ void ReopenTabLimit(){
     TabsToast(std::move(spec),[entry](bool acted){
         if(!acted)return;
         for(auto it=closedTabs.rbegin();it!=closedTabs.rend();++it)if(it->uri==entry.uri&&it->title==entry.title&&it->index==entry.index){closedTabs.erase(std::next(it).base());break;}
-        OpenWindowWith({entry.uri});});
+        OpenWindowWith({entry.uri},{entry.container});});
     Log(L"TABS reopen at the limit: limit toast");
 }
 
@@ -395,7 +395,7 @@ std::string SessionStateText(){
     if(smoke||privateWindow||!sessionReady||pages.empty()||halted)return {};
     BrowserSession::State state;const int own=OwnCount();
     for(int i=0;i<own;++i){auto& tab=pages[i];if(tab->settingsPage)continue; /* « Réglages » is not kept */state.urls.push_back(tab->home?"":Utf8(tab->uri));}
-    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();state.pinned=PinnedCount();FillSessionGroups(state,own);
+    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();state.pinned=PinnedCount();FillSessionGroups(state,own);FillSessionContainers(state,own);
     std::ostringstream out;BrowserSession::Write(out,state);return out.str();
 }
 std::wstring SessionAutoTemp(const std::wstring& file){return file+L".auto.tmp";}

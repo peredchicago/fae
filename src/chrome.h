@@ -556,6 +556,8 @@ public:
     // by the last Build, chip i is region TabGroupBase+i.
     std::vector<int> tabLabels;std::map<int,TabGroups::Info> labels;
     std::vector<int> groupChips;
+    std::vector<unsigned> tabContainers;   // per tab, its container's colour (0: none)
+    unsigned ContainerOf(int i)const{return i>=0&&i<(int)tabContainers.size()?tabContainers[i]:0;}
     int LabelOf(int i)const{return i>=0&&i<(int)tabLabels.size()&&labels.count(tabLabels[i])?tabLabels[i]:0;}
     bool GroupFirst(int i)const{const int g=LabelOf(i);return g&&LabelOf(i-1)!=g;}
     bool GroupFolded(int i)const{const int g=LabelOf(i);return g&&labels.at(g).collapsed;}
@@ -1943,7 +1945,8 @@ public:
         if(L.mode!=Sidebar::Mode::Complete){const float cy=(h.top+h.bottom)/2;FillBox({h.left+6,cy-3,h.right-6,cy+3},3,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));if(focus==id)FocusRing(h,6);return;}
         DrawChip(g,{h.left,h.top+2,std::min(h.right,h.left+(labels.at(g).name.empty()?40.f:ChipWidth(g))),h.bottom-2},id,focus);}
     // The row's group colour on its left edge.
-    void DrawSideLabel(int i,D2D1_RECT_F row){const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left,row.top+6,row.left+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
+    void DrawSideLabel(int i,D2D1_RECT_F row){if(const unsigned jar=ContainerOf(i);jar&&row.bottom-row.top>14)FillBox({row.right-3,row.top+6,row.right,row.bottom-6},1.5f,Design::HexA(jar,1.f));
+        const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left,row.top+6,row.left+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
     // Vue partagée dans la colonne (Sidebar::Split): each block's shared background
     // #262626 (radius 8) under its rows, the 10 x 1 #545454 line between joined rows. The rows paint over it (DrawSideTab).
     // Frozen look (the retouch): every block is a 1 DIP #262626 outline (no fill, radius 8) around its rows;
@@ -2459,6 +2462,7 @@ public:
             const float dim=SleepDim(n,selected,emphasis),selectedness=Motion::Clamp(emphasis),titleRest=Motion::TabSleep::Title(Design::Text::label,dim);
             if(keyed){auto& snap=tabSnapshots[item.key];if(n<(int)titles.size())snap.title=titles[n];snap.favicon=n<(int)favicons.size()?favicons[n]:nullptr;snap.hover=hoverFill;snap.open=open;snap.selected=n==selected;}
             if(focus==TabBase+n)FocusRing(tab,radius);
+            if(const unsigned jar=ContainerOf(n);jar&&tab.right-tab.left>20)FillBox({tab.left+10,tab.top,tab.right-10,tab.top+3},1.5f,Design::HexA(jar,1.f));   // the container's line on top
             if(partial)target->PushAxisAlignedClip(tab,D2D1_ANTIALIAS_MODE_ALIASED);
             const float a=item.opacity;
             // Narrow selected tab: the close glyph cross-fades in over the favicon it replaces.
