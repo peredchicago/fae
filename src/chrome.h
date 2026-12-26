@@ -10,6 +10,7 @@
 #include "motion.h"
 #include "favicon.h"
 #include "design-system.h"
+#include "native-ui.h"
 #include "motion-presentation.h"
 #include "native-lottie.h"
 #include "lottie-playback.h"
@@ -185,11 +186,11 @@ public:
         if(split.paintHandles)for(int i=0;i<(int)split.handles.size();++i){if(i!=split.hotHandle&&i!=split.focusedHandle)continue;auto h=split.handles[i];
             const bool row=h.bottom-h.top>h.right-h.left;const float cx=(h.left+h.right)/2,cy=(h.top+h.bottom)/2;
             D2D1_RECT_F pill=row?D2D1_RECT_F{cx-4,cy-18,cx+4,cy+18}:D2D1_RECT_F{cx-18,cy-4,cx+18,cy+4};
-            Color(47/255.f);target->FillRoundedRectangle(D2D1::RoundedRect(pill,4,4),brush);
-            if(i==split.focusedHandle){brush->SetColor(Design::FocusInk(true));target->DrawRoundedRectangle(D2D1::RoundedRect({pill.left-2,pill.top-2,pill.right+2,pill.bottom+2},6,6),brush,2);}}
+            Color(47/255.f);target->FillRoundedRectangle(NativeUI::Rounded(pill,4,4),brush);
+            if(i==split.focusedHandle){brush->SetColor(Design::FocusInk(true));target->DrawRoundedRectangle(NativeUI::Rounded({pill.left-2,pill.top-2,pill.right+2,pill.bottom+2},6,6),brush,2);}}
     }
     // Rectangle with a radius per corner (top-left, top-right, bottom-right, bottom-left).
-    ID2D1PathGeometry* CornerBox(D2D1_RECT_F r,float tl,float tr,float br,float bl,bool filled=false){
+    ID2D1PathGeometry* CornerBox(D2D1_RECT_F r,float tl,float tr,float br,float bl,bool filled=false){tl=Design::Radius::Cap(tl);tr=Design::Radius::Cap(tr);br=Design::Radius::Cap(br);bl=Design::Radius::Cap(bl);
         ID2D1PathGeometry* g=nullptr;if(!factory||FAILED(factory->CreatePathGeometry(&g)))return nullptr;ID2D1GeometrySink* s=nullptr;if(FAILED(g->Open(&s))){g->Release();return nullptr;}
         auto arc=[&](D2D1_POINT_2F to,float radius){if(radius>0)s->AddArc(D2D1::ArcSegment(to,{radius,radius},0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));else s->AddLine(to);};
         s->BeginFigure({r.left+tl,r.top},filled?D2D1_FIGURE_BEGIN_FILLED:D2D1_FIGURE_BEGIN_HOLLOW);s->AddLine({r.right-tr,r.top});arc({r.right,r.top+tr},tr);s->AddLine({r.right,r.bottom-br});arc({r.right-br,r.bottom},br);
@@ -200,20 +201,20 @@ public:
     void DropLeaves(){for(auto& l:leaves)Drop(l.second);leaves.clear();}
     static bool IsLeaf(float w,float h,float radius){return radius>=Design::Radius::leafFrom&&!(std::fabs(w-h)<1&&radius>=h/2-1);}   // a circle stays a circle
     ID2D1PathGeometry* Leaf(float w,float h,float radius){
-        radius=std::min(radius,std::min(w,h)/2);const LeafKey key{(int)std::lround(w*8),(int)std::lround(h*8),(int)std::lround(radius*8)};
+        radius=std::min(Design::Radius::Cap(radius,w,h),std::min(w,h)/2);const LeafKey key{(int)std::lround(w*8),(int)std::lround(h*8),(int)std::lround(radius*8)};
         auto it=leaves.find(key);if(it!=leaves.end())return it->second;
         if(leaves.size()>=128)DropLeaves();
         const float k=Design::Radius::Sharp(radius);return leaves[key]=CornerBox({0,0,w,h},radius,k,radius,k,true);
     }
     // Fills / outlines `r` with the brush as it is: the leaf from 7 DIP of radius up, else the plain rounded rectangle.
-    void FillCorners(D2D1_RECT_F r,float radius){const float w=r.right-r.left,h=r.bottom-r.top;if(w<=0||h<=0)return;
+    void FillCorners(D2D1_RECT_F r,float radius){const float w=r.right-r.left,h=r.bottom-r.top;if(w<=0||h<=0)return;radius=Design::Radius::Cap(radius,w,h);
         if(IsLeaf(w,h,radius))if(auto* g=Leaf(w,h,radius)){D2D1_MATRIX_3X2_F old;target->GetTransform(&old);target->SetTransform(D2D1::Matrix3x2F::Translation(r.left,r.top)*old);target->FillGeometry(g,brush);target->SetTransform(old);return;}
-        target->FillRoundedRectangle(D2D1::RoundedRect(r,radius,radius),brush);}
+        target->FillRoundedRectangle(NativeUI::Rounded(r,radius,radius),brush);}
     // The brush over `r` with a radius per corner (a plate's end cells); all 0: square.
     void FillRadii(D2D1_RECT_F r,float tl,float tr,float br,float bl){if(tl+tr+br+bl<=0){target->FillRectangle(r,brush);return;}if(auto g=CornerBox(r,tl,tr,br,bl,true)){target->FillGeometry(g,brush);g->Release();}}
-    void StrokeCorners(D2D1_RECT_F r,float radius,float width=1){r={r.left+width/2,r.top+width/2,r.right-width/2,r.bottom-width/2};radius=std::max(0.f,radius-width/2);const float w=r.right-r.left,h=r.bottom-r.top;if(w<=0||h<=0)return;
+    void StrokeCorners(D2D1_RECT_F r,float radius,float width=1){r={r.left+width/2,r.top+width/2,r.right-width/2,r.bottom-width/2};const float w=r.right-r.left,h=r.bottom-r.top;if(w<=0||h<=0)return;radius=std::max(0.f,Design::Radius::Cap(radius,w,h)-width/2);
         if(IsLeaf(w,h,radius))if(auto* g=Leaf(w,h,radius)){D2D1_MATRIX_3X2_F old;target->GetTransform(&old);target->SetTransform(D2D1::Matrix3x2F::Translation(r.left,r.top)*old);target->DrawGeometry(g,brush,width);target->SetTransform(old);return;}
-        target->DrawRoundedRectangle(D2D1::RoundedRect(r,radius,radius),brush,width);}
+        target->DrawRoundedRectangle(NativeUI::Rounded(r,radius,radius),brush,width);}
     // A closed outline of lines and arcs; `turn` > 0: clockwise (a corner), < 0: counter clockwise (a join).
     struct Point{float x,y,turn=0;};
     ID2D1PathGeometry* Outline(std::initializer_list<Point> points){
@@ -226,7 +227,7 @@ public:
     void FillPiece(float right,float bottom,bool closed){namespace P=Design::Piece;const float t=Design::Vertical::rowBottom,r=P::radius,b=closed?r:0;
         FillRadii({P::left,t,right,bottom},r,r,b,b);}
     // The open tab down to `bottom`, flaring into the row under it.
-    void FillOpenTab(D2D1_RECT_F r,float bottom){namespace P=Design::Piece;const float w=r.right-r.left,a=std::min(P::radius,w/2),j=P::join;
+    void FillOpenTab(D2D1_RECT_F r,float bottom){namespace P=Design::Piece;const float w=r.right-r.left,a=std::min(P::radius,w/2),j=std::min(P::join,P::radius);
         if(auto* g=Outline({{r.left-j,bottom},{r.left,bottom-j,-j},{r.left,r.top+a},{r.left+a,r.top,a},{r.right-a,r.top},{r.right,r.top+a,a},{r.right,bottom-j},{r.right+j,bottom,-j}})){target->FillGeometry(g,brush);g->Release();}}
     void DrawLoading(D2D1_RECT_F clip){
         if(loading.fraction<=0||loading.opacity<=0)return;
@@ -345,12 +346,12 @@ public:
         auto& bitmap=faviconBitmaps[image];if(!bitmap){++faviconUploads;auto properties=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));target->CreateBitmap(D2D1::SizeU(image->width,image->height),image->pixels.data(),image->stride,properties,&bitmap);}if(!bitmap)return false;
         const float bw=box.right-box.left,bh=box.bottom-box.top,iw=float(image->width),ih=float(image->height);
         const float k=std::max(bw/iw,bh/ih),sw=bw/k,sh=bh/k;const D2D1_RECT_F src{(iw-sw)/2,(ih-sh)/2,(iw+sw)/2,(ih+sh)/2};
-        ID2D1RoundedRectangleGeometry* clip=nullptr;if(FAILED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box,radius,radius),&clip)))return false;
+        ID2D1RoundedRectangleGeometry* clip=nullptr;if(FAILED(factory->CreateRoundedRectangleGeometry(NativeUI::Rounded(box,radius,radius),&clip)))return false;
         ID2D1Layer* layer=nullptr;if(FAILED(target->CreateLayer(nullptr,&layer))){Drop(clip);return false;}
         target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(),clip,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE),layer);
         target->DrawBitmap(bitmap,box,1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,src);
         target->PopLayer();Drop(layer);Drop(clip);
-        Color(1,.1f);target->DrawRoundedRectangle(D2D1::RoundedRect({box.left+.5f,box.top+.5f,box.right-.5f,box.bottom-.5f},radius-.5f,radius-.5f),brush,1);
+        Color(1,.1f);target->DrawRoundedRectangle(NativeUI::Rounded({box.left+.5f,box.top+.5f,box.right-.5f,box.bottom-.5f},radius-.5f,radius-.5f),brush,1);
         return true;
     }
     // Blue ring stroke that grows, blurs and fades. The blur is a real Direct2D
@@ -1376,10 +1377,10 @@ public:
             const int icon=i-P::swatches;const bool chosen=icon==m.icon;FS::Look look;look.styled=true;look.emblemPath=icon>0?FS::icons[icon].emblem:nullptr;
             if(chosen){look.folder=m.color>=0?FS::colors[m.color].folder:FS::noneFolder;look.emblem=m.color>=0?FS::colors[m.color].emblem:FS::noneEmblem;
                 const auto c=Rgb(look.folder);FillBox(r,P::cellRadius,D2D1::ColorF(c.r,c.g,c.b,P::selectedFill));
-                brush->SetColor(c);target->DrawRoundedRectangle(D2D1::RoundedRect({r.left+P::cellRing/2,r.top+P::cellRing/2,r.right-P::cellRing/2,r.bottom-P::cellRing/2},P::cellRadius-P::cellRing/2,P::cellRadius-P::cellRing/2),brush,P::cellRing);}
+                brush->SetColor(c);target->DrawRoundedRectangle(NativeUI::Rounded({r.left+P::cellRing/2,r.top+P::cellRing/2,r.right-P::cellRing/2,r.bottom-P::cellRing/2},P::cellRadius-P::cellRing/2,P::cellRadius-P::cellRing/2),brush,P::cellRing);}
             else{look.folder=P::restGlyph;look.emblem=P::restEmblem;if(hv>0)FillBox(r,P::cellRadius,Design::Tone(Design::Surface::hover, hv));}
             FolderLook(look,r,icon>0?FS::Size::cell:FS::Size::cellPlain);
-            if(focus==i){brush->SetColor(Rgb(P::focusColor));target->DrawRoundedRectangle(D2D1::RoundedRect({r.left-P::focusRing/2,r.top-P::focusRing/2,r.right+P::focusRing/2,r.bottom+P::focusRing/2},P::cellRadius+P::focusRing/2,P::cellRadius+P::focusRing/2),brush,P::focusRing);}
+            if(focus==i){brush->SetColor(Rgb(P::focusColor));target->DrawRoundedRectangle(NativeUI::Rounded({r.left-P::focusRing/2,r.top-P::focusRing/2,r.right+P::focusRing/2,r.bottom+P::focusRing/2},P::cellRadius+P::focusRing/2,P::cellRadius+P::focusRing/2),brush,P::focusRing);}
         }}
     // Greedy word wrap of `text` at `size` into lines no wider than `width` (the picker's hint, 12/16).
     std::vector<std::wstring> WrapWords(const std::wstring& text,float width,float size){std::vector<std::wstring> lines;std::wstring line,word;
@@ -1809,7 +1810,7 @@ public:
         brush->SetColor(ink);ID2D1StrokeStyle* round=nullptr;D2D1_STROKE_STYLE_PROPERTIES sp{};sp.startCap=sp.endCap=D2D1_CAP_STYLE_ROUND;factory->CreateStrokeStyle(sp,nullptr,0,&round);
         auto at=[&](float x,float y){return D2D1::Point2F(cx+(x-12)*s,cy+(y-12)*s);};
         if(id=='m')target->DrawLine(at(4,12),at(20,12),brush,w,round);
-        else if(id=='M'){const auto a=at(5,5),b=at(19,19);target->DrawRoundedRectangle(D2D1::RoundedRect({a.x,a.y,b.x,b.y},1.5f*s,1.5f*s),brush,w);}
+        else if(id=='M'){const auto a=at(5,5),b=at(19,19);target->DrawRoundedRectangle(NativeUI::Rounded({a.x,a.y,b.x,b.y},1.5f*s,1.5f*s),brush,w);}
         else{target->DrawLine(at(6,6),at(18,18),brush,w,round);target->DrawLine(at(18,6),at(6,18),brush,w,round);}
         if(round)round->Release();}
     // One footer tool: hover white 4 %, its drawer open white 10 % (07); glyph 16 white 70 % (settings 50 %).
@@ -1923,7 +1924,7 @@ public:
             if(auto g=CornerBox(R(rowAt(i)),first?S::outer:S::inner,first?S::outer:S::inner,last?S::outer:S::inner,last?S::outer:S::inner,true)){Color(S::fill);target->FillGeometry(g,brush);g->Release();}}
         // The outline: outside the padding in the panel (the design's CSS outline), inside the 40 in compact (the frame spans the column).
         const float k=(L.mode==Sidebar::Mode::Complete?1:-1)*S::frameW/2;
-        auto frame=[&](Sidebar::Box b,float alpha){if(alpha<=0)return;Color(S::frame,alpha);target->DrawRoundedRectangle(D2D1::RoundedRect({b.left-k,b.top-k,b.right+k,b.bottom+k},S::radius+k,S::radius+k),brush,S::frameW);};
+        auto frame=[&](Sidebar::Box b,float alpha){if(alpha<=0)return;Color(S::frame,alpha);target->DrawRoundedRectangle(NativeUI::Rounded({b.left-k,b.top-k,b.right+k,b.bottom+k},S::radius+k,S::radius+k),brush,S::frameW);};
         auto joint=[&](int i,float alpha){if(alpha<=0)return;const auto row=rowAt(i);const auto f=Sidebar::FaviconIn(row,L.mode);const float cx=(f.left+f.right)/2;Color(S::line,alpha);target->FillRectangle(D2D1::RectF(cx-S::lineW/2,row.bottom,cx+S::lineW/2,row.bottom+S::lineH),brush);};
         if(!animated){for(const auto& b:L.blocks)frame(b,1);for(int i=0;i<n;++i)if(L.split[i].JoinsNext()&&i+1<n)joint(i,1);return;}
         std::set<int> live;size_t blockIndex=0;
@@ -1957,7 +1958,7 @@ public:
     // a 1 DIP inner #8C8C8C stroke on each row (its radius 6), over the row; §4: it fades in / out (100 ms).
     void PaintSideMenuTargets(const Sidebar::Layout& L,Motion::Time now,const std::vector<float>& off,bool animated){namespace S=Sidebar::Split;const float k=S::outlineW/2,r=Design::Radius::control-k;
         auto draw=[&](int i,float alpha){if(alpha<=0||i<0||i>=(int)L.tabs.size())return;auto b=R(L.tabs[i]);const float o=i<(int)off.size()?off[i]:0.f;b.top+=o;b.bottom+=o;Color(S::outline,alpha);
-            target->DrawRoundedRectangle(D2D1::RoundedRect({b.left+k,b.top+k,b.right-k,b.bottom-k},r,r),brush,S::outlineW);};
+            target->DrawRoundedRectangle(NativeUI::Rounded({b.left+k,b.top+k,b.right-k,b.bottom-k},r,r),brush,S::outlineW);};
         const auto designated=Sidebar::Designated(menuTargets,menuSource,(int)L.tabs.size());
         if(!animated){for(int i:designated)draw(i,1);return;}
         std::set<unsigned> on;for(int i:designated)on.insert(TabKey(i));
@@ -1998,7 +1999,7 @@ public:
         if(moving){const float pitch=SB::Rows(L.mode).row+SB::Rows(L.mode).gap;for(auto& it:sideFrame.items)if(it.index>=0&&it.index<(int)rowOff.size())rowOff[it.index]=(it.slot-it.index*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);}
         else for(int i=0;i<(int)rowOff.size();++i)rowOff[i]=RowShift(TabKey(i),now);
         PaintSideSplit(L,selected,now,rowOff,&L==&side);
-        auto emptySlot=[&](D2D1_RECT_F r){Color(K::lifted);target->DrawRoundedRectangle(D2D1::RoundedRect({r.left+.5f,r.top+.5f,r.right-.5f,r.bottom-.5f},Design::Radius::control-.5f,Design::Radius::control-.5f),brush,1);};   // Dragged onto the page (split view, « Vue partagée dans la colonne » 3): its place stays empty, a 1 DIP inner outline.
+        auto emptySlot=[&](D2D1_RECT_F r){Color(K::lifted);target->DrawRoundedRectangle(NativeUI::Rounded({r.left+.5f,r.top+.5f,r.right-.5f,r.bottom-.5f},Design::Radius::control-.5f,Design::Radius::control-.5f),brush,1);};   // Dragged onto the page (split view, « Vue partagée dans la colonne » 3): its place stays empty, a 1 DIP inner outline.
         auto titleOf=[&](int i){return titles[i].empty()?std::wstring(i<(int)sideHome.size()&&sideHome[i]?TR(tab_new):TR(chrome_tab_untitled_tip)):titles[i];};
         auto newRow=L.newTab;
         if(moving){   // the strip's model on rows: ghosts under, live rows at their presented slots, « + » after them
@@ -2047,7 +2048,7 @@ public:
             const auto& o=L.tabs[sidebarDrag];const float k=liftGrow.Value(now),cx=(o.left+o.right)/2,cy=sidebarDragY+o.Height()/2;
             D2D1_MATRIX_3X2_F keep;target->GetTransform(&keep);target->SetTransform(D2D1::Matrix3x2F::Scale(k,k,{cx,cy})*keep);
             const D2D1_RECT_F d{o.left,sidebarDragY,o.right,sidebarDragY+o.Height()};
-            Round(d,Design::Radius::control,Design::Surface::hover);Color(1,K::draggedBorder);target->DrawRoundedRectangle(D2D1::RoundedRect({d.left+.5f,d.top+.5f,d.right-.5f,d.bottom-.5f},7.5f,7.5f),brush,1);
+            Round(d,Design::Radius::control,Design::Surface::hover);Color(1,K::draggedBorder);target->DrawRoundedRectangle(NativeUI::Rounded({d.left+.5f,d.top+.5f,d.right-.5f,d.bottom-.5f},7.5f,7.5f),brush,1);
             const SB::Box db{d.left,d.top,d.right,d.bottom};DrawFavicon(sidebarDrag,R(SB::FaviconIn(db,L.mode)));
             if(full)Text(titles[sidebarDrag].empty()?std::wstring(TR(tab_new)):titles[sidebarDrag],R(SB::TitleIn(db,false)),Design::Type::label.size,labels,false,false,0);
             target->SetTransform(keep);}
@@ -2080,7 +2081,7 @@ public:
     // Atelier B: the new favorite's place in the grid, board 08's hollow slot on a tile's shape (#FFFFFF0A, a 1 DIP inner
     // #FFFFFF1F, the tile's radius 8), fading in and out with the tab over the grid.
     void DrawGridPlace(Motion::Time now){const float glow=std::clamp(gridTabGlow.Value(now),0.f,1.f);if(glow<=.001f)return;const auto r=R(MorphAt(gridSlot,now));if(r.right-r.left<1||r.bottom-r.top<1)return;
-        FillBox(r,Design::Radius::r8,Design::Tone(1, 10/255.f*glow));brush->SetColor(Design::Tone(1, 31/255.f*glow));target->DrawRoundedRectangle(D2D1::RoundedRect({r.left+.5f,r.top+.5f,r.right-.5f,r.bottom-.5f},Design::Radius::r8-.5f,Design::Radius::r8-.5f),brush,1);}
+        FillBox(r,Design::Radius::r8,Design::Tone(1, 10/255.f*glow));brush->SetColor(Design::Tone(1, 31/255.f*glow));target->DrawRoundedRectangle(NativeUI::Rounded({r.left+.5f,r.top+.5f,r.right-.5f,r.bottom-.5f},Design::Radius::r8-.5f,Design::Radius::r8-.5f),brush,1);}
     // Atelier B: a tab over the column's grid. No zone highlight (26 nov.: no blue): the tiles step aside around the
     // place it would take (DrawGridPlace).
     void PaintSideGrid(const Sidebar::Layout& L,int hover,int focus,Motion::Time now,float labels){
@@ -2145,7 +2146,7 @@ public:
         WithOpacity(p,[&]{DrawSidePopover(sidePop,hover,focus,now);});
         if(dx!=0)target->SetTransform(base);}
     void DrawSidePopover(const Sidebar::PopoverLayout& pop,int hover,int focus,Motion::Time now){namespace P=Sidebar::Popover;
-        const auto b=R(pop.box);Round(b,P::radius,Design::Surface::canvas);Color(1,P::borderAlpha);target->DrawRoundedRectangle(D2D1::RoundedRect({b.left+.5f,b.top+.5f,b.right-.5f,b.bottom-.5f},P::radius-.5f,P::radius-.5f),brush,P::border);
+        const auto b=R(pop.box);Round(b,P::radius,Design::Surface::canvas);Color(1,P::borderAlpha);target->DrawRoundedRectangle(NativeUI::Rounded({b.left+.5f,b.top+.5f,b.right-.5f,b.bottom-.5f},P::radius-.5f,P::radius-.5f),brush,P::border);
         DrawGridView(pop.grid,Sidebar::Look::tileRest,hover,focus,now);
         FillBox(R(pop.divider),0,Design::Tone(0x26/255.f, 1));PaintManageRow(R(pop.manage),true,hover,focus,now,1);}
     // « Gérer les favoris  Ctrl+Maj+O » (under the unfolded grid; at the popover's foot): #242424, radius 6,
@@ -2383,7 +2384,7 @@ public:
         // Split groups: a 2 x 10 separator (white 30 %) between adjacent members of one group.
         if(!tabGroups.empty()){target->PushAxisAlignedClip(viewport,D2D1_ANTIALIAS_MODE_ALIASED);
             for(int n=0;n+1<(int)tabGroups.size()&&n+1<strip.count;++n)if(tabGroups[n]&&tabGroups[n]==tabGroups[n+1]&&n!=liftedIndex&&n+1!=liftedIndex&&n!=dragIndex&&n+1!=dragIndex){
-                auto a=ShownTab(n),b=ShownTab(n+1);const float x=(a.right+b.left)/2,y=(a.top+a.bottom)/2;Color(1,Design::Surface::separatorOpacity);target->FillRoundedRectangle(D2D1::RoundedRect({x-1,y-5,x+1,y+5},1,1),brush);}
+                auto a=ShownTab(n),b=ShownTab(n+1);const float x=(a.right+b.left)/2,y=(a.top+a.bottom)/2;Color(1,Design::Surface::separatorOpacity);target->FillRoundedRectangle(NativeUI::Rounded({x-1,y-5,x+1,y+5},1,1),brush);}
             // Designated target of the split menu: one tab outlined on its shape, a group around its members (2 DIP out).
             if(!menuTargets.empty()){D2D1_RECT_F u{1e9f,1e9f,-1e9f,-1e9f};for(int n:menuTargets)if(n>=0&&n<strip.count){auto r=ShownTab(n);u={std::min(u.left,r.left),std::min(u.top,r.top),std::max(u.right,r.right),std::max(u.bottom,r.bottom)};}
                 if(u.right>u.left){const bool group=menuTargets.size()>1;if(group)u={u.left-2,u.top-2,u.right+2,u.bottom+2};brush->SetColor(Design::FocusInk(true));StrokeCorners(u,Design::Radius::field+(group?2.f:0.f));}}
@@ -2454,16 +2455,16 @@ public:
     // layered masks). Empty: nothing. One card for both (src/chat-host-ui.h CardOn): the host sets the radius.
     D2D1_RECT_F chatFrame{};float chatRadius=FocusMode::chatRadius;
     void DrawChatFrame(){if(chatFrame.right<=chatFrame.left||chatFrame.bottom<=chatFrame.top)return;namespace FM=FocusMode;const float g=((FM::chatBorderRgb>>16)&255)/255.f,b=FM::chatBorder/2;
-        brush->SetColor(Design::Tone(g, 1));target->DrawRoundedRectangle(D2D1::RoundedRect({chatFrame.left+b,chatFrame.top+b,chatFrame.right-b,chatFrame.bottom-b},chatRadius-b,chatRadius-b),brush,FM::chatBorder);}
+        brush->SetColor(Design::Tone(g, 1));target->DrawRoundedRectangle(NativeUI::Rounded({chatFrame.left+b,chatFrame.top+b,chatFrame.right-b,chatFrame.bottom-b},chatRadius-b,chatRadius-b),brush,FM::chatBorder);}
     // Mode Focus, « Hover en haut »: the panel (#171717, a 1 DIP #FFFFFF14 border, radius 4, no shadow)
     // at its slide position, then the chrome inside it, translated to `origin` and clipped to the inside of the border.
     // The normal chrome's 1 DIP lower hairline is not drawn: the border replaces it.
     void DrawPanel(const std::vector<std::wstring>& titles,int selected,bool editing,int hover,int focus,const D2D1_RECT_F* dirty,Motion::Time now){
         if(!PanelShown())return;
         const D2D1_RECT_F p=panel;namespace FM=FocusMode;
-        Color(Design::Surface::canvas);target->FillRoundedRectangle(D2D1::RoundedRect(p,FM::panelRadius,FM::panelRadius),brush);   // four equal corners: the host cuts the pages to them
+        Color(Design::Surface::canvas);target->FillRoundedRectangle(NativeUI::Rounded(p,FM::panelRadius,FM::panelRadius),brush);   // four equal corners: the host cuts the pages to them
         Color(1,FM::borderAlpha);const float half=FM::border/2;
-        target->DrawRoundedRectangle(D2D1::RoundedRect({p.left+half,p.top+half,p.right-half,p.bottom-half},FM::panelRadius-half,FM::panelRadius-half),brush,FM::border);
+        target->DrawRoundedRectangle(NativeUI::Rounded({p.left+half,p.top+half,p.right-half,p.bottom-half},FM::panelRadius-half,FM::panelRadius-half),brush,FM::border);
         target->PushAxisAlignedClip({p.left+FM::border,p.top+FM::border,p.right-FM::border,p.bottom-FM::border},D2D1_ANTIALIAS_MODE_ALIASED);
         D2D1_MATRIX_3X2_F base;target->GetTransform(&base);target->SetTransform(D2D1::Matrix3x2F::Translation(origin.x,origin.y)*base);
         D2D1_RECT_F local{};if(dirty)local={dirty->left-origin.x,dirty->top-origin.y,dirty->right-origin.x,dirty->bottom-origin.y};

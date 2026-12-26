@@ -67,7 +67,7 @@ inline constexpr float width = 400, minWidth = 320, padding = 20, popoverPadding
 inline constexpr float border = 0x14 / 255.f;              // #FFFFFF14
 inline constexpr float scrim = 0xB8 / 255.f;                // the frame's darkest colour, 72 %
 inline constexpr float pageTop = 16;                        // page dialogs: 16 DIP under the page top
-inline constexpr float button = 34, buttonPad = 14, buttonMin = 64, buttonGap = 8, actionsTop = 4, buttonRadius = Design::Radius::button;
+inline constexpr float button = 34, buttonPad = 14, buttonMin = 64, buttonGap = 8, actionsTop = 4; inline float &buttonRadius = Design::Radius::button;
 inline constexpr float field = 34, fieldPad = 12, fieldRadius = 14, rowRadius = 10;
 inline constexpr float dangerFill = 0x14 / 255.f; // danger 8 %
 inline constexpr float check = 16, checkRadius = 4, checkGlyph = 12, checkRing = 0x4D / 255.f, checkRingHover = 0x80 / 255.f;

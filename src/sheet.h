@@ -22,7 +22,7 @@
 namespace NativeChrome { namespace Sheet {
 inline constexpr float padX = 12, padTop = 14, padBottom = 16, headHeight = 34, headGap = 14, searchWidth = 220, buttonGap = 8, closeWidth = 32;
 inline constexpr float keepPage = 200;   // under this much page left, the sheet takes the whole height
-inline constexpr float corner = Design::Radius::page, sharp = corner, dim = .70f, slide = 6;
+inline float &corner = Design::Radius::page, &sharp = corner; inline constexpr float dim = .70f, slide = 6;
 inline constexpr int enterMs = 180, exitMs = 120;
 constexpr int CloseId = 1, SearchId = 2, ClearId = 3, HeadBase = 10, FirstId = 100;
 

@@ -463,7 +463,7 @@ private:
     void FocusEdge(Chrome& c, D2D1_RECT_F r, float radius, float alpha) { c.SolidBrush()->SetColor(Design::Lavender(alpha)); c.StrokeCorners(r, radius, keyboard_ ? 2.f : 1.f); }
     void Ring(Chrome& c, D2D1_RECT_F r, float radius, float alpha, float stroke, bool inset, bool focus = false) {
         auto* t = c.RenderTarget(); auto* b = c.SolidBrush(); b->SetColor(focus ? D2D1_COLOR_F(Design::Lavender(alpha)) : PopupKit::White(alpha)); const float k = inset ? stroke / 2 : -stroke / 2;
-        t->DrawRoundedRectangle(D2D1::RoundedRect({r.left + k, r.top + k, r.right - k, r.bottom - k}, std::max(0.f, radius - k), std::max(0.f, radius - k)), b, stroke);
+        t->DrawRoundedRectangle(NativeUI::Rounded({r.left + k, r.top + k, r.right - k, r.bottom - k}, std::max(0.f, radius - k), std::max(0.f, radius - k)), b, stroke);
     }
     void Slider(Chrome& c, int which, float opacity) {
         auto* t = c.RenderTarget(); const auto tr = Track(which);
@@ -474,15 +474,15 @@ private:
         ID2D1GradientStopCollection* collection = nullptr; ID2D1LinearGradientBrush* brush = nullptr;
         if (SUCCEEDED(t->CreateGradientStopCollection(stops.data(), static_cast<UINT32>(stops.size()), &collection)) &&
             SUCCEEDED(t->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({tr.left, 0}, {tr.right, 0}), collection, &brush)))
-            t->FillRoundedRectangle(D2D1::RoundedRect(tr, Layout::trackRadius, Layout::trackRadius), brush);
+            t->FillRoundedRectangle(NativeUI::Rounded(tr, Layout::trackRadius, Layout::trackRadius), brush);
         if (brush) brush->Release(); if (collection) collection->Release();
         const float cx = ThumbX(which), cy = (tr.top + tr.bottom) / 2; const bool drag = dragging_ == which;
         const float w = drag ? Layout::dragW : Layout::thumbW, h = drag ? Layout::dragH : Layout::thumbH;
         const D2D1_RECT_F thumb{cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2};
         auto* b = c.SolidBrush();
-        if (drag) { b->SetColor(D2D1::ColorF(0, 0, 0, .3f * opacity)); t->FillRoundedRectangle(D2D1::RoundedRect({thumb.left - 1, thumb.top + 1, thumb.right + 1, thumb.bottom + 2}, 3, 3), b); }
-        b->SetColor(D2D1::ColorF(0, 0, 0, .32f * opacity)); t->FillRoundedRectangle(D2D1::RoundedRect({thumb.left - 1, thumb.top - 1, thumb.right + 1, thumb.bottom + 1}, 3, 3), b);
-        b->SetColor(PopupKit::White(opacity)); t->FillRoundedRectangle(D2D1::RoundedRect(thumb, 2, 2), b);
+        if (drag) { b->SetColor(D2D1::ColorF(0, 0, 0, .3f * opacity)); t->FillRoundedRectangle(NativeUI::Rounded({thumb.left - 1, thumb.top + 1, thumb.right + 1, thumb.bottom + 2}, 3, 3), b); }
+        b->SetColor(D2D1::ColorF(0, 0, 0, .32f * opacity)); t->FillRoundedRectangle(NativeUI::Rounded({thumb.left - 1, thumb.top - 1, thumb.right + 1, thumb.bottom + 1}, 3, 3), b);
+        b->SetColor(PopupKit::White(opacity)); t->FillRoundedRectangle(NativeUI::Rounded(thumb, 2, 2), b);
         if (focus_ == which && keyboard_) Ring(c, {thumb.left - Layout::focusRing - 1, thumb.top - Layout::focusRing - 1, thumb.right + Layout::focusRing + 1, thumb.bottom + Layout::focusRing + 1}, 2 + Layout::focusRing, opacity, 1.5f, true, true);
     }
     static LRESULT CALLBACK EditProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {

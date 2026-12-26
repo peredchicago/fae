@@ -926,7 +926,7 @@ struct PageCorner{SV::Box page;bool right=false,top=false;float radius=0;};
 // The page's corners: with the top bar it continues the piece, square at the top, 4 at the bottom left and 18 at the bottom
 // right; with the side panel, a card (8). Mode Focus: 8, its four corners round; they step away while the
 // floating panel covers them. 0: a square corner (no mask).
-float PageRadiusDip(bool right,bool top){if(chrome.floating)return FM::pageRadius;if(chrome.sidebar)return NativeChrome::Sidebar::Zone::pageRadius;namespace P=NativeChrome::Design::Page;return top?0.f:right?P::bottomRight:P::bottomLeft;}
+float PageRadiusDip(bool right,bool top){if(chrome.floating)return NativeChrome::Design::Radius::Cap(FM::pageRadius);if(chrome.sidebar)return NativeChrome::Design::Radius::Cap(NativeChrome::Sidebar::Zone::pageRadius);namespace P=NativeChrome::Design::Page;return top?0.f:right?P::bottomRight:P::bottomLeft;}
 std::vector<PageCorner> PageCorners(){
     // (24 nov.): the page card keeps its rounded corners and 4 DIP inset when the window is MAXIMIZED too; only F11
     // fullscreen is square, edge to edge. One switch to go back to square-when-maximized: kRoundWhenMaximized = false.
@@ -7823,7 +7823,7 @@ void FocusPlace(){
     // With the annotation mode: under the panel under the
     // banner (124), at W - 4 over the chat card (FocusMode::drawerOverChat; the chat is back when the drawer closes).
     namespace DL=NativeChrome::Downloads::DrawerLayout;
-    const float top=chrome.floating?FM::DrawerTop(chrome.bandShown,chrome.panelAbove.banner):NativeChrome::Design::Vertical::DrawerTop() /* #127: 40 / 32 in the panel layouts */,right=chrome.floating?FM::pageInset+(FM::drawerOverChat?0.f:chrome.panelAbove.reserve):0.f,radius=chrome.floating?FM::pageRadius:0.f,bottom=chrome.floating?FM::drawerBottom:0.f;
+    const float top=chrome.floating?FM::DrawerTop(chrome.bandShown,chrome.panelAbove.banner):NativeChrome::Design::Vertical::DrawerTop() /* #127: 40 / 32 in the panel layouts */,right=chrome.floating?FM::pageInset+(FM::drawerOverChat?0.f:chrome.panelAbove.reserve):0.f,radius=chrome.floating?NativeChrome::Design::Radius::Cap(FM::pageRadius):0.f,bottom=chrome.floating?FM::drawerBottom:0.f;
     if(!FocusMotionSliding()&&(top!=DL::liveTop||right!=DL::liveRight||radius!=DL::liveRadius||bottom!=DL::liveBottom)){DL::liveTop=top;DL::liveRight=right;DL::liveRadius=radius;DL::liveBottom=bottom;
         settingsDrawer.Reposition();sheet.Reposition();}
     if(!chrome.floating)return;
@@ -7905,14 +7905,14 @@ FX::Layout FocusLayoutFor(bool focus){
         const auto L=SBar::Compute(in);
         l.column=focus?0.f:L.column;l.barHeight=focus?0.f:L.bar;
         l.page={L.page.left,L.page.top,std::max(L.page.left,std::min(L.page.right,W-Z::inset-chat)),L.page.bottom};
-        l.topRadius=l.bottomRadius=Z::pageRadius;
+        l.topRadius=l.bottomRadius=NativeChrome::Design::Radius::Cap(Z::pageRadius);
         if(chat>0){const float right=W-FM::chatInset-(FM::drawerOverChat||chrome.sidebarReserve<=0?0.f:chrome.sidebarReserve+FM::chatInset);l.chat={right-(chat-FM::chatInset),L.page.top,right,H-FM::chatInset};}
         l.drawerTop=L.drawerTop;
         return l;
     }
     if(focus){
         const auto f=FM::Content(W,H,FM::ChatReserve(chat),band);
-        l.barHeight=0;l.page={f.left,f.top,f.right,f.bottom};l.topRadius=l.bottomRadius=FM::pageRadius;
+        l.barHeight=0;l.page={f.left,f.top,f.right,f.bottom};l.topRadius=l.bottomRadius=NativeChrome::Design::Radius::Cap(FM::pageRadius);
         if(chat>0){const auto c=FM::ChatCard(W,H,chat,band);l.chat={c.left,c.top,c.right,c.bottom};}
         l.drawerTop=FM::DrawerTop(chrome.bandShown,band);
     }else{   // ContentBox's normal top bar layout (the page stops at PageInset before an open drawer)
@@ -8058,7 +8058,7 @@ void FocusMotionApply(){
     if(FAILED(committed))Log(L"FOCUS motion frame "+std::to_wstring(m.frames)+L": x "+std::to_wstring(x)+L", page top "+std::to_wstring(fr.page.top)+L", bar "+std::to_wstring(fr.barOffset)+L" / "+std::to_wstring(fr.barOpacity)+L", commit 0x"+std::to_wstring((unsigned long)committed));
     // the drawers: their top on the frame's, their right edge, bottom and top corners on the way to Focus's
     const float t=static_cast<float>(std::clamp(x,0.0,1.0)),focusRight=FM::pageInset+(FM::drawerOverChat?0.f:FM::ChatReserve(0));
-    DL::liveTop=fr.drawerTop;DL::liveRight=m.side?0.f:focusRight*t;DL::liveRadius=m.side?0.f:FM::pageRadius*t;DL::liveBottom=m.side?0.f:FM::drawerBottom*t;   // side layouts: docked flush right in both (FocusPlace)
+    DL::liveTop=fr.drawerTop;DL::liveRight=m.side?0.f:focusRight*t;DL::liveRadius=m.side?0.f:NativeChrome::Design::Radius::Cap(FM::pageRadius)*t;DL::liveBottom=m.side?0.f:FM::drawerBottom*t;   // side layouts: docked flush right in both (FocusPlace)
     if(settingsDrawer.Visible())settingsDrawer.Reposition();sheet.Reposition();
     // the chat card: on the frame's top and bottom (src/chat-host-ui.h PanelRect reads FocusChatCard while Focus is live)
     if(m.hasChatPic){const auto& c=fr.chat;const float l=(c.left+m.chatInset.left)*s,tp=(c.top+m.chatInset.top)*s,cw=std::max(1.f,(c.right-m.chatInset.right)*s-l),ch=std::max(1.f,(c.bottom-m.chatInset.bottom)*s-tp);
