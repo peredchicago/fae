@@ -65,7 +65,7 @@ int main(){
         }
         auto many=TabStrip::Layout(1180,30,5,0);for(int i=0;i<30;++i)Require(many.Titled(i)&&many.HasClose(i),"30 tabs: every one keeps its title and its close");
         auto pins=TabStrip::Layout(1180,6,0,0,0,3);Require(!pins.Titled(1)&&!pins.HasClose(1)&&!pins.Closable(1,1),"pinned tabs: icon only, no close");
-        auto f=pins.Favicon(1),q=pins.Surface(1);Require(Near(f.left-q.left,q.right-f.right)&&Near(f.left-q.left,(Size::tabMin-Size::icon)/2),"favicon centred");
+        auto f=pins.Favicon(1),q=pins.Surface(1);Require(Near(f.left-q.left,q.right-f.right)&&Near(f.left-q.left,(Size::pinTile-Size::icon)/2),"favicon centred");
         Require(few.Closable(0,1)&&!few.SwapsClose(0,0),"wide tabs keep the trailing close on every tab");
         auto narrow=TabStrip::Layout(1180,10,3,0);Require(!narrow.Overflow()&&narrow.Titled(2)&&narrow.W(3)>=Size::tabActiveTight,"10 tabs at 1180 fit, titled");
         Require(Near(narrow.Title(2).right,narrow.Surface(2).right-Size::tabEndNarrow)&&Near(narrow.Title(2).left,narrow.Surface(2).left+Size::tabPadNarrow+Size::icon+Size::tabTitleGap),"narrow titles take the close room");

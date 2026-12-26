@@ -37,6 +37,7 @@ inline constexpr float drawerTop = 40, compactDrawerTop = compactBar;
 }
 // Complete column (01 « Panneau »): 248, padding 8, gap 10.
 namespace Complete {
+inline constexpr float essential = 48, essentialGap = 6;   // the pinned tiles
 inline constexpr float width = 248, pad = 8, gap = 10;
 // « Haut »: 32 high, gap 6: profile 32, the Back / Forward pair, Reload, a
 // spacer, the fold button 28 (radius 6, glyph 16 white 70 %).
@@ -320,6 +321,7 @@ struct Input {
     float gridScroll = 0;         // complete, unfolded: the grid's own scroll
     int foldRows = -1;            // complete: the folded grid's rows shown so far (« Onglets » 18 hysteresis); -1: none yet
     int tabs = 0;                 // tab rows (the « + Nouvel onglet » row comes after them)
+    int pinned = 0;               // the first `pinned` of them are tiles at the column's top, outside the list
     int tools = 4;                // footer buttons
     float scroll = 0;             // tab list scroll (clamped)
     float band = 0;               // annotation band at the top of the page zone (answer 6)
@@ -394,6 +396,8 @@ struct Layout {
     std::vector<Box> tiles; bool more = false;
     Box line;                     // the line above the tabs (complete: inset; compact: the section's border)
     Box tabsView;                 // tab rows are clipped to it and scroll under it
+    Box essentials;               // the pinned tiles' block: tabs[0 .. pinned), square, wrapping, never scrolled
+    int pinned = 0;
     std::vector<Box> tabs;        // at the current scroll
     std::vector<SplitRow> split;  // per tab: its split view group and place in its block (Split)
     std::vector<Box> blocks, joints;   // split view: each block's shared background, the 10 x 1 lines between joined rows
@@ -452,6 +456,19 @@ inline int FoldRows(float shared, int most, bool empty, int held) {
     }
     return 0;
 }
+// The pinned tiles: square, as many per row as fit at `want` or more, smaller (down to 28) while the block would take
+// more than `room`. Returns the block's height and appends the tiles to L.tabs.
+inline float PlaceEssentials(Layout& L, float l, float r, float y, float want, float gap, float room) {
+    const float w = r - l; int cols = std::max(1, static_cast<int>((w + gap) / (want + gap)));
+    auto size = [&] { return std::min(w, std::floor((w - gap * (cols - 1)) / cols)); };
+    auto height = [&] { const int rows = (L.pinned + cols - 1) / cols; return rows * size() + (rows - 1) * gap; };
+    // shortcut: past 28 DIP tiles the block just grows (dozens of pins in a short window); scroll it if anyone gets there.
+    while (height() > room && (w - gap * cols) / (cols + 1) >= 28) ++cols;
+    const float s = size();
+    for (int i = 0; i < L.pinned; ++i) { const float x = l + (i % cols) * (s + gap), t = y + (i / cols) * (s + gap); L.tabs.push_back({x, t, x + s, t + s}); }
+    L.essentials = {l, y, r, y + height()};
+    return height();
+}
 inline Layout ComputeHidden(const Input& in);
 inline Layout Compute(const Input& in) {
     if (in.hidden) return ComputeHidden(in);
@@ -459,6 +476,7 @@ inline Layout Compute(const Input& in) {
     const Mode zoneMode = in.zoneSet ? in.zoneMode : in.mode;
     const float W = std::max(in.width, 1.f), H = std::max(in.height, 1.f);
     L.column = Width(in.mode, Resize::Clamp(in.panel));
+    L.pinned = std::clamp(in.pinned, 0, in.tabs);
     const float zoneLeft = in.zoneLeft >= 0 ? in.zoneLeft : L.column;
     // Docked (not the column over the compact page), the page starts at `zoneLeft`, the presented width: the complete
     // column is laid out there (a rubber band at 195 gave a layout at 220 under a page at 195), or at its own width while
@@ -508,6 +526,7 @@ inline Layout Compute(const Input& in) {
         L.footerLine = {l, footer, r, footer + 1};
         const float tw = (r - l - C::toolGap * (tools - 1)) / tools;
         for (int i = 0; i < tools; ++i) { const float x = l + i * (tw + C::toolGap); L.tools.push_back({x, footer + C::toolsLead, x + tw, footer + C::toolsLead + C::tool}); }
+        if (L.pinned > 0) y += PlaceEssentials(L, l, r, y, C::essential, C::essentialGap, (footer - y) / 2) + C::gap;
         // Grid B: two rows folded; unfolded up to five then scrolling; the toggle row only when it does not all fit.
         // « Onglets » 18: fewer folded rows in a short window (FoldRows); none: no line above the tabs.
         bool line = true;
@@ -537,11 +556,11 @@ inline Layout Compute(const Input& in) {
         else L.tabsView = {l, y - C::tabGap, r, std::max(y - C::tabGap, footer - C::gap)};   // the first row where the line was: its 11 DIP to the tabs
         const float pitch = C::tabRow + C::tabGap, lead = C::tabGap;
         L.split = SplitRows(in.groups, in.tabs); const auto shift = SplitShift(L.split, C::tabGap);   // split view blocks
-        L.content = lead + (in.tabs + 1) * pitch - C::tabGap + shift.back();
+        L.content = lead + (in.tabs - L.pinned + 1) * pitch - C::tabGap + shift.back();
         L.maxScroll = std::max(0.f, L.content - L.tabsView.Height());
         L.scroll = std::clamp(in.scroll, 0.f, L.maxScroll);
-        for (int i = 0; i <= in.tabs; ++i) {
-            const float t = L.tabsView.top + lead + i * pitch + shift[i] - L.scroll, x = i < in.tabs && L.split[i].Member() ? Split::pad : 0;
+        for (int i = L.pinned; i <= in.tabs; ++i) {
+            const float t = L.tabsView.top + lead + (i - L.pinned) * pitch + shift[i] - L.scroll, x = i < in.tabs && L.split[i].Member() ? Split::pad : 0;
             const Box row{l + x, t, r - x, t + C::tabRow};
             if (i < in.tabs) L.tabs.push_back(row); else L.newTab = row;
         }
@@ -554,6 +573,7 @@ inline Layout Compute(const Input& in) {
         y += K::profileH + K::topGap;
         L.toggle = Centered(cx, y + K::toggle / 2, K::toggle, K::toggle);
         y += K::toggle + K::gap;
+        if (L.pinned > 0) y += PlaceEssentials(L, l, r, y, K::item, K::tileGap, (H - y) / 2) + K::gap;
         if (in.grid) {
             const int n = in.bookmarks; L.emptyGrid = n <= 0; L.more = n > K::tiles;
             const int count = L.emptyGrid ? 1 : std::min(n, K::tiles);
@@ -571,12 +591,12 @@ inline Layout Compute(const Input& in) {
         L.split = SplitRows(in.groups, in.tabs); auto shift = SplitShift(L.split, K::tabGap);   // split view blocks
         // Compact members are 36 x 34 inside their 40-wide block (Designer, 24 nov.): each member row is 2 shorter.
         { float trim = 0; for (int i = 0; i <= in.tabs; ++i) { shift[i] += trim; if (i < in.tabs && L.split[i].Member()) trim -= K::tabRow - Split::compactMember; } }
-        L.content = lead + (in.tabs + 1) * pitch - K::tabGap + shift.back();
+        L.content = lead + (in.tabs - L.pinned + 1) * pitch - K::tabGap + shift.back();
         L.maxScroll = std::max(0.f, L.content - L.tabsView.Height());
         L.scroll = std::clamp(in.scroll, 0.f, L.maxScroll);
-        for (int i = 0; i <= in.tabs; ++i) {
+        for (int i = L.pinned; i <= in.tabs; ++i) {
             const bool member = i < in.tabs && L.split[i].Member();
-            const float t = L.tabsView.top + lead + i * pitch + shift[i] - L.scroll, x = member ? Split::pad : 0;
+            const float t = L.tabsView.top + lead + (i - L.pinned) * pitch + shift[i] - L.scroll, x = member ? Split::pad : 0;
             const Box row{l + x, t, r - x, t + (member ? Split::compactMember : K::tabRow)};
             if (i < in.tabs) L.tabs.push_back(row); else L.newTab = row;
         }
@@ -622,7 +642,7 @@ inline void ShiftColumn(Layout& L, float dy) {
     auto mv = [dy](Box& b) { b.top += dy; b.bottom += dy; };
     auto all = [&](std::vector<Box>& v) { for (auto& b : v) mv(b); };
     for (Box* b : {&L.profile, &L.back, &L.forward, &L.hairline, &L.reload, &L.toggle, &L.address, &L.lock, &L.text, &L.copy,
-                   &L.star, &L.gridBlock, &L.grid.view, &L.grid.bar, &L.gridToggle, &L.manage, &L.line, &L.tabsView, &L.newTab,
+                   &L.star, &L.essentials, &L.gridBlock, &L.grid.view, &L.grid.bar, &L.gridToggle, &L.manage, &L.line, &L.tabsView, &L.newTab,
                    &L.footerLine}) mv(*b);
     all(L.grid.tiles); all(L.tiles); all(L.tabs); all(L.blocks); all(L.joints); all(L.tools);
 }
@@ -779,21 +799,28 @@ inline int TileAt(const Grid& g, float x, float y) {
 
 // Row index under (x, y): a tab (0..tabs-1), `tabs` for the « + » row, -1 elsewhere (rows clipped by the view).
 inline int RowAt(const Layout& L, float x, float y) {
+    for (int i = 0; i < L.pinned; ++i) if (L.tabs[i].Contains(x, y)) return i;
     if (!L.tabsView.Contains(x, y)) return -1;
-    for (int i = 0; i < static_cast<int>(L.tabs.size()); ++i) if (L.tabs[i].Contains(x, y)) return i;
+    for (int i = L.pinned; i < static_cast<int>(L.tabs.size()); ++i) if (L.tabs[i].Contains(x, y)) return i;
     return L.newTab.Contains(x, y) ? static_cast<int>(L.tabs.size()) : -1;
 }
 // Drop slot while dragging a tab vertically: the row whose middle the pointer passed (0..tabs-1).
 inline int DropSlot(const Layout& L, float y) {
     const int n = static_cast<int>(L.tabs.size());
     if (n <= 0) return 0;
-    int slot = 0;
-    for (int i = 0; i < n; ++i) if (y >= (L.tabs[i].top + L.tabs[i].bottom) / 2) slot = i;
+    int slot = std::min(L.pinned, n - 1);   // a row never lands among the tiles
+    for (int i = L.pinned; i < n; ++i) if (y >= (L.tabs[i].top + L.tabs[i].bottom) / 2) slot = i;
+    return slot;
+}
+// Drop slot of a dragged pinned tile: the tile whose centre is nearest the pointer.
+inline int TileSlot(const Layout& L, float x, float y) {
+    int slot = 0; float best = 1e18f;
+    for (int i = 0; i < L.pinned; ++i) { const Box& b = L.tabs[i]; const float dx = x - (b.left + b.right) / 2, dy = y - (b.top + b.bottom) / 2, d = dx * dx + dy * dy; if (d < best) { best = d; slot = i; } }
     return slot;
 }
 // Scroll that brings row `i` fully into the view (unchanged when it already is).
 inline float ScrollToShow(const Layout& L, int i) {
-    if (i < 0 || i >= static_cast<int>(L.tabs.size())) return L.scroll;
+    if (i < L.pinned || i >= static_cast<int>(L.tabs.size())) return L.scroll;
     const Box& r = L.tabs[i]; float s = L.scroll;
     if (r.top < L.tabsView.top) s -= L.tabsView.top - r.top;
     else if (r.bottom > L.tabsView.bottom) s += r.bottom - L.tabsView.bottom;

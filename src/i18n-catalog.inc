@@ -2797,6 +2797,8 @@ I18N(extension_options, L"Options de l’extension", L"Extension options")
 I18N(extension_pin, L"Épinglée dans la barre d’outils", L"Pinned to the toolbar")
 I18N(extension_unpin, L"Détacher de la barre d’outils", L"Unpin from the toolbar")
 I18N(extension_remove, L"Retirer de Fae", L"Remove from Fae")
+I18N(extension_move_left, L"Déplacer vers la gauche", L"Move left")
+I18N(extension_move_right, L"Déplacer vers la droite", L"Move right")
 I18N(extensions_manage, L"Gérer les extensions", L"Manage extensions")
 I18N(extensions_menu_empty, L"Aucune extension installée", L"No extensions installed")
 I18N(chrome_tip_extensions, L"Extensions", L"Extensions") // same: the same word in both languages

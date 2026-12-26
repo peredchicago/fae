@@ -77,7 +77,8 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 | Élément | Taille |
 |---|---|
 | Rangée d'onglets / adresse / favoris | 44 / 40 / 30 |
-| Onglet | 180 (215 dès 1500 de large) ; 88 au moins, puis la rangée défile (36 pour un onglet épinglé) ; l'ouvert 168, puis 130 dès que les autres passent sous 100 ; 4 d'écart |
+| Onglet | 180 (215 dès 1500 de large) ; 88 au moins, puis la rangée défile (un onglet épinglé est une tuile de 46) ; l'ouvert 168, puis 130 dès que les autres passent sous 100 ; 4 d'écart |
+| Onglet épinglé | Une tuile à fond et bord, icône de 20, l'ouverte cerclée de l'accent, au rayon du thème. En haut : 46 de large, puis un trait (12). Sur le côté : grille de carrés (48 au moins, 6 d'écart) sous l'adresse ; en icônes seules, carrés de 40. `DrawPinTile`, `chrome.h` |
 | Logo | de x 0 à 44, dans la rangée d'onglets ; ailes de 24 de large |
 | Bouton d'outil | 34, icône 18, 2 d'écart |
 | Adresse | 760 au plus, centrée sur la fenêtre |
@@ -105,7 +106,7 @@ Constante `kUiDirection`, réglée dans **Réglages › Apparence › Dispositio
 |---|---|---|
 | Rangée d'onglets | `chrome.h`, `tab-title.h` | L'ouvert descend dans la pièce ; les autres sans fond. × au survol. Un onglet qui joue garde son haut-parleur. Bulle : titre, site et vraie image de la page |
 | Menu principal | `main-menu.h` | Sous le logo : en ce moment (sons, téléchargements), cette page, six portes, profils, outils |
-| Barre d'outils | `chrome.h` | Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; le téléchargement en cours montre son pourcentage |
+| Barre d'outils | `chrome.h` | Les icônes d'extensions épinglées se réordonnent au glisser-déposer (ou par leur menu : gauche, droite) ; Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; le téléchargement en cours montre son pourcentage |
 | Champ d'adresse | `chrome.h`, `address-popup.h` | Creusé dans la pièce, centré ; suggestions accrochées au pied de la barre, un trait entre pages et recherches |
 | Vue partagée | `split-view.h`, `chrome.h` | 8 entre deux pages ; au-dessus de chacune un bandeau de 32 : icône, site, « remettre en onglet » au survol, croix. Celui de la page active est au ton « choisi ». Rien en plein écran ni en Mode Focus : les cadres au survol (`split-frames.h`) y prennent le relais |
 | Barre de favoris | `bookmarks-bar.h` | Geist 13 ; vraie icône de dossier ; tous là, l'icône seule quand la place manque |

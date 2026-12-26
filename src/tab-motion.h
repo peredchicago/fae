@@ -89,7 +89,7 @@ class TabStripMotion {
     std::vector<Entry> entries_;
     Spring tab_{.05f}, scroll_{.05f}, view_{.05f};
     float gap_ = 0;
-    std::set<unsigned> compact_; float compactWidth_ = 0; unsigned wideKey_ = 0; float wideExtra_ = 0;   // the active tab: that much wider than the others
+    std::set<unsigned> compact_; float compactWidth_ = 0, compactTrail_ = 0; unsigned wideKey_ = 0; float wideExtra_ = 0;   // the active tab: that much wider than the others
     // pinned tabs: their own fixed width
     bool overflow_ = false, initialized_ = false, reduced_ = false;
     bool ViewSprung(Time now) const noexcept { return overflow_ || view_.Moving(now); }
@@ -110,7 +110,7 @@ public:
     void SetParams(const TabMotionParams& p) noexcept { params_ = p; }
     const TabMotionParams& Params() const noexcept { return params_; }
     // The tabs drawn at a fixed width (pinned), whatever the others' width.
-    void SetCompact(std::set<unsigned> keys, float width) { compact_ = std::move(keys); compactWidth_ = width; }
+    void SetCompact(std::set<unsigned> keys, float width, float trail = 0) { compact_ = std::move(keys); compactWidth_ = width; compactTrail_ = trail; }
     // The one tab wider than the others, by `extra` (0: none).
     void SetWide(unsigned key, float extra) { wideKey_ = key; wideExtra_ = extra; }
 
@@ -187,7 +187,7 @@ public:
     TabLayoutFrame Sample(Time now) const {
         TabLayoutFrame f;
         f.tab = std::max(0.f, tab_.Value(now));
-        float x = 0; int index = 0;
+        float x = 0; int index = 0; bool afterCompact = false;
         f.items.reserve(entries_.size());
         for (const auto& e : entries_) {
             if (Gone(e, now)) continue; // collapsed and fully blurred out
@@ -197,6 +197,7 @@ public:
             item.exit = e.exit.Value(now);
             // Ghosts keep their content at full strength: the whole tab fades as one layer.
             item.opacity = e.closing ? 1.f : ContentOf(e, item.presence, now)*item.fill;
+            if (compact_.count(e.key)) afterCompact = true; else if (afterCompact) { x += compactTrail_; afterCompact = false; }
             item.slot = x;
             if (compact_.count(e.key)) item.width = compactWidth_;
             else if (const float extra = e.extra.Value(now); extra > 0) item.width = f.tab+extra;

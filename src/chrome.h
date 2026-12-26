@@ -634,19 +634,21 @@ public:
         // The model's content is the rows alone: its view leaves out the lead and « + Nouvel onglet », so its scroll range
         // is the column's (Layout::maxScroll).
         const float view=side.tabsView.Height()-m.lead-m.row;
-        if(!TabKeysValid(count)){sideFrame={};sideFrame.tab=m.row;sideFrame.scroll=side.scroll;sideFrame.view=view;for(int i=0;i<count;i++){Motion::TabItem it;it.key=TabKey(i);it.index=i;it.slot=pitch*i;sideFrame.items.push_back(it);}sideFrame.content=pitch*count;return;}
+        const int pins=side.pinned;   // the tiles are outside the list: its model runs on the rows alone
+        if(!TabKeysValid(count)){sideFrame={};sideFrame.tab=m.row;sideFrame.scroll=side.scroll;sideFrame.view=view;for(int i=pins;i<count;i++){Motion::TabItem it;it.key=TabKey(i);it.index=i;it.slot=pitch*(i-pins);sideFrame.items.push_back(it);}sideFrame.content=pitch*(count-pins);return;}
+        const std::vector<unsigned> keys(tabKeys.begin()+pins,tabKeys.end());
         sideMotion.SetParams(ColumnTabMotion());
         if(sideMotion.ReducedMotion()!=motion->ReducedMotion())sideMotion.SetReducedMotion(motion->ReducedMotion());
-        if(sideMotion.Sync(tabKeys,{m.row,side.scroll,view,true},m.gap,now,follow))   /* overflow: the model honours the list's own view */tabMotionStarted=true;
-        sideFrame=sideMotion.Sample(now);
+        if(sideMotion.Sync(keys,{m.row,side.scroll,view,true},m.gap,now,follow))   /* overflow: the model honours the list's own view */tabMotionStarted=true;
+        sideFrame=sideMotion.Sample(now);for(auto& it:sideFrame.items)if(it.index>=0)it.index+=pins;
         // §4: the tabs present before and after in another order (not a drop: RowDropped throws that row itself) start from
         // their former slot (opening / closing shift indices, not this order: the model slides those).
-        if(!sideKeysSeen.empty()&&sideKeysSeen!=tabKeys&&!rowDrop.pending&&sidebarDrag<0){
-            const std::set<unsigned> fresh(tabKeys.begin(),tabKeys.end()),old(sideKeysSeen.begin(),sideKeysSeen.end());
-            std::vector<unsigned> a,b;for(unsigned k:sideKeysSeen)if(fresh.count(k))a.push_back(k);for(unsigned k:tabKeys)if(old.count(k))b.push_back(k);
+        if(!sideKeysSeen.empty()&&sideKeysSeen!=keys&&!rowDrop.pending&&sidebarDrag<0){
+            const std::set<unsigned> fresh(keys.begin(),keys.end()),old(sideKeysSeen.begin(),sideKeysSeen.end());
+            std::vector<unsigned> a,b;for(unsigned k:sideKeysSeen)if(fresh.count(k))a.push_back(k);for(unsigned k:keys)if(old.count(k))b.push_back(k);
             if(a!=b){std::map<unsigned,int> rank;for(int i=0;i<(int)a.size();++i)rank[a[i]]=i;const bool reduced=motion->ReducedMotion();
                 for(int i=0;i<(int)b.size();++i){const int d=rank[b[i]]-i;if(!d||reduced)continue;auto& sp=rowShift[b[i]];const float v=sp.Value(now);sp.Snap(v+d*pitch);sp.Set(0,now,splitResponse,false);tabMotionStarted=true;}}}
-        sideKeysSeen=tabKeys;
+        sideKeysSeen=keys;
     }
     bool TabKeysValid(int count)const{return motion&&(int)tabKeys.size()==count;}
     unsigned TabKey(int n)const{return n>=0&&n<(int)tabKeys.size()?tabKeys[n]:(unsigned)(n+1);}
@@ -668,7 +670,7 @@ public:
             animateTabLayout=false;return;
         }
         tabMotion.SetParams(TopBarTabMotion());
-        {std::set<unsigned> compact;for(int i=0;i<strip.pinned&&i<(int)tabKeys.size();++i)compact.insert(tabKeys[i]);tabMotion.SetCompact(std::move(compact),Design::Size::tabMin);}
+        {std::set<unsigned> compact;for(int i=0;i<strip.pinned&&i<(int)tabKeys.size();++i)compact.insert(tabKeys[i]);tabMotion.SetCompact(std::move(compact),Design::Size::pinTile,strip.Sep());}
         tabMotion.SetWide(strip.selected>=0?tabKeys[strip.selected]:0,strip.wide-strip.tab);
         if(tabMotion.ReducedMotion()!=motion->ReducedMotion())tabMotion.SetReducedMotion(motion->ReducedMotion());
         if(tabMotion.Sync(tabKeys,{strip.tab,strip.scroll,strip.view,strip.Overflow()},Design::Space::tabGap,now,animateTabLayout||follow))tabMotionStarted=true;
@@ -1647,7 +1649,7 @@ public:
         if(SUCCEEDED(hr))layer->GetBitmap(&glidePicture);
         layer->Release();return glidePicture!=nullptr;}
     float sidebarScroll=0;                               // tab list scroll
-    int sidebarDrag=-1;float sidebarDragY=0,sidebarDragTopAtDrop=0;int sidebarInsert=-1;   // tab dragged in the list: its row, pointer top, drop slot
+    int sidebarDrag=-1;float sidebarDragX=0,sidebarDragY=0,sidebarDragTopAtDrop=0;int sidebarInsert=-1;   // tab dragged in the list: its row, pointer top, drop slot
     std::vector<std::wstring> sideDetails;               // host: per tab, the tooltip's second line (domain)
     std::vector<bool> sideHome;                          // host: per tab, the new-tab page (globe + « Nouvel onglet »)
     Sidebar::Layout side,sideOver;                       // last layouts: the docked column, the column over the page
@@ -1707,7 +1709,7 @@ public:
     static constexpr int SidebarGridToggleId=908,SidebarMoreId='O',SidebarManageId=910;   // 910: « Gérer les favoris » (grid or popover foot)   // « » » keeps the band overflow's id (its tile, its keyboard stop)
     Sidebar::Input SideInput(Sidebar::Mode m,int count,float zoneLeft=-1,bool compactZone=false)const{Sidebar::Input in;in.mode=m;in.zoneLeft=zoneLeft;in.width=width;in.height=height;
         if(compactZone){in.zoneSet=true;in.zoneMode=Sidebar::Mode::Compact;}
-        in.grid=bandShown;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;return in;}
+        in.grid=bandShown;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.pinned=std::min(pinnedTabs,count);in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;return in;}
     // Visible bookmark tiles of the column (index i = bandItems[i]): complete, the grid's at its scroll; compact, the first
     // four (five when they all fit).
     int SideBookmarkTiles(const Sidebar::Layout& L)const{if(L.emptyGrid)return 0;if(L.mode==Sidebar::Mode::Complete)return (int)L.grid.tiles.size();return L.more?(int)L.tiles.size()-1:(int)L.tiles.size();}
@@ -1750,6 +1752,8 @@ public:
             const float split=(A.copy.right+A.star.left)/2;
             regions.push_back({'C',{split-Design::Size::compact,cy-h,split,cy+h},TR(chrome_tip_copy_link)});
             regions.push_back({'K',{split,cy-h,split+Design::Size::compact,cy+h},starred?TR(chrome_tip_edit_bookmark):TR(chrome_tip_add_bookmark)});}
+        // Pinned tiles, above the bookmarks (and before them for the keyboard).
+        for(int i=0;i<C.pinned;++i)regions.push_back({TabBase+i,R(C.tabs[i]),tips[i].c_str()});
         // Bookmarks grid B (the band's items, ids and tips; BandRect reads the tiles): the complete grid's tiles clipped to its
         // viewport and its toggle row; the compact tiles and « » ». The band's keyboard stop is the first tile.
         {band={};const int shown=SideBookmarkTiles(C);band.visible=std::min(shown,(int)bandItems.size());
@@ -1761,7 +1765,7 @@ public:
             if(full&&!C.gridToggle.Empty()){gridToggleTip=C.gridOpen?std::wstring(TR(sidebar_collapse_grid)):TRF(sidebar_all_bookmarks,std::to_wstring(bandItems.size()));regions.push_back({SidebarGridToggleId,R(C.gridToggle),nullptr});}
             if(C.emptyGrid&&!C.tiles.empty())regions.push_back({'E',R(C.tiles.front()),TR(chrome_tip_add_page_bookmark)});}
         // Tabs: close targets first (they win over their row), rows clipped to the list's view.
-        for(int i=0;i<count&&i<(int)C.tabs.size();++i){auto row=C.tabs[i];if(row.bottom<=C.tabsView.top||row.top>=C.tabsView.bottom)continue;
+        for(int i=C.pinned;i<count&&i<(int)C.tabs.size();++i){auto row=C.tabs[i];if(row.bottom<=C.tabsView.top||row.top>=C.tabsView.bottom)continue;
             row.top=std::max(row.top,C.tabsView.top);row.bottom=std::min(row.bottom,C.tabsView.bottom);const bool clear=C.tabs[i].top>=C.tabsView.top-.01f&&C.tabs[i].bottom<=C.tabsView.bottom+.01f;
             if(full&&clear)regions.push_back({CloseBase+i,R(SB::CloseIn(C.tabs[i])),TR(chrome_tip_close_tab)});
             regions.push_back({TabBase+i,R(row),tips[i].c_str(),clear});}
@@ -1964,6 +1968,18 @@ public:
         for(unsigned key:on)menuOutlines[key].Set(1,now,std::chrono::milliseconds(menuOutlineMs),false,Motion::Curve::SmoothStep);
         for(auto e=menuOutlines.begin();e!=menuOutlines.end();){if(!on.count(e->first)){e->second.Set(0,now,std::chrono::milliseconds(menuOutlineMs),false,Motion::Curve::SmoothStep);if(!e->second.Moving(now)){e=menuOutlines.erase(e);continue;}}++e;}
         for(int i=0;i<(int)L.tabs.size();++i){auto e=menuOutlines.find(TabKey(i));if(e!=menuOutlines.end())draw(i,e->second.Value(now));}}
+    // The pinned tiles of the column. Dragged: the others show their places-to-be, the tile follows the pointer.
+    void PaintEssentials(const Sidebar::Layout& L,int selected,int hover,int focus,Motion::Time now){
+        const bool drag=sidebarDrag>=0&&sidebarDrag<L.pinned;if(selected>=0&&selected<L.pinned)selPlateKey=0;
+        auto draw=[&](int i,D2D1_RECT_F r,float over){
+            const float emphasis=sidebarDrag<0&&motion&&animateSelection&&i<(int)tabKeys.size()?Motion::Clamp(motion->selection.Visual((int)TabKey(i),now)):(i==selected?1.f:0.f);
+            DrawPinTile(i,r,over,emphasis,1);if(focus==TabBase+i)FocusRing(r,Design::Radius::control);};
+        for(int i=0;i<L.pinned&&i<(int)L.tabs.size();++i){if(drag&&i==sidebarDrag)continue;
+            int at=i;if(drag&&sidebarInsert>=0){if(sidebarInsert<=i&&i<sidebarDrag)at=i+1;else if(sidebarDrag<i&&i<=sidebarInsert)at=i-1;}
+            if(i==liftedIndex){Color(1,.14f);StrokeCorners(R(L.tabs[i]),std::min(Design::Radius::control,L.tabs[i].Height()/2));continue;}
+            draw(i,R(L.tabs[at]),i==menuTab?1.f:Hovered(TabBase+i,hover,now));}
+        if(drag){const auto& o=L.tabs[sidebarDrag];draw(sidebarDrag,{sidebarDragX,sidebarDragY,sidebarDragX+o.right-o.left,sidebarDragY+o.Height()},1);}
+    }
     // The column's own fills and glyphs (the shared toolbar buttons are painted by PaintSideButton).
     void PaintSideColumn(const Sidebar::Layout& L,const std::vector<std::wstring>& titles,int selected,bool editing,int hover,int focus,Motion::Time now,bool overlay){
         namespace SB=Sidebar;namespace K=SB::Look;const bool full=L.mode==SB::Mode::Complete;
@@ -1980,6 +1996,7 @@ public:
         if(full)for(int id:{'B','F','R'}){const auto& b=id=='B'?L.back:id=='F'?L.forward:L.reload;PaintSideButton(id,overlay?R(b):Morph(id,b,now),hover,focus,now);}
         // Address in the column.
         if(full)PaintSideAddress(L,editing,hover,focus,now,labels);
+        PaintEssentials(L,selected,hover,focus,now);
         // Grid B.
         PaintSideGrid(L,hover,focus,now,labels);
         const bool folding=&L==&side&&full;   // « Onglets » 18: what left fades out, the list glides from where it was shown
@@ -1995,8 +2012,8 @@ public:
         // rows at their step otherwise); a drop and a §4 slide already aim at 0.
         if(moving){const bool reduced=!motion||motion->ReducedMotion();for(auto& e:rowShift)if(e.second.Target()!=0)e.second.Set(0,now,stepResponse,reduced);}
         std::vector<float> rowOff(L.tabs.size(),0.f);   // what each row's presented place adds to its laid-out one
-        if(moving){const float pitch=SB::Rows(L.mode).row+SB::Rows(L.mode).gap;for(auto& it:sideFrame.items)if(it.index>=0&&it.index<(int)rowOff.size())rowOff[it.index]=(it.slot-it.index*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);}
-        else for(int i=0;i<(int)rowOff.size();++i)rowOff[i]=RowShift(TabKey(i),now);
+        if(moving){const float pitch=SB::Rows(L.mode).row+SB::Rows(L.mode).gap;for(auto& it:sideFrame.items)if(it.index>=0&&it.index<(int)rowOff.size())rowOff[it.index]=(it.slot-(it.index-L.pinned)*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);}
+        else for(int i=L.pinned;i<(int)rowOff.size();++i)rowOff[i]=RowShift(TabKey(i),now);
         PaintSideSplit(L,selected,now,rowOff,&L==&side);
         auto emptySlot=[&](D2D1_RECT_F r){Color(K::lifted);target->DrawRoundedRectangle(D2D1::RoundedRect({r.left+.5f,r.top+.5f,r.right-.5f,r.bottom-.5f},Design::Radius::control-.5f,Design::Radius::control-.5f),brush,1);};   // Dragged onto the page (split view, « Vue partagée dans la colonne » 3): its place stays empty, a 1 DIP inner outline.
         auto titleOf=[&](int i){return titles[i].empty()?std::wstring(i<(int)sideHome.size()&&sideHome[i]?TR(tab_new):TR(chrome_tab_untitled_tip)):titles[i];};
@@ -2005,12 +2022,12 @@ public:
             const float pitch=SB::Rows(L.mode).row+SB::Rows(L.mode).gap;
             for(auto& it:sideFrame.items)if(it.index<0)DrawSideGhost(L,it,labels);
             for(auto& it:sideFrame.items){const int i=it.index;if(i!=selected||i<0||i>=n||i==liftedIndex||PairShown(L,i,selected))continue;   // the plate first, under every row (not a displayed pair: its own #262626)
-                const float dy=(it.slot-i*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);auto r=L.tabs[i];r.top+=dy;r.bottom=r.top+L.tabs[i].Height()*std::clamp(it.presence,0.f,1.f);PaintSelectionPlate(R(r),it.key,now);}
+                const float dy=(it.slot-(i-L.pinned)*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);auto r=L.tabs[i];r.top+=dy;r.bottom=r.top+L.tabs[i].Height()*std::clamp(it.presence,0.f,1.f);PaintSelectionPlate(R(r),it.key,now);}
             for(auto& it:sideFrame.items){const int i=it.index;if(i<0||i>=n)continue;
                 // The laid-out row (split blocks keep their offsets and insets), moved by what the motion adds: its slot's
                 // distance from rest and the presented scroll; height scaled by its presence.
                 if(rowDrop.pending&&it.key==rowDrop.key){auto& sp=rowShift[it.key];sp.Snap(rowDrop.top-L.tabs[i].top);sp.Throw(0,now,dropResponse,dropDamping,rowDrop.velocity,!motion||motion->ReducedMotion());rowDrop.pending=false;}
-                const float dy=(it.slot-i*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);auto rowFull=L.tabs[i];rowFull.top+=dy;rowFull.bottom+=dy;
+                const float dy=(it.slot-(i-L.pinned)*pitch)-(sideFrame.scroll-L.scroll)+RowShift(it.key,now);auto rowFull=L.tabs[i];rowFull.top+=dy;rowFull.bottom+=dy;
                 auto rowShown=rowFull;rowShown.bottom=rowShown.top+rowFull.Height()*std::clamp(it.presence,0.f,1.f);
                 if(rowFull.bottom<=L.tabsView.top||rowFull.top>=L.tabsView.bottom)continue;
                 if(i==liftedIndex){emptySlot(R(rowFull));continue;}
@@ -2018,10 +2035,10 @@ public:
                 const float fill=DrawSideTab(L,i,title,selected,hover,focus,now,R(rowFull),1.f,labels,&shown,it.opacity,it.fill,true);
                 auto& snap=sideSnapshots[it.key];snap.title=title;snap.favicon=i<(int)favicons.size()?favicons[i]:nullptr;snap.fill=fill;snap.selected=i==selected;}
             for(auto s=sideSnapshots.begin();s!=sideSnapshots.end();){if(std::none_of(sideFrame.items.begin(),sideFrame.items.end(),[&](const Motion::TabItem& i){return i.key==s->first;}))s=sideSnapshots.erase(s);else ++s;}
-            const float dn=(sideFrame.content-n*pitch)-(sideFrame.scroll-L.scroll);newRow.top+=dn;newRow.bottom+=dn;}
+            const float dn=(sideFrame.content-(n-L.pinned)*pitch)-(sideFrame.scroll-L.scroll);newRow.top+=dn;newRow.bottom+=dn;}
         else{const bool reduced=!motion||motion->ReducedMotion();
-            const float step=sidebarDrag>=0&&sidebarDrag<n?L.tabs[sidebarDrag].Height()+SB::Rows(L.mode).gap:0.f;
-            for(int i=0;i<n;++i){
+            const float step=sidebarDrag>=L.pinned&&sidebarDrag<n?L.tabs[sidebarDrag].Height()+SB::Rows(L.mode).gap:0.f;
+            for(int i=L.pinned;i<n;++i){
                 // §1: the rows between the lifted row's place and where it would land step aside by its pitch.
                 float target=0;if(sidebarDrag>=0&&sidebarInsert>=0&&i!=sidebarDrag){if(sidebarInsert<sidebarDrag&&i>=sidebarInsert&&i<sidebarDrag)target=step;else if(sidebarInsert>sidebarDrag&&i>sidebarDrag&&i<=sidebarInsert)target=-step;}
                 auto& sp=rowShift[TabKey(i)];sp.Set(target,now,stepResponse,reduced);
@@ -2042,7 +2059,7 @@ public:
         // Drag (05): the place it leaves stays hollow (30 %), an accent line marks where it lands, the row follows the pointer.
         // Atelier B: drawn after the list's clip and its fades (inside the column's): lifted, it is never cut by the list's
         // edges nor veiled by its fades when it goes up towards the favorites (or down to the tools).
-        if(sidebarDrag>=0&&sidebarDrag<n){
+        if(sidebarDrag>=L.pinned&&sidebarDrag<n){
             if(liftedRow!=sidebarDrag){liftedRow=sidebarDrag;liftGrow.Snap(1);liftGrow.Set(liftScale,now,liftResponse,!motion||motion->ReducedMotion());}
             const auto& o=L.tabs[sidebarDrag];const float k=liftGrow.Value(now),cx=(o.left+o.right)/2,cy=sidebarDragY+o.Height()/2;
             D2D1_MATRIX_3X2_F keep;target->GetTransform(&keep);target->SetTransform(D2D1::Matrix3x2F::Scale(k,k,{cx,cy})*keep);
@@ -2370,6 +2387,21 @@ public:
         if(open<=0)return;
         brush->SetColor(Design::Tone(Design::Surface::piece,open));
         if(Design::TabStrip::Attached())FillOpenTab(r,Design::Vertical::rowBottom);else FillCorners(r,std::min(Design::Radius::field,(r.right-r.left)/2));}
+    // A pinned tab is a tile with its own plate and edge (both strips and the column): the site's icon, larger; the open
+    // one is the piece, ringed in the accent. The corners are the theme's (radius 0: square).
+    void DrawPinTile(int n,D2D1_RECT_F r,float hover,float emphasis,float opacity){
+        const float radius=std::min(Design::Radius::control,(r.right-r.left)/2),h=Motion::Clamp(hover),on=Motion::Clamp(emphasis);
+        const float level=Design::Surface::tabHover+(Design::Surface::tabPress-Design::Surface::tabHover)*h;
+        brush->SetColor(Design::Tone(level,opacity));FillCorners(r,radius);
+        if(on>0){brush->SetColor(Design::Tone(Design::Surface::piece,on*opacity));FillCorners(r,radius);}
+        const auto a=Design::Accent::Get();auto ring=[&](D2D1_COLOR_F c,float w){const float k=w/2;brush->SetColor(c);
+            target->DrawRoundedRectangle(D2D1::RoundedRect({r.left+k,r.top+k,r.right-k,r.bottom-k},std::max(0.f,radius-k),std::max(0.f,radius-k)),brush,w);};
+        ring(Design::Tone(Design::Surface::tabPress,opacity),1);
+        if(on>0)ring(D2D1::ColorF(a.r,a.g,a.b,on*opacity),2);
+        const float x=std::round((r.left+r.right-Design::Size::pinIcon)/2),y=std::round((r.top+r.bottom-Design::Size::pinIcon)/2);
+        const D2D1_RECT_F icon{x,y,x+Design::Size::pinIcon,y+Design::Size::pinIcon};
+        DrawFavicon(n,icon,opacity);DrawHermesMark(n,icon,Design::Tone(on>.5f?Design::Surface::piece:level),opacity);
+    }
     template<class Visible> void DrawTabs(const std::vector<std::wstring>& titles,int selected,int hover,int focus,Visible visible,Motion::Time now){
         namespace TS=Design::TabStrip;const bool keyed=TabKeysValid((int)titles.size());
         auto box2rect=[](Design::Box b){return D2D1::RectF(b.left,b.top,b.right,b.bottom);};
@@ -2400,6 +2432,10 @@ public:
             auto clip=viewport;if(emphasis>0){clip.left-=Design::Piece::join;clip.right+=Design::Piece::join;}
             target->PushAxisAlignedClip(clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if(n==liftedIndex){Color(1,.14f);StrokeCorners(tab,radius);target->PopAxisAlignedClip();return;}
+            if(strip.Pinned(n)){const float over=n==menuTab?1.f:motion?motion->Visual(TabBase+n,now).hover:(hover==TabBase+n?1.f:0.f);
+                DrawPinTile(n,tab,n==dragIndex?1.f:over,emphasis,item.opacity*item.fill);
+                if(keyed){auto& snap=tabSnapshots[item.key];if(n<(int)titles.size())snap.title=titles[n];snap.favicon=n<(int)favicons.size()?favicons[n]:nullptr;snap.hover=1;snap.open=emphasis;snap.selected=n==selected;snap.veil=0;}
+                if(focus==TabBase+n)FocusRing(tab,radius);target->PopAxisAlignedClip();return;}
             const Design::Box box{content.left,content.top,content.right,content.bottom};
             auto close=strip.CloseIn(box);auto title=strip.TitleIn(box);auto favicon=strip.FaviconIn(box);
             const bool closable=strip.Clear(n)&&strip.Closable(n,selected)&&n!=dragIndex;
@@ -2432,6 +2468,9 @@ public:
             if(partial)target->PopAxisAlignedClip();
             target->PopAxisAlignedClip();
         };
+        // The separator between the pinned tiles and the other tabs.
+        if(strip.Sep()>0){const float x=std::round((ShownTab(strip.pinned-1).right+ShownTab(strip.pinned).left)/2),cy=(TS::top+TS::bottom)/2;
+            target->PushAxisAlignedClip(viewport,D2D1_ANTIALIAS_MODE_ALIASED);Color(1,.28f);target->FillRectangle(D2D1::RectF(x,cy-11,x+1,cy+11),brush);target->PopAxisAlignedClip();}
         // Paint the grabbed tab last so it stays above its neighbours.
         for(auto& item:tabFrame.items)if(item.index>=0&&item.index!=dragIndex&&item.index!=selected)drawOne(item);
         for(auto& item:tabFrame.items)if(item.index>=0&&item.index!=dragIndex&&item.index==selected)drawOne(item);

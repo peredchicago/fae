@@ -53,6 +53,7 @@ inline constexpr float control=32, compact=24, icon=16, windowIcon=10;
 inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.h): the bars and menus, the buttons
 // `tab` is the natural (widest) tab of a normal window, `tabWide` of a large one (>= `large`); crowded strips shrink tabs
 // down to `tabMin`, a favicon-only tab, which is also a pinned tab's width.
+inline constexpr float pinTile=46, pinSep=12, pinIcon=20;   // a pinned tab: a tile, apart from the others
 inline constexpr float large=1500, tab=180, tabWide=215, tabPitch=tab+Space::tabGap, closeSlot=24;
 inline constexpr float Tab(float width){return width>=large?tabWide:tab;}
 // The active tab keeps this much while the others shrink: its title stays read.
@@ -303,12 +304,15 @@ struct Strip {
     // The active tab is `wide` (>= tab) when the others are under Size::tabActive; -1: none (or pinned).
     int selected=-1; float wide=Size::tab;
     float Pitch()const{return tab+Space::tabGap;}
-    static constexpr float PinPitch(){return Size::tabMin+Space::tabGap;}
+    static constexpr float PinPitch(){return Size::pinTile+Space::tabGap;}
+    // Room for the separator line between the pinned tiles and the other tabs.
+    float Sep()const{return pinned>0&&pinned<count?Size::pinSep:0.f;}
     bool Pinned(int i)const{return i>=0&&i<pinned;}
-    float X(int i)const{return i<=pinned?PinPitch()*i:PinPitch()*pinned+Pitch()*(i-pinned)+(selected>=pinned&&i>selected?wide-tab:0);}   // content-space start of region i
-    float W(int i)const{return Pinned(i)?Size::tabMin:i==selected?wide:tab;}
+    float X(int i)const{return i<pinned?PinPitch()*i:PinPitch()*pinned+Sep()+Pitch()*(i-pinned)+(selected>=pinned&&i>selected?wide-tab:0);}   // content-space start of region i
+    float W(int i)const{return Pinned(i)?Size::pinTile:i==selected?wide:tab;}
     // The region under content-space x (may be out of 0..count-1).
     int IndexAt(float x)const{const float p=PinPitch()*pinned;if(x<p)return static_cast<int>(std::floor(x/PinPitch()));
+        if(x<p+Sep())return pinned-1;x-=Sep();
         if(selected>=pinned&&x>=X(selected)){if(x<X(selected+1))return selected;x-=wide-tab;}
         return pinned+static_cast<int>(std::floor((x-p)/Pitch()));}
     float Content()const{return X(count);}
@@ -348,8 +352,8 @@ struct Strip {
 inline Strip Layout(float width,int count,int selected,float scroll,float locked=0,int pinned=0){
     Strip s;s.count=std::max(0,count);s.pinned=std::clamp(pinned,0,s.count);s.room=std::floor(Room(width));
     // The others share what the pinned ones leave, as all tabs share the room without them.
-    const int rest=s.count-s.pinned;s.tab=rest<=0?Size::Tab(width):std::clamp(std::floor((Room(width)-s.pinned*Strip::PinPitch())/rest-Space::tabGap),Size::tabFloor,Size::Tab(width));
-    const float left=Room(width)-s.pinned*Strip::PinPitch();float active=Size::tabActive;
+    const int rest=s.count-s.pinned;s.tab=rest<=0?Size::Tab(width):std::clamp(std::floor((Room(width)-s.pinned*Strip::PinPitch()-s.Sep())/rest-Space::tabGap),Size::tabFloor,Size::Tab(width));
+    const float left=Room(width)-s.pinned*Strip::PinPitch()-s.Sep();float active=Size::tabActive;
     // The active tab first takes its own width, the others share what it leaves; when even favicons barely fit, all are equal.
     if(selected>=s.pinned&&selected<s.count){s.selected=selected;
         if(rest>1&&s.tab<Size::tabActive){active=std::clamp(std::floor(left-(rest-1)*(Size::tabTight+Space::tabGap)-Space::tabGap),Size::tabActiveTight,Size::tabActive);
