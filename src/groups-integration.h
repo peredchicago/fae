@@ -270,7 +270,7 @@ void RestoreTabOrder(){
 void FillSessionGroups(BrowserSession::State& state,int own){
     for(auto& [id,g]:tabGroups){
         BrowserSession::TabGroup out;out.colour=g.colour;out.collapsed=g.collapsed;out.name=Utf8(g.name);
-        for(int i=0;i<own&&i<(int)pages.size();++i)if(pages[i]->label==id&&!pages[i]->settingsPage)out.members.push_back(SessionPlace(i));
+        for(int i=0;i<own&&i<(int)pages.size();++i)if(pages[i]->label==id&&!Unkept(*pages[i]))out.members.push_back(SessionPlace(i));
         if(!out.members.empty())state.tabGroups.push_back(std::move(out));
     }
 }

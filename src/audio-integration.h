@@ -223,11 +223,11 @@ bool AudioPageMessage(const std::shared_ptr<Tab>& t,const std::wstring& message,
     return true;
 }
 void AudioSiteChanged(const std::shared_ptr<Tab>& t){
-    if(!t||t->closed)return;const auto site=AU::SiteKey(t->uri);
+    if(!t||t->closed||InPrivateJar(t))return;const auto site=AU::SiteKey(t->uri);
     if(site!=t->audio.site){t->audio.SiteChanged(site,NativeChrome::Motion::Now());RefreshAudio();}
 }
 void AudioAudibleChanged(const std::shared_ptr<Tab>& t){
-    if(!t||t->closed||!t->view.p)return;Com<ICoreWebView2_8> v8;BOOL audible=FALSE,muted=FALSE;
+    if(!t||t->closed||!t->view.p||InPrivateJar(t))return;Com<ICoreWebView2_8> v8;BOOL audible=FALSE,muted=FALSE;
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_8,(void**)&v8.p))||!v8.p)return;
     v8->get_IsDocumentPlayingAudio(&audible);v8->get_IsMuted(&muted);
     if(audible)t->quietAt=1;else if(t->quietAt==1)t->quietAt=t->shown?0:GetTickCount64();   // src/tab-memory.h: it stopped out of sight

@@ -37,12 +37,24 @@ void HomeExtrasSave() { if (!smoke && !privateWindow) ProfileStore::WriteAtomic(
 void HomeExtrasSay(const wchar_t* message);   // the toast (main.cpp, with the others)
 void HomeExtrasPush();
 void HomeExtrasAlarm();
+// A Windows alarm file played by name: MessageBeep's "Asterisk" is silent in many sound schemes. winmm bound at run time.
+void HomeExtrasSound() {
+    static const auto play = [] { HMODULE m = LoadLibraryExW(L"winmm.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return m ? (BOOL(WINAPI*)(LPCWSTR, HMODULE, DWORD))(void*)GetProcAddress(m, "PlaySoundW") : nullptr; }();
+    wchar_t dir[MAX_PATH]{}; const UINT n = GetWindowsDirectoryW(dir, MAX_PATH);
+    bool ok = false;
+    if (play && n && n < MAX_PATH) for (const wchar_t* file : {L"\\Media\\Alarm01.wav", L"\\Media\\Windows Notify System Generic.wav"})
+        if ((ok = play((std::wstring(dir) + file).c_str(), nullptr, 0x00020000 /*SND_FILENAME*/ | 0x0001 /*SND_ASYNC*/ | 0x0002 /*SND_NODEFAULT*/) != FALSE)) break;
+    if (!ok) ok = MessageBeep(MB_OK) != FALSE;
+    Log(ok ? L"HOME alarm sound played" : L"HOME alarm sound failed");
+}
+
 // What just ended is saved, heard and shown, once: whoever settles first writes it down.
 void HomeExtrasSettle() {
     HX::State& s = HomeExtrasState();
     const HX::Ended e = HX::Settle(s, HomeExtrasNow());
     if (!e.timer && !e.pomodoro) return;
-    HomeExtrasSave(); MessageBeep(MB_ICONASTERISK);
+    HomeExtrasSave(); HomeExtrasSound();
     HomeExtrasSay(e.timer ? TR(home_timer_ended) : s.phase == HX::Work ? TR(home_break_ended) : TR(home_work_ended));
     if (GetForegroundWindow() != window) FlashWindow(window, TRUE);
     Log(e.timer ? L"HOME countdown ended" : L"HOME pomodoro period ended");

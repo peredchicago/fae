@@ -1519,7 +1519,7 @@ void VaultCaptureEvent(const std::shared_ptr<Tab>& t,std::wstring json){
     struct WipeOnExit{std::wstring& m;~WipeOnExit(){Wipe(m);}} wipeJson{json};
     if(halted||!t||t->closed||json.size()>8192)return;
     {std::wstring name;if(!Vault::JsonStringAt(json,Vault::JsonMemberAt(json,Vault::JsonRoot(json),L"name"),name)||name!=Vault::CaptureBindingName)return;}   // #121: the forms world's binding is not a capture (src/forms-integration.h)
-    if(!VaultCaptureWanted()||smoke)return;   // inactive / private / « Mots de passe » off (F4): nothing kept
+    if(!VaultCaptureWanted()||InPrivateJar(t)||smoke)return;   // inactive / private / « Mots de passe » off (F4): nothing kept
     Vault::CaptureMessage m;
     if(!Vault::ParseCaptureEvent(json,m)){Log(L"VAULT capture ignored: not a capture of a secure, non-opaque document");return;}
     const std::wstring top=Vault::CanonicalOrigin(EngineSource(t));
@@ -1609,7 +1609,7 @@ void VaultResume(const std::shared_ptr<Tab>& tab,const std::wstring& session){
     auto done=Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,HRESULT,LPCWSTR>([](HRESULT,LPCWSTR)->HRESULT{return S_OK;});v11->CallDevToolsProtocolMethodForSession(session.c_str(),L"Runtime.runIfWaitingForDebugger",L"{}",done);done->Release();
 }
 void VaultCaptureInstall(const std::shared_ptr<Tab>& t,const PopupHost::RequestPtr& popup){
-    if(!VaultCaptureWanted()||!t||!t->view.p||vaultScriptIds.count(t->serial))return;
+    if(!VaultCaptureWanted()||InPrivateJar(t)||!t||!t->view.p||vaultScriptIds.count(t->serial))return;
     const EngineTab weak(t);EventRegistrationToken token{};
     auto receive=[&](const wchar_t* event,std::function<void(const std::shared_ptr<Tab>&,std::wstring,std::wstring)> f){
         Com<ICoreWebView2DevToolsProtocolEventReceiver> r;if(FAILED(t->view->GetDevToolsProtocolEventReceiver(event,&r.p))||!r.p)return false;

@@ -85,6 +85,7 @@ void FormsCall(const std::shared_ptr<Tab>& t, const wchar_t* method, const std::
 }
 // P16: its own world and binding, the tab's own session only (no frame auto-attach: the vault capture's stays as it is).
 void FormsInstall(const std::shared_ptr<Tab>& t, const PopupHost::RequestPtr& popup) {
+    if (InPrivateJar(t)) return;   // no form entry read or kept
     if (!FormsWanted() || !t || !t->view.p || formsInstalled.count(t->serial)) return;
     const EngineTab weak(t);
     auto receive = [&](const wchar_t* event, std::function<void(const std::shared_ptr<Tab>&, std::wstring, std::wstring)> f) {
