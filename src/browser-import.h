@@ -596,6 +596,18 @@ inline std::vector<Source> DiscoverChromium(const Roots& roots, Browser b) {
     for (const std::wstring& root : ChromiumRoots(roots, b)) { auto v = DiscoverChromiumIn(root, b); if (!v.empty()) return v; }
     return {};
 }
+// `--import-brave`: « Default », else the profile « Local State » says was used last, else the first one found.
+inline std::optional<Source> MainProfile(const std::vector<Source>& all, Browser b) {
+    const Source* first = nullptr;
+    for (const auto& s : all) if (s.browser == b) { if (s.isDefault) return s; if (!first) first = &s; }
+    if (!first) return std::nullopt;
+    std::string bytes; StrictJson::Value doc; StrictJson::Limits limits; limits.maxBytes = Bound::jsonBytes; limits.allowBom = true;
+    if (ReadFileBounded(first->root + L"\\Local State", Bound::jsonBytes, bytes) == Failure::None && StrictJson::Parse(bytes, doc, nullptr, limits) && doc.IsObject())
+        if (const auto* profile = doc.Get("profile"); profile && profile->IsObject())
+            if (const auto* last = profile->Get("last_used"); last && last->IsString())
+                for (const auto& s : all) if (s.browser == b && s.profile == Widen(last->string)) return s;
+    return *first;
+}
 // profiles.ini (metadata: names and folders). Only relative profiles that stay inside the Firefox folder.
 inline std::vector<Source> DiscoverFirefox(const Roots& roots) {
     std::vector<Source> out; const std::wstring root = FirefoxRoot(roots);
@@ -866,7 +878,37 @@ inline Bookmarks_ ParseChromiumBookmarks(const std::string& bytes) {
     return r;
 }
 
+// How « already there » is told apart. A separator is a separator whatever its address: HTML keeps only <HR>.
+inline std::wstring LineKey(const std::wstring& url) { return Bookmarks::UrlKey(Bookmarks::IsSeparator(url) ? std::wstring(Bookmarks::SeparatorUrl) : url); }
 // ---- HTML bookmark file (Netscape format) ----------------------------------------------------------------
+// The export: the bar and « other » marked as browsers mark them, so ParseHtmlBookmarks puts them back.
+inline std::string ExportHtmlBookmarks(const Bookmarks::Store& s) {
+    const auto escape = [](const std::wstring& w) {
+        std::wstring out;
+        for (std::size_t i = 0; i < w.size(); ++i) {
+            const wchar_t c = w[i];
+            if (c == L'&') out += L"&amp;"; else if (c == L'<') out += L"&lt;"; else if (c == L'>') out += L"&gt;"; else if (c == L'"') out += L"&quot;";
+            else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) { out += c; out += w[++i]; }
+            else if (c >= 0xD800 && c <= 0xDFFF) out += static_cast<wchar_t>(0xFFFD);   // a lone surrogate has no UTF-8 form
+            else out += c;
+        }
+        return NativeChrome::Downloads::ToUtf8(out);
+    };
+    std::string out = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n";
+    const std::function<void(Bookmarks::Id, std::size_t, const char*)> node = [&](Bookmarks::Id id, std::size_t depth, const char* mark) {
+        const Bookmarks::Node* n = s.Find(id); if (!n || depth > Bookmarks::Store::MaxDepth) return;
+        const std::string pad(depth * 4, ' '), date = std::to_string(n->added / 1000);
+        if (n->kind == Bookmarks::Kind::Folder) {
+            out += pad + "<DT><H3 ADD_DATE=\"" + date + "\"" + mark + ">" + escape(n->title) + "</H3>\n" + pad + "<DL><p>\n";
+            for (auto c : n->children) node(c, depth + 1, "");
+            out += pad + "</DL><p>\n";
+        } else if (Bookmarks::IsSeparator(*n)) out += pad + "<HR>\n";
+        else out += pad + "<DT><A HREF=\"" + escape(n->url) + "\" ADD_DATE=\"" + date + "\">" + escape(n->title) + "</A>\n";
+    };
+    node(Bookmarks::BarRoot, 1, " PERSONAL_TOOLBAR_FOLDER=\"true\"");
+    if (!s.Root(Bookmarks::OtherRoot).children.empty()) node(Bookmarks::OtherRoot, 1, " UNFILED_BOOKMARKS_FOLDER=\"true\"");
+    return out + "</DL><p>\n";
+}
 // A text tokenizer: tags and entities only, nothing is ever rendered or executed. Unknown tags are ignored.
 namespace Html {
 inline std::wstring Decode(const std::wstring& s) {
@@ -1255,7 +1297,7 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
     std::map<std::wstring, std::vector<BM::Id>> folders; std::map<std::wstring, std::size_t> links;
     for (BM::Id id : s.Find(dest)->children) {
         const BM::Node* n = s.Find(id);
-        if (n->kind == BM::Kind::Folder) folders[n->title].push_back(id); else ++links[BM::UrlKey(n->url)];
+        if (n->kind == BM::Kind::Folder) folders[n->title].push_back(id); else ++links[LineKey(n->url)];
     }
     std::map<std::wstring, std::size_t> folderSeen, linkSeen;
     for (const Item& it : items) {
@@ -1282,7 +1324,7 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
             continue;
         }
         if (!BM::Admissible(it.url)) { ++c.unsupported; continue; }
-        const std::wstring key = BM::UrlKey(it.url);
+        const std::wstring key = LineKey(it.url);
         const bool line = BM::IsSeparator(it.url);   // kept in place, not counted as a bookmark
         if (++linkSeen[key] <= links[key]) { if (!line) ++c.present; continue; }
         if (s.Add(dest, BM::End, it.title, it.url, it.added > 0 ? Clamp(it.added, now) : now) == BM::NoId) ++c.full; else if (!line) ++c.imported;
@@ -1323,12 +1365,12 @@ inline bool Covers(const Bookmarks::Store& s, Bookmarks::Id id, const std::vecto
     if (!n || n->kind != Bookmarks::Kind::Folder) return false;
     std::map<std::wstring, std::size_t> links;
     std::map<std::wstring, std::vector<const Item*>> folders;
-    for (const Item& it : items) { if (it.folder) folders[it.title].push_back(&it); else ++links[Bookmarks::UrlKey(it.url)]; }
+    for (const Item& it : items) { if (it.folder) folders[it.title].push_back(&it); else ++links[LineKey(it.url)]; }
     for (Bookmarks::Id k : n->children) {
         if (budget == 0) return false;
         --budget;
         const Bookmarks::Node* c = s.Find(k);
-        if (c->kind != Bookmarks::Kind::Folder) { auto& left = links[Bookmarks::UrlKey(c->url)]; if (left == 0) return false; --left; continue; }
+        if (c->kind != Bookmarks::Kind::Folder) { auto& left = links[LineKey(c->url)]; if (left == 0) return false; --left; continue; }
         auto& same = folders[c->title]; bool matched = false;
         for (auto& f : same) if (f && Covers(s, k, f->children, budget)) { f = nullptr; matched = true; break; }
         if (!matched) return false;
@@ -1403,12 +1445,12 @@ inline void MigrateLegacy(Bookmarks::Store& s, FolderMap& map, const std::string
         std::vector<const Item*> wantFolders;   // this file's unmarked top-level folders, in order
         for (const Item& r : roots) {   // marked roots were handled above (their own old folders); here the unmarked entries
             if (RoleOf(r.key) != RootRole::None) continue;
-            if (r.folder) wantFolders.push_back(&r); else if (BM::Admissible(r.url)) ++wantLinks[BM::UrlKey(r.url)];
+            if (r.folder) wantFolders.push_back(&r); else if (BM::Admissible(r.url)) ++wantLinks[LineKey(r.url)];
         }
         // Links: by address and count. Folders: each source folder takes the ONE group folder of its title holding its
         // content (a title alone never moves a folder); unproven same-titled folders stay.
         std::set<BM::Id> moving;
-        for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Link) { auto& want = wantLinks[BM::UrlKey(n->url)]; if (want) { --want; moving.insert(k); } } }
+        for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Link) { auto& want = wantLinks[LineKey(n->url)]; if (want) { --want; moving.insert(k); } } }
         for (const Item* f : wantFolders) {
             std::vector<BM::Id> same;
             for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Folder && n->title == f->title && !moving.count(k)) same.push_back(k); }
