@@ -317,6 +317,7 @@ void WorkspaceShown() {
     chrome.tabMotion.Settle(); motion.selection.Settle();
     SyncBookmarkChrome(); DownloadsChanged(); UpdateDownloadIcon(false); historyPage.Changed();
     if (current >= 0 && current < static_cast<int>(pages.size())) { KeepContentTransition keep; Select(current); } else { Layout(); Update(); }   // the profile's own tab: under its switch transition
+    HomeExtrasResume(); HomeExtrasPush();   // this profile's timers ring again
     InvalidateRect(window, nullptr, FALSE); PumpModal();
     if (!pendingDownloads.empty()) PostMessageW(window, DownloadAskMessage, 0, 0);   // its save dialogs waited while it was hidden
 }

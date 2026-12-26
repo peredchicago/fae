@@ -110,20 +110,28 @@ void HomeExtrasArrived(LPARAM l) {
 bool HomeExtrasCopyWallpaper(const std::wstring& from) {
     const std::wstring temp = HomeExtrasWallpaper() + L".tmp"; bool ok = false;
     {   // every WIC object released (the file closed) before the rename
-    Com<IWICImagingFactory> f; Com<IWICBitmapDecoder> d; Com<IWICBitmapFrameDecode> frame; Com<IWICBitmapScaler> scaler; Com<IWICFormatConverter> rgb;
+    Com<IWICImagingFactory> f; Com<IWICBitmapDecoder> d; Com<IWICBitmapFrameDecode> frame; Com<IWICBitmapScaler> scaler; Com<IWICFormatConverter> rgb; Com<IWICBitmapFlipRotator> turn;
+    int orientation = 1; Com<IWICMetadataQueryReader> exif;
     Com<IWICStream> out; Com<IWICBitmapEncoder> enc; Com<IWICBitmapFrameEncode> page;
     UINT w = 0, hgt = 0;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f.p)))
         || FAILED(f->CreateDecoderFromFilename(from.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &d.p))
         || FAILED(d->GetFrame(0, &frame.p)) || FAILED(frame->GetSize(&w, &hgt)) || !w || !hgt) return false;
     const double k = std::min(1.0, 2560.0 / std::max(w, hgt)); const UINT nw = std::max(1u, (UINT)(w * k)), nh = std::max(1u, (UINT)(hgt * k));
+    if (SUCCEEDED(frame->GetMetadataQueryReader(&exif.p))) {   // phone photos: the EXIF turn is lost by re-encoding
+        PROPVARIANT value; PropVariantInit(&value);
+        for (const wchar_t* name : {L"/app1/ifd/{ushort=274}", L"/ifd/{ushort=274}"})
+            if (SUCCEEDED(exif->GetMetadataByName(name, &value))) { if (value.vt == VT_UI2) orientation = value.uiVal; PropVariantClear(&value); break; }
+    }
+    const bool side = orientation >= 5 && orientation <= 8;
     WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
     ok = SUCCEEDED(f->CreateBitmapScaler(&scaler.p)) && SUCCEEDED(scaler->Initialize(frame.p, nw, nh, WICBitmapInterpolationModeFant))
         && SUCCEEDED(f->CreateFormatConverter(&rgb.p)) && SUCCEEDED(rgb->Initialize(scaler.p, format, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))
+        && SUCCEEDED(f->CreateBitmapFlipRotator(&turn.p)) && SUCCEEDED(turn->Initialize(rgb.p, NativeChrome::Downloads::Thumbnails::Upright(orientation)))
         && SUCCEEDED(f->CreateStream(&out.p)) && SUCCEEDED(out->InitializeFromFilename(temp.c_str(), GENERIC_WRITE))
         && SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &enc.p)) && SUCCEEDED(enc->Initialize(out.p, WICBitmapEncoderNoCache))
-        && SUCCEEDED(enc->CreateNewFrame(&page.p, nullptr)) && SUCCEEDED(page->Initialize(nullptr)) && SUCCEEDED(page->SetSize(nw, nh))
-        && SUCCEEDED(page->SetPixelFormat(&format)) && SUCCEEDED(page->WriteSource(rgb.p, nullptr)) && SUCCEEDED(page->Commit()) && SUCCEEDED(enc->Commit());
+        && SUCCEEDED(enc->CreateNewFrame(&page.p, nullptr)) && SUCCEEDED(page->Initialize(nullptr)) && SUCCEEDED(page->SetSize(side ? nh : nw, side ? nw : nh))
+        && SUCCEEDED(page->SetPixelFormat(&format)) && SUCCEEDED(page->WriteSource(turn.p, nullptr)) && SUCCEEDED(page->Commit()) && SUCCEEDED(enc->Commit());
     }
     ok = ok && MoveFileExW(temp.c_str(), HomeExtrasWallpaper().c_str(), MOVEFILE_REPLACE_EXISTING);
     if (!ok) DeleteFileW(temp.c_str());
