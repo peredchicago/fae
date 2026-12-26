@@ -2018,11 +2018,11 @@ std::wstring AsciiHomeDocument(){
     // i18n-exempt-end
     const std::wstring nonce=HomeNonce();if(nonce.empty()||HomeToken().empty())return L"";   // no script (the system RNG failed): nothing would draw; « Calme » instead
     const std::wstring csp=L"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; script-src 'nonce-"+nonce+L"'";
-    const std::wstring config=L"{\"token\":"+HomeJs(HomeToken())+L",\"reduce\":"+(motion.ReducedMotion()?L"true":L"false")+L",\"away\":"+(motionMinimized?L"true":L"false")+L"}";   // i18n-exempt: JSON
+    const std::wstring config=L"{\"token\":"+HomeJs(HomeToken())+L",\"reduce\":"+(motion.ReducedMotion()||HomeExtrasHasWallpaper()?L"true":L"false")/* over a wallpaper the drawing is hidden: it rests */+L",\"away\":"+(motionMinimized?L"true":L"false")+L",\"pal\":"+HomeAsciiInks()+L"}";   // i18n-exempt: JSON
     std::wstring html=page;
     auto fill=[&html](const wchar_t* field,const std::wstring& value){const std::wstring key=std::wstring(L"{{")+field+L"}}";   // i18n-exempt: template fields
         for(size_t at=html.find(key);at!=std::wstring::npos;at=html.find(key,at+value.size()))html.replace(at,key.size(),value);};
-    fill(L"PIECE",HomeExtrasHasWallpaper()?std::wstring(L"#000000"):PieceHex()); /* over a wallpaper the canvas is black and blended (extras.css) */fill(L"LANG",I18n::Current()==I18n::Locale::En?L"en":L"fr");fill(L"TITLE",HtmlEscape(TR(tab_new)));fill(L"CSP",csp);   // i18n-exempt: template fields
+    fill(L"PIECE",PieceHex());fill(L"LANG",I18n::Current()==I18n::Locale::En?L"en":L"fr");fill(L"TITLE",HtmlEscape(TR(tab_new)));fill(L"CSP",csp);   // i18n-exempt: template fields
     // The field's hint names the search engine, as short as the mock-up's (the full « search or type an address » is cut
     // in a 342 px field at 1180 px); its accessible name says both.
     const auto engine=BrowserSettings::Info(settings.engine);
@@ -2034,13 +2034,13 @@ std::wstring AsciiHomeDocument(){
 // and stops drawing while the window is minimised: WebView2 keeps such a page « visible » (no visibilitychange; measured
 // 27 frames a second, ~40 % of a core, in a minimised window), unlike a tab in the background, which is hidden.
 void HomeTell(){
-    const std::wstring script=std::wstring(L"window.faeHome&&faeHome({reduce:")+(motion.ReducedMotion()?L"true":L"false")+L",away:"+(motionMinimized?L"true":L"false")+L"})";   // i18n-exempt: script
+    const std::wstring script=std::wstring(L"window.faeHome&&faeHome({reduce:")+(motion.ReducedMotion()||HomeExtrasHasWallpaper()?L"true":L"false")+L",away:"+(motionMinimized?L"true":L"false")+L"})";   // i18n-exempt: script
     for(const auto& t:pages)if(t&&!t->closed&&t->home&&t->view.p)t->view->ExecuteScript(script.c_str(),nullptr);
 }
 std::wstring HomeDocument(){
     homeTiles.serials.erase(std::remove_if(homeTiles.serials.begin(),homeTiles.serials.end(),[](unsigned s){return std::none_of(pages.begin(),pages.end(),[s](const std::shared_ptr<Tab>& t){return t->serial==s;});}),homeTiles.serials.end());
     if(settings.newTabPage==BrowserSettings::NewTabPage::Custom)return HomeExtrasInject(HomeHtml()); // an open home tab under « Page personnalisée »
-    if(settings.newTabPage==BrowserSettings::NewTabPage::Ascii)if(auto ascii=AsciiHomeDocument();!ascii.empty())return HomeExtrasInject(std::move(ascii));
+    if(settings.newTabPage==BrowserSettings::NewTabPage::Ascii)if(auto ascii=AsciiHomeDocument();!ascii.empty()){if(const size_t at=ascii.rfind(L"</body>");at!=std::wstring::npos)ascii.insert(at,HomeAsciiStyle());return HomeExtrasInject(std::move(ascii));}
     const bool en=I18n::Current()==I18n::Locale::En;
     // The greeting, the time and the date as the script writes them (24 h; « samedi 19 décembre » / « Saturday, December 19 »).
     SYSTEMTIME now{};GetLocalTime(&now);wchar_t hm[8];swprintf(hm,8,L"%02u:%02u",(unsigned)now.wHour,(unsigned)now.wMinute);
@@ -3936,7 +3936,7 @@ void SettingChanged(BrowserSettings::Change change){
     case Change::UiDirection:ApplyDirection();forcedLayout=-1;if(!LayoutWaitsForDrawers())SwitchLayoutNow();   // « Disposition » sets the direction and the tabs' place together
         BookmarksChanged();settingsDrawer.Changed();Log(L"SETTINGS layout "+std::wstring(settings.direction==BrowserSettings::Direction::Classic?L"classic":settings.direction==BrowserSettings::Direction::Frameless?L"frameless":L"rail")+L", tabs "+BrowserSettings::Info(settings.tabsPosition).label);break;
     case Change::AddressWidth:ApplyDirection();settingsDrawer.Changed();Log(settings.addressFullWidth?L"SETTINGS address bar full width":L"SETTINGS address bar centered");break;
-    case Change::ColorTheme:ApplyDirection();settingsDrawer.Changed();Log(L"SETTINGS colors "+std::to_wstring(settings.colorTheme));break;
+    case Change::ColorTheme:ApplyDirection();RefreshHomeTabs();settingsDrawer.Changed();Log(L"SETTINGS colors "+std::to_wstring(settings.colorTheme));break;
     case Change::Plume:ApplyPlume(true);break;
     case Change::Performance:ApplyPerformance();break;
     case Change::GrayscaleText:Log(settings.grayscaleText?L"SETTINGS grayscale text on: applies at next launch":L"SETTINGS grayscale text off: applies at next launch");break;

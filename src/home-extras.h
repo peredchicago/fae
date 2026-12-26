@@ -88,7 +88,7 @@ inline bool Set(State& s, const std::string& key, const std::string& value) {
     auto flag = [&](bool& field) { if (value != "0" && value != "1") return false; field = value == "1"; return true; };
     // A duration changed by hand starts that clock afresh.
     auto seconds = [&](int& field, Clock& c, bool current) { const int was = field; if (!num(field, 1, MaxSeconds)) return false; if (current && was != field) c = Clock{}; return true; };
-    if (key == "dim") return num(s.dim, 0, 90);
+    if (key == "dim") return num(s.dim, 0, 80);
     if (key == "blur") return num(s.blur, 0, 40);
     if (key == "weather") return flag(s.weather);
     if (key == "timer") { if (!flag(s.timer)) return false; if (!s.timer) s.countdown = Clock{}; return true; }

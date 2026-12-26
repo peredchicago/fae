@@ -429,6 +429,11 @@ std::optional<ChromeTheme::Rgb> AverageImage(const std::wstring& path){
     if(conv)conv->Release();if(frame)frame->Release();if(dec)dec->Release();wic->Release();return out;
 }
 std::wstring ThemeName(){return themeActive?activeTheme.name:L"";}
+void RefreshHomeTabs();
+std::optional<NativeChrome::Design::Rgb> HomeThemeInk(const char* key){
+    if(userLookActive)if(const auto it=userLook.colors.find(key);it!=userLook.colors.end())return NativeChrome::Design::Rgb{it->second.r,it->second.g,it->second.b};
+    return std::nullopt;
+}
 // Builds the look from what is active and lays it on the interface (every surface reads it at its next paint).
 void ApplyLook(){
     namespace Dz=NativeChrome::Design;
@@ -441,6 +446,7 @@ void ApplyLook(){
     chrome.DropFade();if(address)InvalidateRect(address,nullptr,TRUE);
     if(window){DeleteObject(paper);paper=CreateSolidBrush(BG());SetClassLongPtrW(window,GCLP_HBRBACKGROUND,(LONG_PTR)paper);}
     RefreshTools();InvalidateRect(window,nullptr,FALSE);settingsDrawer.ExtensionsChanged();
+    RefreshHomeTabs();   // the home page follows the theme at once
 }
 bool LoadThemeFolder(const std::wstring& folder,ChromeTheme::Theme& out){EP::Manifest m;std::string error;return !folder.empty()&&EP::ReadManifest(folder,m,error)&&ChromeTheme::ReadTheme(folder,m,ExtensionLanguage(),out);}
 void SetTheme(const std::wstring& folder){
