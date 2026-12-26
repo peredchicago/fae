@@ -1,0 +1,45 @@
+/* Home extras: ALL their look is here. Values come from the theme (set on :root by extras.js: --fx-*). */
+#fx{font:13px/1.4 var(--fx-font);color:var(--fx-text);letter-spacing:normal}
+#fx *{box-sizing:border-box;margin:0;font:inherit}
+#fx [hidden]{display:none!important}
+
+/* wallpaper, behind the page */
+.fx-has-wall{background:var(--fx-bg)!important}
+.fx-has-wall body{background:transparent!important}
+.fx-has-wall #champ{mix-blend-mode:screen}              /* ASCII: its canvas is black then, only the drawing shows */
+.fx-has-wall .recherche{background:var(--fx-bg)!important}
+#fx-wall{position:fixed;inset:0;z-index:-1;overflow:hidden}
+#fx-wall img{position:absolute;object-fit:cover}
+#fx-wall div{position:absolute;inset:0;background:#000}
+
+/* widgets */
+#fx-widgets{position:fixed;top:16px;right:16px;z-index:3;display:flex;flex-direction:column;gap:8px;width:220px;max-height:calc(100vh - 80px);overflow:auto}
+.fx-card{background:var(--fx-bg);border:1px solid var(--fx-line);border-radius:var(--fx-rp);padding:12px}
+.fx-head{display:flex;justify-content:space-between;gap:8px;color:var(--fx-label);font-size:12px}
+.fx-big{font-size:28px!important;font-variant-numeric:tabular-nums;margin:4px 0 8px!important}
+.fx-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.fx-card.fx-done{border-color:var(--fx-accent)}
+.fx-done .fx-big{color:var(--fx-accent)}
+
+#fx button{background:var(--fx-field);color:var(--fx-text);border:0;border-radius:var(--fx-r);padding:5px 10px;cursor:pointer}
+#fx button:hover{background:var(--fx-hover)}
+#fx button.fx-main{background:var(--fx-accent);color:var(--fx-bg)}
+#fx :focus-visible{outline:2px solid var(--fx-state);outline-offset:1px}
+
+/* cog, bottom right */
+#fx #fx-cog{position:fixed;right:16px;bottom:16px;z-index:4;width:34px;height:34px;padding:8px;background:var(--fx-bg);border:1px solid var(--fx-line);color:var(--fx-label)}
+#fx-cog svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}
+
+/* settings panel */
+#fx-panel{position:fixed;right:16px;bottom:58px;z-index:5;width:320px;max-height:calc(100vh - 74px);overflow:auto;background:var(--fx-bg);border:1px solid var(--fx-line);border-radius:var(--fx-rp);padding:14px 12px;box-shadow:0 12px 40px #0008;color-scheme:dark}
+#fx-panel h2{font-size:15px;margin-bottom:8px}
+#fx-panel h3{font-size:12px;color:var(--fx-label);margin:14px 0 6px}
+#fx-panel label{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:30px}
+#fx-panel input[type=range]{width:160px;accent-color:var(--fx-state)}
+#fx-panel input[type=checkbox]{width:16px;height:16px;accent-color:var(--fx-state)}
+#fx-panel input[type=text],#fx-panel input[type=number]{background:var(--fx-field);color:var(--fx-text);border:1px solid var(--fx-line);border-radius:var(--fx-r);padding:4px 6px;min-width:0}
+#fx-panel input[type=text]{flex:1}
+#fx-panel input[type=number]{width:52px}
+.fx-note{color:var(--fx-label);font-size:12px;margin-top:4px!important}
+#fx-places button{display:block;width:100%;text-align:left;margin-top:4px}
+@media (max-width:640px){#fx-widgets{width:170px}}

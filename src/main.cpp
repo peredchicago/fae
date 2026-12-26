@@ -40,6 +40,7 @@
 #include "address-popup.h"
 #include "modal.h"
 #include "settings-panel.h"
+#include "home-extras.h"   // home page wallpaper and widgets (state)
 #include "ui-language.h" // browser-wide interface language: read once at startup, saved from Réglages › Langue
 #include "context-menu.h"
 #include "accessibility.h"
@@ -1979,11 +1980,13 @@ std::wstring HomeNonce(){
     unsigned char b[16]{};if(!Vault::Sys::Random()||!BCRYPT_SUCCESS(Vault::Sys::Random()(nullptr,b,sizeof b,BCRYPT_USE_SYSTEM_PREFERRED_RNG)))return L"";
     static const wchar_t* x=L"0123456789abcdef";std::wstring r;for(unsigned char c:b){r+=x[c>>4];r+=x[c&15];}return r;
 }
-// The search field's message: « fae-home:<token>:search:<text> ». The token is drawn once per process and written only
+// The search field's message: « fae-home:<token>:search:<text> » (the extras: « fae-home:<token>:x:… »). The token is drawn once per process and written only
 // into the home documents (« ASCII », « Calme »), so no other page can send it; the message is still taken only from a home tab.
 const std::wstring& HomeToken(){static const std::wstring token=HomeNonce();return token;}
+void HomeExtrasCommand(const std::shared_ptr<Tab>& t,const std::wstring& payload);
 bool HomePageMessage(const std::shared_ptr<Tab>& t,const std::wstring& source,const std::wstring& message){
     if(HomeToken().empty())return false;
+    if(std::wstring payload;HomeExtras::Gate(HomeToken(),t&&t->home,source,message,payload)){HomeExtrasCommand(t,payload);return true;}
     const std::wstring head=L"fae-home:"+HomeToken()+L":search:";
     if(message.compare(0,head.size(),head)!=0)return false;
     if(!t||!t->home||source!=L"about:blank")return true; // not from a « Calme » page: dropped
@@ -1996,6 +1999,7 @@ bool HomePageMessage(const std::shared_ptr<Tab>& t,const std::wstring& source,co
 // The bookmarks the dock shows first, as (address, name): the bar's links, then the links inside its folders and
 // « Autres favoris » (defined with the bookmarks).
 std::vector<std::pair<std::wstring,std::wstring>> HomeFavorites();
+#include "home-extras-integration.h"   // wallpaper, widgets, cog
 // ---- « ASCII » new tab page (the default) ------------------------------------------------------------
 // The finished drawing, shipped as
 // assets/home/ascii.html and filled here: language, title, a CSP allowing nothing but its one script (by a nonce drawn
@@ -2013,12 +2017,12 @@ std::wstring AsciiHomeDocument(){
         const auto uri=DataUri(base+L"\\assets\\fonts\\"+file,L"font/ttf",256*1024);if(!uri.empty())f+=std::wstring(L"@font-face{font-family:\"")+family+L"\";src:url("+uri+L") format(\"truetype\");font-display:block}";}return f;}();
     // i18n-exempt-end
     const std::wstring nonce=HomeNonce();if(nonce.empty()||HomeToken().empty())return L"";   // no script (the system RNG failed): nothing would draw; « Calme » instead
-    const std::wstring csp=L"default-src 'none'; font-src data:; style-src 'unsafe-inline'; form-action 'none'; script-src 'nonce-"+nonce+L"'";
+    const std::wstring csp=L"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none'; script-src 'nonce-"+nonce+L"'";
     const std::wstring config=L"{\"token\":"+HomeJs(HomeToken())+L",\"reduce\":"+(motion.ReducedMotion()?L"true":L"false")+L",\"away\":"+(motionMinimized?L"true":L"false")+L"}";   // i18n-exempt: JSON
     std::wstring html=page;
     auto fill=[&html](const wchar_t* field,const std::wstring& value){const std::wstring key=std::wstring(L"{{")+field+L"}}";   // i18n-exempt: template fields
         for(size_t at=html.find(key);at!=std::wstring::npos;at=html.find(key,at+value.size()))html.replace(at,key.size(),value);};
-    fill(L"PIECE",PieceHex());fill(L"LANG",I18n::Current()==I18n::Locale::En?L"en":L"fr");fill(L"TITLE",HtmlEscape(TR(tab_new)));fill(L"CSP",csp);   // i18n-exempt: template fields
+    fill(L"PIECE",HomeExtrasHasWallpaper()?std::wstring(L"#000000"):PieceHex()); /* over a wallpaper the canvas is black and blended (extras.css) */fill(L"LANG",I18n::Current()==I18n::Locale::En?L"en":L"fr");fill(L"TITLE",HtmlEscape(TR(tab_new)));fill(L"CSP",csp);   // i18n-exempt: template fields
     // The field's hint names the search engine, as short as the mock-up's (the full « search or type an address » is cut
     // in a 342 px field at 1180 px); its accessible name says both.
     const auto engine=BrowserSettings::Info(settings.engine);
@@ -2035,8 +2039,8 @@ void HomeTell(){
 }
 std::wstring HomeDocument(){
     homeTiles.serials.erase(std::remove_if(homeTiles.serials.begin(),homeTiles.serials.end(),[](unsigned s){return std::none_of(pages.begin(),pages.end(),[s](const std::shared_ptr<Tab>& t){return t->serial==s;});}),homeTiles.serials.end());
-    if(settings.newTabPage==BrowserSettings::NewTabPage::Custom)return HomeHtml(); // an open home tab under « Page personnalisée »
-    if(settings.newTabPage==BrowserSettings::NewTabPage::Ascii)if(auto ascii=AsciiHomeDocument();!ascii.empty())return ascii;
+    if(settings.newTabPage==BrowserSettings::NewTabPage::Custom)return HomeExtrasInject(HomeHtml()); // an open home tab under « Page personnalisée »
+    if(settings.newTabPage==BrowserSettings::NewTabPage::Ascii)if(auto ascii=AsciiHomeDocument();!ascii.empty())return HomeExtrasInject(std::move(ascii));
     const bool en=I18n::Current()==I18n::Locale::En;
     // The greeting, the time and the date as the script writes them (24 h; « samedi 19 décembre » / « Saturday, December 19 »).
     SYSTEMTIME now{};GetLocalTime(&now);wchar_t hm[8];swprintf(hm,8,L"%02u:%02u",(unsigned)now.wHour,(unsigned)now.wMinute);
@@ -2181,7 +2185,7 @@ const all=()=>document.querySelectorAll('.ic').forEach(fit);all();
 let m;const watch=()=>{m&&m.removeEventListener('change',on);m=matchMedia('(resolution: '+(window.devicePixelRatio||1)+'dppx)');m.addEventListener('change',on)},on=()=>{all();watch()};watch();
 window.faeIcon=(site,uri,px)=>document.querySelectorAll('.ic').forEach(s=>{if(s.dataset.site!==site)return;let i=s.querySelector('img');if(!i){i=document.createElement('img');i.alt='';s.prepend(i)}i.src=uri;i.dataset.px=px;fit(s)});
 const s=document.getElementById('s'),q=document.getElementById('q');if(s)s.addEventListener('submit',e=>{e.preventDefault();const v=q.value.trim();if(v&&window.chrome&&chrome.webview)chrome.webview.postMessage('fae-home:'+T+':search:'+v)})})()</script>)JS";
-    return html+L"</body></html>";
+    return HomeExtrasInject(html+L"</body></html>");
 }
 void OpenHeldTabs(bool fresh);
 void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come back under its switch transition
@@ -2189,6 +2193,7 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
     // cold profile switch never reopens it).
     const std::wstring opening=launchTarget.empty()?L"":LaunchUrl(launchTarget);launchTarget.clear();if(!opening.empty())Log(L"OPEN launch target in a new tab");
     if(privateWindow){NewTab(opening.empty()?NewTabTarget():opening);MarkHomeFocus();OpenHeldTabs(opening.empty());return;} // a private window starts empty and restores nothing
+    HomeExtrasResume();   // a countdown left running
     BrowserSession::State state;
     // "Restaurer les onglets" off: start on a fresh tab (the session is still saved on exit).
     // A handed-over or relaunched window always opens its session (it is why it was started).
@@ -3708,6 +3713,7 @@ void ClearDownloadList(){
 }
 // (src/download-kept.h) a downloads failure the person must see: the error notice, until closed.
 // retry: its « Réessayer » (print_retry, the catalog's « Réessayer » / « Try again ») and what it does.
+void HomeExtrasSay(const wchar_t* message){NativeChrome::ContextToast::Spec s;s.automationId=L"HomeTimerToast";s.icon=NativeChrome::ContextToast::Icon::Info;s.durationMs=0;s.message=message;contextToast.Show(s,PageScreenRect(),[](bool){});}
 void DownloadNotice(const std::wstring& message,const std::wstring& detail,const wchar_t* automationId,std::function<void()> retry){NativeChrome::ContextToast::Spec s;s.automationId=automationId;s.icon=NativeChrome::ContextToast::Icon::Error;s.error=true;s.durationMs=0;s.message=message;s.detail=detail;if(retry)s.action=TR(print_retry);
     contextToast.Show(s,PageScreenRect(),[retry](bool actioned){if(actioned&&retry)Defer(retry);});Log(L"DOWNLOAD notice: "+message);}
 // The notice of a refused delete belongs to its profile: it leaves when the window shows another one (SwitchWorkspace).
@@ -4017,6 +4023,7 @@ void CreateSettingsPanel(){
     // QC 16/12 Réglages 20: Windows may refuse to open its Settings (policy, Settings disabled): the existing notice says so and
     // gives the way by hand. BROWSER_TEST_DEFAULT_APPS_FAIL=1 (development builds only) injects that refusal without calling
     // Windows, so a test never opens Settings nor changes the default browser.
+    hooks.homeExtras=[]{Defer([]{HomeExtrasOpen();});};
     hooks.setDefaultBrowser=[]{const std::wstring uri=DefaultBrowser::SettingsUri();Log(L"DEFAULT BROWSER Windows' Default apps page asked for");
         bool injected=false;
 #ifndef BROWSER_CHANNEL_RELEASE
@@ -7323,7 +7330,7 @@ case PageMenuMessage:ShowPageMenu();return 0;
 case LowMemoryMessage:LowMemory();return 0;
 case TrayMessage:TrayEvent(l);return 0;   // a site's notification shown by Windows
 case SessionWrittenMessage:SessionWriteCollect();return 0;   // an automatic session save finished (src/tabs-integration.h)
-case PlumePictureMessage:PlumePictureArrived();return 0;case PagePictureMessage:PagePicturesArrived();return 0;
+case PlumePictureMessage:PlumePictureArrived();return 0;case HomeExtrasNetMessage:HomeExtrasArrived(l);return 0;case PagePictureMessage:PagePicturesArrived();return 0;
 case AudioArtMessage:AudioArtArrived(l);return 0;
 case WM_APP+2:SmokeCheck();return 0;
 case WM_APP+3:SmokeAdvance();return 0;

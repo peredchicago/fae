@@ -46,7 +46,7 @@ enum Hit : int {
     None = 0, Back = 2, EngineBase = 10, More = 20,   // More: « Plus d'options »
     RestoreTabs = 30, Folder = 31, AskWhere = 32, ReduceMotion = 33, Suggestions = 34, Passwords = 35, Autofill = 36, ClearOnExit = 37,
     ConfirmClose = 38, CloseWithLastTab = 39, AdBlock = 60, HttpsOnly = 61, ThirdPartyCookies = 62, MemorySaver = 63, MuteBackground = 64, GrayscaleText = 65,
-    ClearData = 40, ResetAll = 42, ResetSite = 43, ManagePasswords = 44, ImportData = 46, ImportPasswords = 74, DefaultMake = 48,
+    ClearData = 40, ResetAll = 42, ResetSite = 43, ManagePasswords = 44, ImportData = 46, ImportPasswords = 74, DefaultMake = 48, HomeExtrasHit = 41,
     AboutVersion = 49,   // « À propos de Fae »
     Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57, BookmarksRowHit = 45,
     CustomSearchField = 70, HomepageField = 71, SearchField = 72, SearchDismiss = 73,
@@ -339,6 +339,7 @@ struct LayoutInput {
     const std::vector<BrowserSettings::Site>* sites = nullptr; bool sitesLoaded = false;
     bool sitesQuiet = false;   // first load still within its grace period: no « Chargement… » flash
     bool vaultManager = false; std::size_t vaultCount = 0;   // E8: the vault is active (entry shown) and its account count
+    bool homeExtras = false;                                   // the home page's own settings
     bool importData = false;                                   // « Importer depuis un navigateur… » (not in a private window)
     bool importPasswords = false;                              // « Importer des mots de passe (.csv)… » (src/password-csv.h): the vault active, not private
     int site = -1;                                             // Site view: index into sites
@@ -477,6 +478,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         if (split) side(Kind::Preview, None, previewHeight + 14);
         tiles(DirectionHit, false); tiles(ColorThemeHit, split);
         choice(BookmarksBarHit); toggle(BookmarksRowHit, TR(settings_bookmarks_row)); choice(Zoom); choice(HomePageHit);
+        if (in.homeExtras) add(Kind::Nav, HomeExtrasHit, row, TR(home_settings_title));
         fieldAt(HomepageField, in.homeReveal);
         toggle(FocusModeHit, TR(settings_focus_mode));
         toggle(ReduceMotion, TR(settings_reduce_motion));
@@ -726,6 +728,7 @@ inline const Searchable SearchIndex[] = {
     {DirectionHit, {I::settings_direction}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {AddressWidthHit, {I::settings_address_width}, {I::settings_display}, View::Display, {I::search_kw_address_width}},
     {HomePageHit, {I::settings_homepage}, {I::settings_display}, View::Display, {I::search_kw_homepage}},
+    {HomeExtrasHit, {I::home_settings_title}, {I::settings_display}, View::Display, {I::search_kw_homepage}},
     {FocusModeHit, {I::settings_focus_mode}, {I::settings_display}, View::Display, {I::search_kw_focus_mode}},
     {ReduceMotion, {I::settings_reduce_motion}, {I::settings_display}, View::Display, {I::search_kw_reduce_motion}},
     {ThemeHit, {I::settings_theme}, {I::settings_display}, View::Display, {I::search_kw_theme}},
@@ -840,6 +843,7 @@ public:
         std::function<std::pair<bool, std::size_t>()> vaultInfo;     // E8: {vault active here, account count}
         std::function<std::wstring()> clearOnExitNote;               // « Effacer en quittant »: what it really deletes (depends on the vault)
         std::function<void(bool keyboard)> clearData;               // modal confirmation + clear; `keyboard`: how the row was activated (focus ring)
+        std::function<void()> homeExtras;                           // the home page's own settings (wallpaper, widgets); absent: no row
         std::function<void(bool keyboard)> importData;              // « Importer depuis un navigateur… » (src/browser-import.h); absent: no row
         std::function<void(bool keyboard)> importPasswords;         // « Importer des mots de passe (.csv)… » (src/password-csv.h); absent: no row
         std::function<std::wstring()> version;                       // « 0.3.x · À jour »; empty or absent: no « À propos » row
@@ -1086,7 +1090,7 @@ private:
         in.appearance = static_cast<bool>(hooks_.extensionCommand); if (hooks_.themeName) in.themeName = hooks_.themeName();
         in.adSites = hooks_.adSites ? &adSites_ : nullptr; in.adSiteAdd = !adSiteShown_.empty();
         in.state = state_; in.zooms = hooks_.siteZooms ? &zooms_ : nullptr; in.sites = &sites_; in.sitesLoaded = sitesLoaded_; in.sitesQuiet = LoadQuiet(Motion::Now()); in.site = site_;
-        in.importData = static_cast<bool>(hooks_.importData); in.defaultBrowser = defaultBrowser_; in.version = VersionText(); in.memory = static_cast<bool>(hooks_.openTasks); in.memoryMb = memoryMb_; in.hermes = hooks_.hermes ? &hermes_ : nullptr; in.scripts = &scripts_; in.readOnlyProfiles = ProfilesReadOnly();
+        in.homeExtras = static_cast<bool>(hooks_.homeExtras); in.importData = static_cast<bool>(hooks_.importData); in.defaultBrowser = defaultBrowser_; in.version = VersionText(); in.memory = static_cast<bool>(hooks_.openTasks); in.memoryMb = memoryMb_; in.hermes = hooks_.hermes ? &hermes_ : nullptr; in.scripts = &scripts_; in.readOnlyProfiles = ProfilesReadOnly();
         in.emailsShown = emailsShown_; in.emails = &emails_; in.emailsRemovable = EmailsRemovable(); in.emailsTrouble = emailsTrouble_; { const auto* t = emailsTrouble_ == 1 ? emailsDamagedLines_ : emailsNewerLines_; in.emailsTroubleTitle = t[0]; in.emailsTroubleNote = t[1]; } in.autofillOff = state_ && !state_->autofill; in.emailsOffLines = emailsOffLines_; in.emailsEmptyLines = emailsEmptyLines_;
         if (!emailsLeaving_.empty()) { in.emailsLeaveA = revealTarget_ ? emailsLeaveA_.Target() : emailsLeaveA_.Value(revealNow_); in.emailsLeaveH = revealTarget_ ? emailsLeaveH_.Target() : emailsLeaveH_.Value(revealNow_); if (in.emailsLeaveH > .001f || in.emailsLeaveA > .002f) in.emailsLeaving = emailsLeaving_; }
         if (removalPending_) { in.removedLines = removedLines_; in.removedAlpha = revealTarget_ ? 1.f : removedFade_.Value(revealNow_); }
@@ -1995,6 +1999,7 @@ private:
         else if (hit == Folder) { if (hooks_.pickFolder) Modal([&] { hooks_.pickFolder(); }); }
         else if (hit == ClearData) { if (hooks_.clearData) Modal([&] { hooks_.clearData(keyboard); }); }
         else if (hit == ManagePasswords) { if (hooks_.managePasswords) Modal([&] { hooks_.managePasswords(keyboard); }); }
+        else if (hit == HomeExtrasHit) { if (hooks_.homeExtras) hooks_.homeExtras(); }
         else if (hit == ImportData) { if (hooks_.importData) Modal([&] { hooks_.importData(keyboard); }); }
         else if (hit == ImportPasswords) { if (hooks_.importPasswords) Modal([&] { hooks_.importPasswords(keyboard); }); }
         else if (hit == DefaultMake) { if (hooks_.setDefaultBrowser) hooks_.setDefaultBrowser(); }
