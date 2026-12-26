@@ -878,6 +878,8 @@ inline Bookmarks_ ParseChromiumBookmarks(const std::string& bytes) {
     return r;
 }
 
+// How « already there » is told apart. A separator is a separator whatever its address: HTML keeps only <HR>.
+inline std::wstring LineKey(const std::wstring& url) { return Bookmarks::UrlKey(Bookmarks::IsSeparator(url) ? std::wstring(Bookmarks::SeparatorUrl) : url); }
 // ---- HTML bookmark file (Netscape format) ----------------------------------------------------------------
 // The export: the bar and « other » marked as browsers mark them, so ParseHtmlBookmarks puts them back.
 inline std::string ExportHtmlBookmarks(const Bookmarks::Store& s) {
@@ -1295,7 +1297,7 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
     std::map<std::wstring, std::vector<BM::Id>> folders; std::map<std::wstring, std::size_t> links;
     for (BM::Id id : s.Find(dest)->children) {
         const BM::Node* n = s.Find(id);
-        if (n->kind == BM::Kind::Folder) folders[n->title].push_back(id); else ++links[BM::UrlKey(n->url)];
+        if (n->kind == BM::Kind::Folder) folders[n->title].push_back(id); else ++links[LineKey(n->url)];
     }
     std::map<std::wstring, std::size_t> folderSeen, linkSeen;
     for (const Item& it : items) {
@@ -1322,7 +1324,7 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
             continue;
         }
         if (!BM::Admissible(it.url)) { ++c.unsupported; continue; }
-        const std::wstring key = BM::UrlKey(it.url);
+        const std::wstring key = LineKey(it.url);
         const bool line = BM::IsSeparator(it.url);   // kept in place, not counted as a bookmark
         if (++linkSeen[key] <= links[key]) { if (!line) ++c.present; continue; }
         if (s.Add(dest, BM::End, it.title, it.url, it.added > 0 ? Clamp(it.added, now) : now) == BM::NoId) ++c.full; else if (!line) ++c.imported;
@@ -1363,12 +1365,12 @@ inline bool Covers(const Bookmarks::Store& s, Bookmarks::Id id, const std::vecto
     if (!n || n->kind != Bookmarks::Kind::Folder) return false;
     std::map<std::wstring, std::size_t> links;
     std::map<std::wstring, std::vector<const Item*>> folders;
-    for (const Item& it : items) { if (it.folder) folders[it.title].push_back(&it); else ++links[Bookmarks::UrlKey(it.url)]; }
+    for (const Item& it : items) { if (it.folder) folders[it.title].push_back(&it); else ++links[LineKey(it.url)]; }
     for (Bookmarks::Id k : n->children) {
         if (budget == 0) return false;
         --budget;
         const Bookmarks::Node* c = s.Find(k);
-        if (c->kind != Bookmarks::Kind::Folder) { auto& left = links[Bookmarks::UrlKey(c->url)]; if (left == 0) return false; --left; continue; }
+        if (c->kind != Bookmarks::Kind::Folder) { auto& left = links[LineKey(c->url)]; if (left == 0) return false; --left; continue; }
         auto& same = folders[c->title]; bool matched = false;
         for (auto& f : same) if (f && Covers(s, k, f->children, budget)) { f = nullptr; matched = true; break; }
         if (!matched) return false;
@@ -1443,12 +1445,12 @@ inline void MigrateLegacy(Bookmarks::Store& s, FolderMap& map, const std::string
         std::vector<const Item*> wantFolders;   // this file's unmarked top-level folders, in order
         for (const Item& r : roots) {   // marked roots were handled above (their own old folders); here the unmarked entries
             if (RoleOf(r.key) != RootRole::None) continue;
-            if (r.folder) wantFolders.push_back(&r); else if (BM::Admissible(r.url)) ++wantLinks[BM::UrlKey(r.url)];
+            if (r.folder) wantFolders.push_back(&r); else if (BM::Admissible(r.url)) ++wantLinks[LineKey(r.url)];
         }
         // Links: by address and count. Folders: each source folder takes the ONE group folder of its title holding its
         // content (a title alone never moves a folder); unproven same-titled folders stay.
         std::set<BM::Id> moving;
-        for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Link) { auto& want = wantLinks[BM::UrlKey(n->url)]; if (want) { --want; moving.insert(k); } } }
+        for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Link) { auto& want = wantLinks[LineKey(n->url)]; if (want) { --want; moving.insert(k); } } }
         for (const Item* f : wantFolders) {
             std::vector<BM::Id> same;
             for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Folder && n->title == f->title && !moving.count(k)) same.push_back(k); }

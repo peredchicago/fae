@@ -105,7 +105,7 @@ inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (Swit
 namespace Layout {
 using Design::Box;
 // The head: the sections and the search on one line (on two when the window is narrow).
-inline constexpr float navTop = 8, navItem = 32, navPad = 9, navGap = 2, margin = 12, searchWidth = 158, searchOpen = 300;
+inline constexpr float navTop = 8, navItem = 32, navPad = 7, navGap = 2, margin = 12, searchWidth = 120, searchOpen = 300;
 inline constexpr float columnGap = 28, platePad = 10, columnMax = 1156, singleWidth = 820, splitMin = 860;
 inline float columnLeft = 12, columnRight = 888;                 // the page's column: the sections, the search and what they open share its edges
 inline float width = 900, height = 600, navHeight = 40;          // the page; the head's height as wrapped

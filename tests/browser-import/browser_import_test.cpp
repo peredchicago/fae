@@ -221,6 +221,11 @@ int main(int argc, char** argv) {
             OK(d.children[0].title == title && d.children[0].url == url && d.children[0].added == 6000);
             OK(d.children[1].url == BM::SeparatorUrl && d.children[2].folder && d.children[2].title == L"Vide");
             OK(bar.children[1].title == L"\x200B" && other.children[0].url == L"https://o.example/");
+            // Re-imported over itself, a separator with its own address is not added a second time.
+            BM::Store t = s; t.Add(BM::BarRoot, BM::End, L"", L"https://www.separator.mayastudios.com/?vert#abc", 0);
+            const std::size_t before = t.Size(); const auto again = ParseHtmlBookmarks(ExportHtmlBookmarks(t)); Counts c;
+            detail::Into(t, BM::BarRoot, again.roots[0].children, 1, c, nullptr, "");
+            OK(t.Size() == before && !c.imported && c.present == 2);
         }
         OK(Label(found[0]) == L"Chrome — profil principal" && Label(found[1]) == L"Chrome — Profile 2" && Label(found[2]) == L"Edge" && Label(found[3]) == L"Firefox");
         OK(FolderTitle(found[2]) == L"Importés de Edge" && FolderTitle(HtmlSource(L"x")) == L"Importés d'un fichier HTML");

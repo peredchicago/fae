@@ -5900,7 +5900,8 @@ void RunBookmarkMenu(const std::vector<CM::Item>& items,int region,bool keyboard
 void OverflowMenu(bool keyboard){
     std::vector<CM::Item> items;const auto& bar=bookmarks.Root(BM::BarRoot).children;
     for(size_t i=(size_t)chrome.band.visible;i<bar.size();++i)if(const auto* n=bookmarks.Find(bar[i])){auto item=BookmarkTile(*n,0);AsBookmarkTile(item);items.push_back(std::move(item));}
-    if(!bookmarks.Root(BM::OtherRoot).children.empty()){if(!items.empty())items.push_back(CM::Separator());CM::Item other;other.id=MenuId(MenuOpen,BM::OtherRoot);other.label=TR(bookmarks_other_root);other.icon=L"folder-closed";other.children=BookmarkFolderItems(BM::OtherRoot,1);items.push_back(other);}
+    if(items.empty()&&!settings.bookmarkGrid&&!bookmarks.Root(BM::OtherRoot).children.empty())items=BookmarkFolderItems(BM::OtherRoot,1);   // nothing overflowed: « Autres favoris » opens straight away
+    else if(!bookmarks.Root(BM::OtherRoot).children.empty()){if(!items.empty())items.push_back(CM::Separator());CM::Item other;other.id=MenuId(MenuOpen,BM::OtherRoot);other.label=TR(bookmarks_other_root);other.icon=L"folder-closed";other.children=BookmarkFolderItems(BM::OtherRoot,1);items.push_back(other);}
     if(!items.empty())items.push_back(CM::Separator());
     auto manage=CM::Command(MenuId(MenuManage,0),TR(bookmarks_manage),TR(key_ctrl_shift_o));manage.icon=L"signet";items.push_back(manage);
     RunBookmarkMenu(items,'O',keyboard);
