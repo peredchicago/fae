@@ -32,6 +32,7 @@ struct Item {
     std::int64_t received = 0, total = 0; // total <= 0: unknown size, never simulated
     std::int64_t endTime = 0;             // estimated end, Unix ms; 0 = unknown
     std::int64_t started = 0;             // when the download began, Unix ms; 0 = unknown (oldest group)
+    int container = 0;                       // the container whose cookies asked for it (src/containers.h)
     bool canResume = false, missing = false;
     // InProgress only: every byte is in, but the engine holds the file for the user's decision (Microsoft Defender
     // SmartScreen: a rarely downloaded file it could not confirm as safe). WebView2 reports nothing else (state
@@ -662,8 +663,9 @@ inline void WriteHistory(std::ostream& out, const std::vector<Item>& items) {
         const char state = item.state == State::Completed ? 'C' : item.state == State::Failed ? 'F' : 'X';
         // The MIME type is a trailing field (2026-11-26): still version 2, older builds read the five before it.
         out << state << '\t' << (item.total > 0 ? item.total : item.received) << '\t' << item.started << '\t' << ToUtf8(item.path) << '\t' << ToUtf8(item.uri) << '\t' << ToUtf8(item.reason);
-        if (!item.mime.empty() || !item.kept.empty()) out << '\t' << ToUtf8(CleanMime(item.mime));
-        if (!item.kept.empty()) out << '\t' << ToUtf8(item.kept);   // N1: a kept-aside row's hidden copy (trailing, 2026-12-17)
+        if (!item.mime.empty() || !item.kept.empty() || item.container) out << '\t' << ToUtf8(CleanMime(item.mime));
+        if (!item.kept.empty() || item.container) out << '\t' << ToUtf8(item.kept);   // N1: a kept-aside row's hidden copy (trailing, 2026-12-17)
+        if (item.container) out << '\t' << item.container;   // trailing: older builds read what precedes
         out << '\n';
     }
 }
@@ -727,6 +729,7 @@ inline std::vector<Item> ReadHistory(std::istream& in, int& nextId) {
         if (fields.size() > 4 && !FromUtf8(fields[4], item.reason)) continue;
         if (version == 2 && fields.size() > 5) { std::wstring mime; if (FromUtf8(fields[5], mime) && !mime.empty()) item.mime = CleanMime(mime); }
         if (version == 2 && fields.size() > 6) { std::wstring kept; if (FromUtf8(fields[6], kept)) item.kept = kept; }
+        if (version == 2 && fields.size() > 7) item.container = std::max(0, std::atoi(fields[7].c_str()));
         if (Limited(item, counted)) continue;
         item.received = item.total = bytes; item.started = started; item.id = nextId++;
         items.push_back(std::move(item));

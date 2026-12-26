@@ -90,7 +90,7 @@ constexpr UINT PagePictureMessage = WM_APP + 124;
 void PagePictureArrivedAt(const std::shared_ptr<Tab>& t);   // the surfaces that show it (main.cpp)
 // Asks for `t`'s picture, unless it is fresh. `t` must be showing (a hidden page has no pixels).
 void TakePagePicture(const std::shared_ptr<Tab>& t) {
-    if (!t || !t->view.p || !t->shown || t->home || t->closed || halted || smoke) return;
+    if (!t || !t->view.p || InPrivateJar(t) || !t->shown || t->home || t->closed || halted || smoke) return;
     const auto now = GetTickCount64(); auto& last = PagePictures::asked[t->serial];
     if (last.second && last.first == t->navStamp && now - last.second < PagePictures::freshMs) return;
     last = {t->navStamp, now};

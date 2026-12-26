@@ -129,7 +129,7 @@ class Hint {
         if (locked_ && hold_ > 0) {
             auto* b = chrome_.SolidBrush(); b->SetColor(PopupKit::Accent());
             t->PushAxisAlignedClip({cap.left, cap.top, cap.left + kw * Motion::Clamp(hold_), cap.bottom}, D2D1_ANTIALIAS_MODE_ALIASED);
-            t->FillRoundedRectangle(D2D1::RoundedRect(cap, keyRadius, keyRadius), b); t->PopAxisAlignedClip();
+            t->FillRoundedRectangle(NativeUI::Rounded(cap, keyRadius, keyRadius), b); t->PopAxisAlignedClip();
         }
         PopupKit::DrawText(chrome_, copy_.key, {cap.left + keyPad, 12, cap.right, 28}, {13, 16, 0, true}, PopupKit::White(1));
         x += kw + gap; PopupKit::DrawText(chrome_, copy_.trailing, {x, y, width_, y + 20}, Body(), PopupKit::White(text));

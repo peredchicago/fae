@@ -85,7 +85,7 @@ class Toast {
         chrome_.DrawButton(L"close", CloseBox(), Design::ButtonVariant::Embedded, {cv.hover, cv.press, false, focus_ == CloseHit});
         const float px = t->GetSize().width / std::max(1.f, static_cast<float>(t->GetPixelSize().width));
         auto* b = chrome_.SolidBrush(); b->SetColor(Design::Tone(1, 15 / 255.f));
-        if (!NativeUI::EdgeByWindows()) t->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(px / 2, px / 2, w - px / 2, Layout::height - px / 2), Layout::radius, Layout::radius), b, px);
+        if (!NativeUI::EdgeByWindows()) t->DrawRoundedRectangle(NativeUI::Rounded(D2D1::RectF(px / 2, px / 2, w - px / 2, Layout::height - px / 2), NativeUI::PopupRadius(Layout::radius), NativeUI::PopupRadius(Layout::radius)), b, px);
         if (t->EndDraw() == D2DERR_RECREATE_TARGET) chrome_.RecreateTarget();
     }
     static LRESULT CALLBACK Proc(HWND h, UINT msg, WPARAM w, LPARAM l) {

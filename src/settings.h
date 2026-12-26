@@ -258,10 +258,15 @@ struct State {
     int sleepMinutes = 120;        // one of SleepChoices
     int zoomPercent = 100;         // one of ZoomChoices
     BookmarksBar bookmarksBar = BookmarksBar::Auto;
+    bool bookmarksBarRow = false;        // side tabs: the bar stays a row above the page instead of the column's grid
+    bool bookmarkGrid = false;           // a bar folder opens as a classic list, else as tiles
+    int pinnedSize = 0;                  // a pinned tab's tile: 0 the design's, 32 small, 58 large
+    bool sideToolbar = false;            // side tabs: the toolbar stays a row above the page instead of the column's controls
     // Window layout (#127, 2026-11-24): « Position des onglets ». Applied live, no restart; a narrow window shows
     // the panel compact without touching it.
     TabsPosition tabsPosition = TabsPosition::Top;
     Direction direction = Direction::Classic;
+    bool addressFullWidth = false; // the address field takes all the room between the navigation and the tools
     int colorTheme = 0;            // an index of ColorThemeInfo
     // The side panel's width (#127 « Redimensionner »): dragged on its edge, 220 .. 360 DIP, 248 by default; per profile
     // (this file is the profile's). Read back clamped; anything else keeps 248.
@@ -282,6 +287,7 @@ struct State {
     bool faeUpdates = true;        // Fae itself, once a day (src/self-update-host.h)
     bool cleanLinks = true;        // tracking parameters dropped from the links opened and copied
     bool memorySaver = true;       // background tabs ask the engine to trim memory
+    bool unloadCollapsed = false;  // collapsing a tab group unloads its pages
     // « Mode Plume »: the least memory. Only the tab on screen keeps its page; a tab left is unloaded and
     // reloads when it comes back; a restored session loads only the visible tab; a leaner engine (its arguments apply
     // at the next start of the profile's engine); the ad blocker's extra lists; the interface trimmed when minimized.
@@ -310,9 +316,9 @@ struct State {
                sleepMinutes == o.sleepMinutes && zoomPercent == o.zoomPercent && customSearch == o.customSearch &&
                newTabPage == o.newTabPage && homepage == o.homepage && tabPosition == o.tabPosition &&
                confirmCloseTabs == o.confirmCloseTabs && closeWithLastTab == o.closeWithLastTab && adBlock == o.adBlock && adBlocker == o.adBlocker && youtubeCap == o.youtubeCap &&
-               httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
+               httpsOnly == o.httpsOnly && blockThirdPartyCookies == o.blockThirdPartyCookies && cleanLinks == o.cleanLinks && extensionUpdates == o.extensionUpdates && faeUpdates == o.faeUpdates && memorySaver == o.memorySaver && unloadCollapsed == o.unloadCollapsed && plume == o.plume && smooth == o.smooth && keepTabs == o.keepTabs && memoryBudget == o.memoryBudget && plumeButton == o.plumeButton && hermesBridge == o.hermesBridge &&
                muteBackground == o.muteBackground && autoplay == o.autoplay && grayscaleText == o.grayscaleText &&
-               bookmarksBar == o.bookmarksBar && tabsPosition == o.tabsPosition && direction == o.direction && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
+               bookmarksBar == o.bookmarksBar && bookmarksBarRow == o.bookmarksBarRow && sideToolbar == o.sideToolbar && pinnedSize == o.pinnedSize && bookmarkGrid == o.bookmarkGrid && tabsPosition == o.tabsPosition && direction == o.direction && addressFullWidth == o.addressFullWidth && colorTheme == o.colorTheme && sideWidth == o.sideWidth && accent == o.accent &&
                annotationConnectPrompt == o.annotationConnectPrompt && annotationConnectDeclines == o.annotationConnectDeclines &&
                annotationRetentionDays == o.annotationRetentionDays && annotationOnboarded == o.annotationOnboarded && defaultBrowserLaterAt == o.defaultBrowserLaterAt && sideTabsOffered == o.sideTabsOffered;
     }
@@ -321,10 +327,11 @@ struct State {
 enum class Change { Engine, RestoreTabs, DownloadFolder, AskWhereToSave, ReduceMotion,
                     SearchSuggestions, Tracking, Passwords, Autofill, ClearOnExit, Sleep, Zoom,
                     CustomSearch, NewTabPage, Homepage, TabPosition, ConfirmCloseTabs, CloseWithLastTab,
-                    AdBlock, YouTubeCap, ExtensionUpdates, FaeUpdates, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground, Autoplay, BookmarksBar, GrayscaleText,
+                    AdBlock, YouTubeCap, ExtensionUpdates, FaeUpdates, HttpsOnly, ThirdPartyCookies, MemorySaver, UnloadCollapsed, MuteBackground, Autoplay, BookmarksBar, GrayscaleText,
                     AnnotationConnectPrompt, DefaultBrowserLater, TabsPosition, FocusMode,
                     AnnotationRetention,   // Réglages › Annotations · B: « Garder les annotations terminées »
                     UiDirection,           // Réglages › Apparence › Disposition: the direction and the tabs' place, chosen as one
+                    AddressWidth,          // Réglages › Apparence › the address bar's width
                     ColorTheme,            // Réglages › Apparence › Couleurs
                     Plume,          // « Mode Plume »
                     Performance,    // Réglages › Performances: the preset (Fluide, Équilibré) or a threshold
@@ -382,6 +389,7 @@ inline void Write(std::ostream& out, const State& s) {
         << "fae-updates=" << (s.faeUpdates ? 1 : 0) << '\n'
         << "clean-links=" << (s.cleanLinks ? 1 : 0) << '\n'
         << "memory-saver=" << (s.memorySaver ? 1 : 0) << '\n'
+        << "unload-collapsed=" << (s.unloadCollapsed ? 1 : 0) << '\n'
         << "plume=" << (s.plume ? 1 : 0) << '\n'
         << "performance=" << (s.smooth ? "smooth" : "balanced") << '\n'
         << "keep-tabs=" << s.keepTabs << '\n'
@@ -392,8 +400,13 @@ inline void Write(std::ostream& out, const State& s) {
         << "autoplay=" << Info(s.autoplay).key << '\n'
         << "grayscale-text=" << (s.grayscaleText ? 1 : 0) << '\n'
         << "bookmarks-bar=" << Info(s.bookmarksBar).key << '\n'
+        << "bookmarks-bar-row=" << (s.bookmarksBarRow ? 1 : 0) << '\n'
+        << "bookmark-folders=" << (s.bookmarkGrid ? "grid" : "list") << '\n'
+        << "pinned-size=" << s.pinnedSize << '\n'
+        << "side-toolbar=" << (s.sideToolbar ? 1 : 0) << '\n'
         << "tabs-position=" << Info(s.tabsPosition).key << '\n'
         << "ui-direction=" << Info(s.direction).key << '\n'
+        << "address-full-width=" << (s.addressFullWidth ? 1 : 0) << '\n'
         << "color-theme=" << ColorThemeInfo(s.colorTheme).key << '\n'
         << "side-width=" << s.sideWidth << '\n'
         << "accent=" << AccentText(s.accent) << '\n'
@@ -440,6 +453,7 @@ inline State Read(std::istream& in) {
         else if (key == "clean-links") flag(value, s.cleanLinks);
         else if (key == "block-third-party-cookies") flag(value, s.blockThirdPartyCookies);
         else if (key == "memory-saver") flag(value, s.memorySaver);
+        else if (key == "unload-collapsed") flag(value, s.unloadCollapsed);
         else if (key == "plume") flag(value, s.plume);
         else if (key == "performance") { if (value == "smooth") s.smooth = true; else if (value == "balanced") s.smooth = false; }
         else if (key == "keep-tabs") { for (int n : KeepTabsChoices) if (value == std::to_string(n)) s.keepTabs = n; }
@@ -452,7 +466,12 @@ inline State Read(std::istream& in) {
         else if (key == "annotation-launcher") {}   // V2 « Afficher le lanceur d'annotations »: since V3 the launcher only exists in the mode (read, ignored, not written back)
         else if (key == "annotation-connect-prompt") flag(value, s.annotationConnectPrompt);
         else if (key == "annotation-onboarded") flag(value, s.annotationOnboarded);
+        else if (key == "bookmarks-bar-row") flag(value, s.bookmarksBarRow);
+        else if (key == "bookmark-folders") s.bookmarkGrid = value == "grid";
+        else if (key == "side-toolbar") flag(value, s.sideToolbar);
+        else if (key == "pinned-size") s.pinnedSize = value == "32" ? 32 : value == "58" ? 58 : 0;
         else if (key == "side-tabs-offered") flag(value, s.sideTabsOffered);
+        else if (key == "address-full-width") flag(value, s.addressFullWidth);
         else if (key == "annotation-connect-declines") { for (int n = 0; n <= MaxConnectDeclines; ++n) if (value == std::to_string(n)) s.annotationConnectDeclines = n; }
         else if (key == "default-browser-later") { char* end = nullptr; const long long t = value.empty() || value.size() > 18 ? 0 : std::strtoll(value.c_str(), &end, 10); if (end && !*end && t > 0) s.defaultBrowserLaterAt = t; }
         else if (key == "annotation-retention-days") { for (int d : RetentionChoices) if (value == std::to_string(d)) s.annotationRetentionDays = d; }

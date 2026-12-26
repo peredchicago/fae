@@ -28,6 +28,13 @@ int main() {
         CT::User bad; std::string why;
         Check(!CT::ReadUser("{ \"colours\": {} }", bad, why) && !why.empty(), "an unknown key is an error that says which");
         Check(!CT::ReadUser("{ \"colors\": { \"frame\": \"blue\" } }", bad, why), "a colour that is no colour is an error");
+        CT::User neon; Check(CT::ReadUser("{ \"colors\": { \"neon\": \"#FF2D7A\", \"success\": \"#39FF88\", \"line\": \"#2A2A3F\" } }", neon, why), "the state inks and the line are known keys");
+        const auto lit = CT::Build(nullptr, &neon, [](const std::wstring&) { return std::optional<CT::Rgb>(); });
+        Check(lit.live.neon == 0xFF2D7A && lit.live.success == 0x39FF88 && lit.live.warning == -1, "state inks reach the look; an absent one stays off");
+        CT::User z; Check(CT::ReadUser("{ \"size\": { \"pinned\": 32 } }", z, why) && z.pinned == 32, "size.pinned is read");
+        Check(CT::ReadUser("{ \"size\": { \"pinned\": 4 } }", z, why) && z.pinned == 28, "size.pinned is clamped up");
+        Check(CT::ReadUser("{ \"size\": { \"pinned\": 900 } }", z, why) && z.pinned == 64, "size.pinned is clamped down");
+        Check(!CT::ReadUser("{ \"size\": { \"tab\": 32 } }", bad, why), "an unknown size is an error");
         CT::User empty; Check(CT::ReadUser("{ \"colors\": { \"_note\": \"x\" } }", empty, why), "« _ » keys are notes");
     }
     // ---- HSL shift (Chrome's semantics) -------------------------------------------------------------------------
@@ -72,6 +79,14 @@ int main() {
     {
         const auto look = CT::Build(nullptr, nullptr, NoAverage);
         Check(look.live.ramp.empty() && look.frameImage.empty() && look.live.peach < 0, "nothing: Nuit violette as it is");
+    }
+    {   // every radius name follows the theme's four; a number never rounds more than a sharpened theme
+        namespace R = NativeChrome::Design::Radius;
+        Check(R::Cap(8) == 8 && R::Cap(16, 40, 32) == 16 && R::button == 10, "Nuit violette: nothing capped");
+        R::control = R::field = R::panel = R::popup = 0;
+        Check(R::button == 0 && R::r8 == 0 && R::tab == 0 && R::page == 0 && R::r12 == 0 && R::surface == 0, "all at 0: every name is square");
+        Check(R::Cap(8) == 0 && R::Cap(8, 40, 24) == 0 && R::Cap(5, 10, 10) == 5, "a written radius is square, a circle stays a circle");
+        R::control = 10; R::field = 14; R::panel = R::popup = 12;
     }
     std::filesystem::remove_all(folder, ec);
     std::printf(failures ? "%d of %d checks failed\n" : "all passed (%d checks)\n", failures ? failures : checks, checks);

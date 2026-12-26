@@ -64,7 +64,11 @@ Com<ICoreWebView2BrowserExtension> FindExtension(ICoreWebView2BrowserExtensionLi
 void ExtensionUpdatesLoaded(const std::vector<std::wstring>& present);NativeChrome::SettingsUI::ExtensionUpdateState ExtensionUpdateOf(const std::wstring& id);void ReviewExtensionRights(std::wstring id);void CheckExtensionUpdates(bool manual);   // src/extension-update-host.h
 void RefreshExtensions(){
     WithEngineExtensions([](ICoreWebView2BrowserExtensionList* list){
-        if(!list)return;
+        if(!list){   // no live page to ask the engine (all unloaded, a settings tab in front): Fae's own records
+            if(!UserExtensionsAvailable()||!userExtensions.empty())return;
+            for(const auto& r:ExtensionRecords()){if(r.folder.empty())continue;UserExtension e;e.id=r.id;e.name=r.id;e.folder=r.folder;e.pinned=r.pinned;e.enabled=true;ReadExtensionManifest(e);if(!e.version.empty())userExtensions.push_back(e);}
+            if(!userExtensions.empty()){Log(L"EXTENSIONS listed from Fae's records (no live page)");PublishExtensions();}
+            return;}
         // Fae's own installs (recorded with their folder), in the records' order, then the built-in blocker: an install
         // Fae did not record and named as it (AdBlockSync tells it so), shown in the toolbar menu only (its popup is
         // useful), never in Réglages › Extensions. The engine's own extensions (Microsoft's PDF viewer...) stay hidden.
@@ -78,8 +82,10 @@ void RefreshExtensions(){
             e.builtIn=true;e.folder=AdBlockSource(0);ReadExtensionManifest(e);e.name=TRF(extension_builtin,std::wstring(AdBlockName));blocker.push_back(e);
         }
         Log(L"EXTENSIONS engine has "+std::to_wstring(count)+L":"+ids);
-        std::vector<UserExtension> ordered;for(const auto& r:records)for(const auto& e:known)if(e.id==r.id)ordered.push_back(e);
-        ordered.insert(ordered.end(),blocker.begin(),blocker.end());
+        // The records' order is the toolbar's (drag and drop rewrites it); what has no record comes last.
+        known.insert(known.end(),blocker.begin(),blocker.end());std::vector<UserExtension> ordered;
+        for(const auto& r:records)for(const auto& e:known)if(e.id==r.id)ordered.push_back(e);
+        for(const auto& e:known)if(std::none_of(records.begin(),records.end(),[&](const ExtensionRecord& r){return r.id==e.id;}))ordered.push_back(e);
         userExtensions=std::move(ordered);PublishExtensions();ExtensionUpdatesLoaded(present);
     });
 }
@@ -96,21 +102,63 @@ void PublishExtensions(){
 }
 // The toolbar button k → its extension.
 const UserExtension* PinnedExtension(int k){int n=0;for(const auto& e:userExtensions)if(e.pinned&&e.enabled){if(n==k)return &e;++n;}return nullptr;}
+// ---- Reordering the pinned icons --------------------------------------------------------------------------------------
+// Puts the pinned icon `id` in toolbar slot `slot`; the others, unpinned ones included, keep their order.
+void MovePinnedExtension(const std::wstring& id,int slot){
+    std::vector<int> pins;for(int i=0;i<(int)userExtensions.size();++i)if(userExtensions[i].pinned&&userExtensions[i].enabled)pins.push_back(i);
+    int from=-1;for(int k=0;k<(int)pins.size();++k)if(userExtensions[pins[k]].id==id)from=k;
+    if(from<0)return;slot=std::clamp(slot,0,(int)pins.size()-1);if(slot==from)return;
+    const auto moved=userExtensions[pins[from]];userExtensions.erase(userExtensions.begin()+pins[from]);userExtensions.insert(userExtensions.begin()+pins[slot],moved);
+    PublishExtensions();
+}
+void SaveExtensionOrder(){
+    auto records=ExtensionRecords();std::vector<ExtensionRecord> out;
+    for(const auto& e:userExtensions){auto r=std::find_if(records.begin(),records.end(),[&](const ExtensionRecord& x){return x.id==e.id;});
+        if(r==records.end())out.push_back({e.id,L"",e.pinned});else{out.push_back(*r);records.erase(r);}}
+    out.insert(out.end(),records.begin(),records.end());SaveExtensionRecords(out);
+}
+// A press on a pinned icon; past the drag threshold it moves under the pointer, saved at the release.
+struct PinDrag{std::wstring id;POINT start{};int origin=-1;bool active=false;}pinDrag;
+void StartPinDrag(int k,POINT at){pinDrag={};if(const auto* e=PinnedExtension(k))pinDrag={e->id,at,k,false};}
+// Returns the dragged icon's slot, -1 while it is still a click.
+int MovePinDrag(POINT at){
+    if(pinDrag.origin<0)return -1;
+    if(!pinDrag.active){if(std::abs(at.x-pinDrag.start.x)<std::max<int>(S(6),GetSystemMetrics(SM_CXDRAG)+1))return -1;pinDrag.active=true;}
+    const float d=GetDpiForWindow(window)/96.f;float x=at.x/d,y=at.y/d;chrome.Local(x,y);
+    int slot=0;for(const auto& r:chrome.regions)if(NativeChrome::IsExtensionButton(r.id)&&x>=r.rect.left)slot=std::max(slot,r.id-NativeChrome::ExtensionButtonBase);
+    MovePinnedExtension(pinDrag.id,slot);return slot;
+}
+// True when a drag was under way (the release is then no click). Not committed: back where it was.
+bool EndPinDrag(bool commit){
+    const auto drag=pinDrag;pinDrag={};if(!drag.active)return false;
+    if(commit)SaveExtensionOrder();else MovePinnedExtension(drag.id,drag.origin);
+    return true;
+}
 std::vector<const UserExtension*> ListedExtensions(){std::vector<const UserExtension*> out;for(const auto& e:userExtensions)if(!e.builtIn)out.push_back(&e);return out;}
 void ShowExtensionToast(const std::wstring& message,const std::wstring& detail,bool error){
     namespace CT=NativeChrome::ContextToast;CT::Spec s;s.automationId=L"ExtensionToast";s.subject=L"extension";s.icon=error?CT::Icon::Error:CT::Icon::Success;s.error=error;
     s.message=message;s.detail=detail;s.durationMs=error?8000:4000;contextToast.Show(s,PageScreenRect(),[](bool){});
 }
 // ---- The popup (action.default_popup) -------------------------------------------------------------------------------
-struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};};
+struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};bool privateJar=false;};
 ExtensionPopup extensionPopup;
+std::map<std::wstring,SIZE> extensionPopupSizes;   // a popup reopens at its last size, shown at once
+void ShowExtensionPopup(){auto& p=extensionPopup;if(!p.hwnd||IsWindowVisible(p.hwnd))return;ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);if(p.controller.p)p.controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}
 void CloseExtensionPopup(){
     auto& p=extensionPopup;++p.job;if(p.controller.p){p.controller->Close();p.controller.set(nullptr);}
-    if(p.hwnd){HWND h=p.hwnd;p.hwnd=nullptr;DestroyWindow(h);}p.wasActive=false;
+    if(p.hwnd){HWND h=p.hwnd;p.hwnd=nullptr;ShowWindow(h,SW_HIDE);DestroyWindow(h);}p.wasActive=false;
+}
+// The engine's own prompt (chrome.permissions.request: NordPass asks at each copy) is a modal window owned by the popup:
+// it takes the activation and disables the popup. Destroying its owner under it loses the answer: the popup waits for it.
+bool ExtensionPromptOpen(){return extensionPopup.hwnd&&!IsWindowEnabled(extensionPopup.hwnd);}
+void LeaveExtensionPopup(unsigned job,bool prompted=false){
+    if(job!=extensionPopup.job||!extensionPopup.hwnd)return;
+    if(ExtensionPromptOpen()){DeferAfter(250,[job]{LeaveExtensionPopup(job,true);});return;}
+    if(GetForegroundWindow()!=extensionPopup.hwnd&&!(prompted&&SetForegroundWindow(extensionPopup.hwnd)))CloseExtensionPopup();   // answered: back to the popup, unless another application is in front
 }
 LRESULT CALLBACK ExtensionPopupProc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
-    case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){if(extensionPopup.wasActive&&h==extensionPopup.hwnd)Defer([]{CloseExtensionPopup();});}else extensionPopup.wasActive=true;return 0;
+    case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){if(extensionPopup.wasActive&&h==extensionPopup.hwnd)Defer([job=extensionPopup.job]{LeaveExtensionPopup(job);});}else extensionPopup.wasActive=true;return 0;
     case WM_SIZE:if(extensionPopup.controller.p&&h==extensionPopup.hwnd){RECT r;GetClientRect(h,&r);extensionPopup.controller->put_Bounds(r);}return 0;
     case WM_CLOSE:Defer([]{CloseExtensionPopup();});return 0;
     case WM_ERASEBKGND:return 1;
@@ -133,12 +181,12 @@ void MeasureExtensionPopup(unsigned job){
     auto& p=extensionPopup;if(job!=p.job||!p.controller.p)return;Com<ICoreWebView2> view;if(FAILED(p.controller->get_CoreWebView2(&view.p))||!view.p)return;
     auto read=Callback<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>([job](HRESULT r,LPCWSTR json)->HRESULT{
         auto& p=extensionPopup;if(job!=p.job)return S_OK;int w=0,h=0;
-        if(SUCCEEDED(r)&&json&&swscanf(json,L"[%d,%d]",&w,&h)==2&&w>0&&h>0)PlaceExtensionPopup(w,h);
+        if(SUCCEEDED(r)&&json&&swscanf(json,L"[%d,%d]",&w,&h)==2&&w>0&&h>0){PlaceExtensionPopup(w,h);extensionPopupSizes[p.id]={w,h};ShowExtensionPopup();}
         if(++p.polls<12)DeferAfter(250,[job]{MeasureExtensionPopup(job);});return S_OK;});
     view->ExecuteScript(L"(()=>{const d=document.documentElement,b=document.body||d,s=d.style.width;d.style.width='max-content';const w=Math.max(d.getBoundingClientRect().width,b.scrollWidth);d.style.width=s;return [Math.ceil(w),Math.ceil(Math.max(d.scrollHeight,b.scrollHeight,b.offsetHeight))]})()",read);read->Release();
 }
 std::wstring PopupTabsShim(const std::wstring& pageUrl){
-    return L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
+    return L"" FAE_WINDOW_GUARD L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
            L"const pick=async q=>{const url=globalThis.__faeTab;if(!url||!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);"
            L"const me=chrome.windows?(await chrome.windows.getCurrent()).id:-1,r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;"
            L"const all=(await own(r)).filter(t=>t.windowId!==me),hit=all.filter(t=>t.url===url||t.pendingUrl===url);"
@@ -147,6 +195,7 @@ std::wstring PopupTabsShim(const std::wstring& pageUrl){
            L"T.getCurrent=cb=>{if(typeof cb==='function'){cb(undefined);return;}return Promise.resolve(undefined);};})();";   // a popup is no tab (Chrome: undefined)
 }
 void OpenExtensionPopup(const UserExtension& e,RECT anchor){
+    if(ExtensionPromptOpen()){SetForegroundWindow(GetWindow(extensionPopup.hwnd,GW_ENABLEDPOPUP));return;}
     CloseExtensionPopup();if(!environment.p||e.popup.empty())return;
     static bool registered=false;if(!registered){WNDCLASSW wc{};wc.lpfnWndProc=ExtensionPopupProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"FaeExtensionPopup";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
     auto& p=extensionPopup;p.id=e.id;p.anchor=anchor;p.polls=0;const unsigned job=++p.job;
@@ -179,9 +228,11 @@ void OpenExtensionPopup(const UserExtension& e,RECT anchor){
         auto added=Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([job,url](HRESULT,LPCWSTR)->HRESULT{
             auto& p=extensionPopup;Com<ICoreWebView2> v;if(job==p.job&&p.controller.p&&SUCCEEDED(p.controller->get_CoreWebView2(&v.p))&&v.p)v->Navigate(url.c_str());return S_OK;});
         if(FAILED(view->AddScriptToExecuteOnDocumentCreated(PopupTabsShim(target).c_str(),added)))view->Navigate(url.c_str());added->Release();
-        ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);   // the page keeps the engine's focus until a click: « the last focused window's tab » stays the page's
+        if(const auto known=extensionPopupSizes.find(p.id);known!=extensionPopupSizes.end()){PlaceExtensionPopup(known->second.cx,known->second.cy);ShowExtensionPopup();}
+        else DeferAfter(600,[job=p.job]{if(job==extensionPopup.job)ShowExtensionPopup();});   // the page keeps the engine's focus until a click: « the last focused window's tab » stays the page's
         return S_OK;});
-    if(FAILED(environment->CreateCoreWebView2Controller(p.hwnd,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
+    p.privateJar=!privateWindow&&InPrivateJar(Active());
+    if(FAILED(PageController(p.hwnd,p.privateJar,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
     Log(L"EXTENSIONS popup "+e.id);
 }
 void OpenExtensionOptions(const UserExtension& e){if(e.options.empty())return;NewTab(L"chrome-extension://"+e.id+L"/"+e.options);Select(OwnCount()-1);Log(L"EXTENSIONS options "+e.id);}
@@ -349,9 +400,11 @@ void ExtensionsMenu(bool keyboard){
 void ExtensionButtonMenu(int k){
     const auto* p=PinnedExtension(k);if(!p)return;const auto e=*p;
     std::vector<CM::Item> items;if(!e.options.empty())items.push_back(CM::Command(1,TR(extension_options)));if(!e.sidePanel.empty())items.push_back(CM::Command(5,TR(extension_side_panel)));
+    // The drag's keyboard and screen reader equivalent.
+    items.push_back(CM::Command(6,TR(extension_move_left),L"",k>0));items.push_back(CM::Command(7,TR(extension_move_right),L"",PinnedExtension(k+1)!=nullptr));
     items.push_back(CM::Command(2,TR(extension_unpin)));if(!e.builtIn)items.push_back(CM::Command(3,TR(extension_remove)));
     items.push_back(CM::Separator());items.push_back(CM::Command(4,TR(extensions_manage)));
-    switch(ShowMenu(items,NativeChrome::ExtensionButtonBase+k)){case 1:OpenExtensionOptions(e);break;case 2:SetExtensionPinned(e.id,false);break;case 3:RemoveUserExtension(e.id);break;case 4:ShowExtensionsManager();break;case 5:OpenExtensionPanel(e);break;default:break;}
+    switch(ShowMenu(items,NativeChrome::ExtensionButtonBase+k)){case 1:OpenExtensionOptions(e);break;case 2:SetExtensionPinned(e.id,false);break;case 3:RemoveUserExtension(e.id);break;case 4:ShowExtensionsManager();break;case 5:OpenExtensionPanel(e);break;case 6:MovePinnedExtension(e.id,k-1);SaveExtensionOrder();break;case 7:MovePinnedExtension(e.id,k+1);SaveExtensionOrder();break;default:break;}
 }
 // From Command / ExtraCommand: true when `cmd` was an extensions button.
 bool ExtensionCommand(int cmd){
@@ -362,7 +415,7 @@ bool ExtensionCommand(int cmd){
 // ---- Réglages › Extensions ----------------------------------------------------------------------------------------
 std::vector<NativeChrome::SettingsUI::ExtensionItem> ExtensionItems(){
     std::vector<NativeChrome::SettingsUI::ExtensionItem> out;
-    for(const auto* e:ListedExtensions())out.push_back({e->name,e->version,e->enabled,!e->options.empty(),e->pinned,!e->popup.empty(),ExtensionUpdateOf(e->id)});
+    for(const auto* e:ListedExtensions())out.push_back({e->name,e->version,e->enabled,!e->options.empty(),e->pinned,!e->popup.empty(),ExtensionUpdateOf(e->id),e->icon});
     return out;
 }
 void ExtensionAction(int index,int action){
@@ -393,18 +446,24 @@ std::optional<ChromeTheme::Rgb> AverageImage(const std::wstring& path){
     if(conv)conv->Release();if(frame)frame->Release();if(dec)dec->Release();wic->Release();return out;
 }
 std::wstring ThemeName(){return themeActive?activeTheme.name:L"";}
+void RefreshHomeTabs();
+std::optional<NativeChrome::Design::Rgb> HomeThemeInk(const char* key){
+    if(userLookActive)if(const auto it=userLook.colors.find(key);it!=userLook.colors.end())return NativeChrome::Design::Rgb{it->second.r,it->second.g,it->second.b};
+    return std::nullopt;
+}
 // Builds the look from what is active and lays it on the interface (every surface reads it at its next paint).
 void ApplyLook(){
     namespace Dz=NativeChrome::Design;
     const auto look=ChromeTheme::Build(themeActive?&activeTheme:nullptr,userLookActive?&userLook:nullptr,AverageImage);
     Dz::Palette::Current()=look.live;chrome.themeFrameImage=look.frameImage;
-    Dz::Radius::control=look.radius[0];Dz::Radius::field=look.radius[1];Dz::Radius::panel=look.radius[2];Dz::Radius::popup=look.radius[3];
+    Dz::Radius::control=look.radius[0];Dz::Radius::field=look.radius[1];Dz::Radius::panel=look.radius[2];Dz::Radius::popup=look.radius[3];Dz::Size::PinSize(look.pinned);
     if(Dz::FontFamily()!=look.fontFamily||Dz::FontScale()!=look.fontScale){Dz::FontFamily()=look.fontFamily;Dz::FontScale()=look.fontScale;++Dz::FontGeneration();}
     if(look.live.peach>=0){Dz::Accent::Set((unsigned long)look.live.peach);Dz::Accent::SetInk((unsigned long)look.live.peach);lookAccent=true;}
     else if(lookAccent){Dz::Accent::Set(settings.accent);Dz::Accent::SetInk(settings.accent);lookAccent=false;}
     chrome.DropFade();if(address)InvalidateRect(address,nullptr,TRUE);
     if(window){DeleteObject(paper);paper=CreateSolidBrush(BG());SetClassLongPtrW(window,GCLP_HBRBACKGROUND,(LONG_PTR)paper);}
     RefreshTools();InvalidateRect(window,nullptr,FALSE);settingsDrawer.ExtensionsChanged();
+    RefreshHomeTabs();   // the home page follows the theme at once
 }
 bool LoadThemeFolder(const std::wstring& folder,ChromeTheme::Theme& out){EP::Manifest m;std::string error;return !folder.empty()&&EP::ReadManifest(folder,m,error)&&ChromeTheme::ReadTheme(folder,m,ExtensionLanguage(),out);}
 void SetTheme(const std::wstring& folder){

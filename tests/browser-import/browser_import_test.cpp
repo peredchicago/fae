@@ -197,6 +197,36 @@ int main(int argc, char** argv) {
         OK(found[1].browser == Browser::Chrome && found[1].profile == L"Profile 2" && !found[1].bookmarks && found[1].history);
         OK(found[2].browser == Browser::Edge && found[2].soleProfile && found[2].bookmarks && !found[2].history);
         OK(found[3].browser == Browser::Firefox && found[3].profile == L"default-release" && found[3].isDefault && found[3].dir == ffProfile && found[3].bookmarks && found[3].history);
+        OK(MainProfile(found, Browser::Chrome)->profile == L"Default" && !MainProfile(found, Browser::Brave));
+        {   // no « Default »: the last used profile, else the first one
+            const std::vector<Source> rest{found[1], found[2]};
+            OK(MainProfile(rest, Browser::Chrome)->profile == L"Profile 2");
+            Source other = found[1]; other.profile = L"Profile 5";
+            Put(chrome + L"\\Local State", "{\"profile\":{\"last_used\":\"Profile 5\"}}");
+            OK(MainProfile({found[1], other}, Browser::Chrome)->profile == L"Profile 5");
+            Put(chrome + L"\\Local State", "{\"never\":\"read\"}");
+        }
+        {   // export then import: folders, separators, escaped titles and addresses, an icon-only (U+200B) title
+            namespace BM = Bookmarks; BM::Store s;
+            const std::wstring title = L"A & <B> \"C\" &amp; é 😀", url = L"https://x.example/?a=1&b=\"<2>\"";
+            const auto f = s.AddFolder(BM::BarRoot, BM::End, L"Dossier </H3>", 5000);
+            s.Add(f, BM::End, title, url, 6000); s.Add(f, BM::End, L"", BM::SeparatorUrl, 0); s.AddFolder(f, BM::End, L"Vide", 0);
+            s.Add(BM::BarRoot, BM::End, L"\x200B", L"https://icon.example/", 0); s.Add(BM::OtherRoot, BM::End, L"Autre", L"https://o.example/", 0);
+            const auto r = ParseHtmlBookmarks(ExportHtmlBookmarks(s));
+            OK(r.failure == Failure::None && !r.ignored && r.roots.size() == 2);
+            const auto& bar = r.roots[0]; const auto& other = r.roots[1];
+            OK(RoleOf(bar.key) == RootRole::Bar && RoleOf(other.key) == RootRole::Other && bar.children.size() == 2 && other.children.size() == 1);
+            const auto& d = bar.children[0];
+            OK(d.folder && d.title == L"Dossier </H3>" && d.added == 5000 && d.children.size() == 3);
+            OK(d.children[0].title == title && d.children[0].url == url && d.children[0].added == 6000);
+            OK(d.children[1].url == BM::SeparatorUrl && d.children[2].folder && d.children[2].title == L"Vide");
+            OK(bar.children[1].title == L"\x200B" && other.children[0].url == L"https://o.example/");
+            // Re-imported over itself, a separator with its own address is not added a second time.
+            BM::Store t = s; t.Add(BM::BarRoot, BM::End, L"", L"https://www.separator.mayastudios.com/?vert#abc", 0);
+            const std::size_t before = t.Size(); const auto again = ParseHtmlBookmarks(ExportHtmlBookmarks(t)); Counts c;
+            detail::Into(t, BM::BarRoot, again.roots[0].children, 1, c, nullptr, "");
+            OK(t.Size() == before && !c.imported && c.present == 2);
+        }
         OK(Label(found[0]) == L"Chrome — profil principal" && Label(found[1]) == L"Chrome — Profile 2" && Label(found[2]) == L"Edge" && Label(found[3]) == L"Firefox");
         OK(FolderTitle(found[2]) == L"Importés de Edge" && FolderTitle(HtmlSource(L"x")) == L"Importés d'un fichier HTML");
         OK(Discover(Roots{work + L"\\nothing", L""}).empty());
@@ -382,8 +412,8 @@ int main(int argc, char** argv) {
         OK(r.bookmarks.roots.size() == 2);   // toolbar, menu; tags never; unfiled only had a damaged row
         OK(r.bookmarks.roots[0].title == L"Barre de favoris" && r.bookmarks.roots[1].title == L"Menu des marque-pages");
         const auto& tb = r.bookmarks.roots[0].children;
-        OK(tb.size() == 3 && tb[0].title == L"first" && tb[1].title == L"second" && tb[2].folder && tb[2].title == L"Dossier 日本" && tb[2].children[0].title == L"inside");
-        OK(tb[1].url == L"https://unicode.example/é" && tb[0].added == 1690000000000LL);
+        OK(tb.size() == 4 && tb[0].title == L"first" && BM::IsSeparator(tb[1].url) && tb[2].title == L"second" && tb[3].folder && tb[3].title == L"Dossier 日本" && tb[3].children[0].title == L"inside");
+        OK(tb[2].url == L"https://unicode.example/é" && tb[0].added == 1690000000000LL);
         OK(r.bookmarks.ignored == 1);
         OK(r.history.visits.size() == 2 && r.history.visits[0].title == L"Été ☀ 🙂" && r.history.visits[0].last == 1700000100000LL);
         BM::Store s; const Counts c = ApplyBookmarks(s, FolderTitle(ff), r.bookmarks.roots, now);
@@ -450,6 +480,11 @@ int main(int argc, char** argv) {
         BM::Store s; const Counts c = ApplyBookmarks(s, FolderTitle(HtmlSource(file)), r.bookmarks.roots, now);
         OK(c.imported == 2 && c.unsupported == 1 && c.folders == 3);
         // Windows-1252 legacy export.
+        const auto hr = ParseHtmlBookmarks("<DL><DT><A HREF=\"https://e.example/\">a</A><HR><DT><A HREF=\"https://f.example/\">b</A></DL>");
+        OK(hr.roots.size() == 3 && BM::IsSeparator(hr.roots[1].url));
+        { BM::Store s; FolderMap m; const Counts c = ApplyBookmarks(s, HtmlSource(L"C:\\hr.html"), hr.roots, now, &m);
+          const Counts again = ApplyBookmarks(s, HtmlSource(L"C:\\hr.html"), hr.roots, now, &m);
+          OK(c.imported == 2 && s.Size() == 3 && again.imported == 0 && again.present == 2); }
         const auto legacy = ParseHtmlBookmarks("<DL><DT><A HREF=\"https://e.example/\">caf\xE9</A></DL>");
         OK(legacy.failure == Failure::None && legacy.roots.size() == 1 && legacy.roots[0].title == L"café");
         OK(ParseHtmlBookmarks("just text, no list").failure == Failure::Malformed);

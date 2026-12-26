@@ -135,7 +135,7 @@ void ApplyProfileChrome(bool animate=false){
 // `cached`: the workspace in the globals is not the one on screen (parked or cold in this window).
 void PublishProfileWindow(bool cached){
     if(!profilesEnabled||smoke||privateWindow||windowId.empty()||!window)return;
-    std::vector<std::wstring> titles,urls;for(auto& t:pages){if(!t||t->closed)continue;titles.push_back(t->title);urls.push_back(t->home?L"":t->uri);}
+    std::vector<std::wstring> titles,urls;for(auto& t:pages){if(!t||t->closed||InPrivateJar(t))continue;titles.push_back(t->title);urls.push_back(t->home?L"":t->uri);}
     Profiles::PublishWorkspace(Profiles::ResolvePaths(profileRoot,profileId),profileId,windowId,window,titles,urls,current,cached||WorkspaceParked()?Profiles::WorkspaceState::Cached:Profiles::WorkspaceState::Active);
 }
 WindowSessions::Adoption AdoptThisWindow(){return Profiles::AdoptWorkspace(profileRoot,profileId,sessionFile,windowRequested,settings.restoreTabs);}

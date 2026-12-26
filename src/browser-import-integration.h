@@ -112,11 +112,12 @@ BI::Roots ImportRoots() {
     if (!importRootsOverride.empty()) return BI::Roots{importRootsOverride + L"\\Local", importRootsOverride + L"\\Roaming"};
     return BI::DefaultRoots();
 }
-// The extensions of Brave's « Default » profile that Fae does not have, read from their folders (manifest
+// The extensions of Brave's main profile (BI::MainProfile) that Fae does not have, read from their folders (manifest
 // only). A click opens the Chrome Web Store page, where Fae offers to add it: nothing is copied from Brave.
 std::vector<UserExtension> BraveExtensions(){
     std::vector<UserExtension> out;std::error_code ec;
-    for(std::filesystem::directory_iterator it(std::filesystem::path(BI::ChromiumRoot(ImportRoots(),BI::Browser::Brave)+L"\\Default\\Extensions"),ec),end;!ec&&it!=end;it.increment(ec)){
+    const auto brave=BI::MainProfile(BI::Discover(ImportRoots()),BI::Browser::Brave);if(!brave)return out;
+    for(std::filesystem::directory_iterator it(std::filesystem::path(brave->dir+L"\\Extensions"),ec),end;!ec&&it!=end;it.increment(ec)){
         UserExtension e;e.id=it->path().filename().wstring();if(e.id.size()!=32||e.id.find_first_not_of(L"abcdefghijklmnop")!=std::wstring::npos)continue;
         std::error_code e2;for(std::filesystem::directory_iterator v(it->path(),e2),stop;!e2&&v!=stop;v.increment(e2)){EP::Manifest m;std::string error;if(!EP::ReadManifest(v->path().wstring(),m,error)||m.theme)continue;e.folder=v->path().wstring();ReadExtensionManifest(e);}
         if(!e.name.empty())out.push_back(e);}
@@ -359,7 +360,7 @@ void ImportFinished() {
     AskModal(std::move(r), nullptr, [](const MD::Result&) {});
     accessibility.Notify('S', (partial ? TR(import_partial_title) : TR(import_done_title)), L"Import");   // i18n-exempt: UIA activity id
 }
-void ShowImportDialog(bool keyboard) {
+void ShowImportDialog(bool keyboard, bool html) {
     if (smoke || privateWindow || importDialogOpen || importRunning) return;
     keyboardModality = keyboard;
     const std::vector<BI::Row> rows = BI::Catalog(ImportRegistered(), BI::Discover(ImportRoots()), OwnExecutable());
@@ -374,6 +375,7 @@ void ShowImportDialog(bool keyboard) {
         s.select.options.push_back(BI::RowLabel(r)); s.select.descriptions.push_back(BI::RowDetail(r)); s.select.disabled.push_back(!r.Available());
         s.select.images.push_back(ImportLogo(r)); s.select.icons.push_back(r.state == BI::RowState::Html ? L"file" : L"favicon");   // i18n-exempt: icon names
     }
+    if (html) for (std::size_t i = 0; i < rows.size(); ++i) if (rows[i].state == BI::RowState::Html) s.select.index = static_cast<int>(i);
     s.select.checks = [sources](int i) { return ImportChecks((*sources)[static_cast<std::size_t>(std::clamp(i, 0, static_cast<int>(sources->size()) - 1))]); };
     s.checks = ImportChecks((*sources)[static_cast<std::size_t>(s.select.index)]);
     s.buttons = {MD::Make(MD::CancelButton, TR(common_cancel), MD::Role::Secondary, false, true, false, L"DialogCancel"),
@@ -382,6 +384,22 @@ void ShowImportDialog(bool keyboard) {
     s.onButton = [sources, destination = ImportDestination::Now()](int id) { if (id == MD::AcceptButton) StartImport(*sources, destination); };
     importDialogOpen = true;
     AskModal(std::move(s), nullptr, [](const MD::Result&) { importDialogOpen = false; });
+}
+// Réglages › Favoris › « Exporter » : the whole tree as a Netscape bookmarks file, where the person says.
+void ExportBookmarks(bool keyboard) {
+    if (smoke || halted) return;
+    keyboardModality = keyboard;
+    IFileSaveDialog* dialog = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) || !dialog) { Log(L"EXPORT file picker unavailable"); return; }
+    const COMDLG_FILTERSPEC types[] = {{TR(import_pick_filter), L"*.html;*.htm"}};
+    dialog->SetFileTypes(1, types); dialog->SetDefaultExtension(L"html"); dialog->SetTitle(TR(export_pick_title)); dialog->SetFileName(L"bookmarks.html");
+    std::wstring chosen;
+    if (SUCCEEDED(dialog->Show(window))) { IShellItem* item = nullptr; PWSTR path = nullptr; if (SUCCEEDED(dialog->GetResult(&item)) && item && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) chosen = path; CoTaskMemFree(path); if (item) item->Release(); }
+    dialog->Release();
+    if (chosen.empty()) return;
+    const bool ok = ProfileStore::WriteAtomic(chosen, BI::ExportHtmlBookmarks(bookmarks));
+    Log(ok ? L"EXPORT bookmarks written" : L"EXPORT bookmarks NOT written");
+    ShowBookmarkNotice(ok ? TR(export_done) : TR(export_failed));
 }
 // A folder an import created: the folder map names that very folder (a validated candidate: same id, kind and time in
 // `s`). A folder merely inside an imported one is the person's, even empty (review 9ef33c5). Read-only; never a root.
@@ -395,13 +413,13 @@ bool ImportOwnedFolder(const BM::Store& s, BM::Id id) {
     return map.Names(s, id);
 }
 // ---- `--import-brave` (command line, no window) ------------------------------------------------------------------
-// Brave's « Default » profile into the profile this executable opens (--profile, else the default one): its default
+// Brave's main profile (« Default », else the last used) into the profile this executable opens (--profile, else the default one): its default
 // search engine and zoom per site (from « Preferences », copied into memory), its bookmarks, then its whole history (from a copy
 // of « History »), through the dialog's own reads and commits: a second run adds nothing twice. Brave may stay open.
 // NEVER read: Web Data (the keywords made by hand live there only: said, not imported), Login Data, Cookies.
 // `--import-brave-bookmarks`: the same without the history. The log and the output carry counts only, never an address.
 // The bar's sites without an icon are fetched (bounded: 40 sites, 45 s).
-// Exit code: 0 imported (or nothing new), 1 no Brave « Default » profile, 2 a part failed (the others are done).
+// Exit code: 0 imported (or nothing new), 1 no Brave profile, 2 a part failed (the others are done).
 bool ReadBravePreferences(const BI::Source& brave, StrictJson::Value& prefs) {
     std::string bytes; const bool read = BI::ReadFileBounded(brave.dir + L"\\Preferences", 64u << 20, bytes) == BI::Failure::None;   // copied whole into memory, never locked: no file left behind
     StrictJson::Limits limits; limits.maxBytes = 64u << 20; limits.maxStringBytes = 16u << 20; limits.maxItems = 4u << 20; limits.maxDepth = 64; limits.allowBom = true;
@@ -422,8 +440,8 @@ std::size_t FoldersIn(const BI::Item& it) { std::size_t n = 0; for (const auto& 
 int ImportBraveCli(bool withHistory) {
     const auto say = [](const std::wstring& line) { Switchover::Say(line); };
     const std::vector<BI::Source> all = BI::Discover(ImportRoots());
-    const auto brave = std::find_if(all.begin(), all.end(), [](const BI::Source& s) { return s.browser == BI::Browser::Brave && s.isDefault; });
-    if (brave == all.end()) { Log(L"IMPORT command line: no Brave « Default » profile"); say(TR(cli_import_none)); return 1; }
+    const auto brave = BI::MainProfile(all, BI::Browser::Brave);
+    if (!brave) { Log(L"IMPORT command line: no Brave profile"); say(TR(cli_import_none)); return 1; }
     int code = 0;
     const auto failed = [&](const wchar_t* what, const std::wstring& why) { code = 2; say(TRF(cli_import_failed, what, why)); };
     say(TRF(cli_import_title, ImportProfileName()));

@@ -52,7 +52,7 @@ struct DarkSites{std::wstring path;ProfileStore::Stamp stamp;std::vector<std::ws
 std::wstring DarkFile(){return dataDir+L"\\dark-sites";}
 std::vector<std::wstring> ReadHosts(const std::string& bytes){std::vector<std::wstring> out;std::istringstream in(bytes);for(std::string l;std::getline(in,l);){if(!l.empty()&&l.back()=='\r')l.pop_back();if(!l.empty())out.push_back(EP::Widen(l));}return out;}
 const std::vector<std::wstring>& DarkHosts(){
-    static const std::vector<std::wstring> none;if(privateWindow)return darkPrivate;if(smoke||dataDir.empty())return none;
+    static const std::vector<std::wstring> none;if(PrivateContext())return darkPrivate;if(smoke||dataDir.empty())return none;
     auto& c=darkSites;const auto path=DarkFile();const auto stamp=ProfileStore::StampOf(path);
     if(!c.valid||c.path!=path||!(c.stamp==stamp)){std::string b;ProfileStore::ReadAll(path,b);c.path=path;c.stamp=stamp;c.hosts=ReadHosts(b);c.valid=true;}
     return c.hosts;
@@ -69,7 +69,7 @@ void DarkPageLoaded(const std::shared_ptr<Tab>& t){if(t&&t->dark)RunInPage(t,std
 void ToggleDark(){
     auto t=Active();if(!WebPage(t))return;const auto host=SiteZoom::HostOf(t->uri);if(host.empty())return;const bool on=!DarkSite(t->uri);
     auto edit=[&](std::vector<std::wstring>& v){v.erase(std::remove(v.begin(),v.end(),host),v.end());if(on)v.push_back(host);};
-    if(privateWindow)edit(darkPrivate);
+    if(PrivateContext())edit(darkPrivate);
     else{ProfileStore::Lock lock(dataDir,1000);std::string b,out;bool ok=lock.Held();if(ok&&(ok=ProfileStore::ReadAll(DarkFile(),b))){auto v=ReadHosts(b);edit(v);for(const auto& h:v)out+=Utf8(h)+"\n";ok=ProfileStore::WriteAtomic(DarkFile(),out);}
         darkSites.valid=false;if(!ok){Tell(L"DarkToast",TR(tools_not_saved),L"",true);return;}}
     for(auto& o:pages)if(!o->closed&&SiteZoom::HostOf(o->uri)==host){ApplyDark(o,o->uri);PageBaseColor(o,o->dark);RunInPage(o,std::wstring(DarkDocsScript)+(on?L"(true)":L"(false)"));}
@@ -226,7 +226,7 @@ void RestoreAtStart(const std::wstring& wanted){
 #include "app-links.h"
 std::vector<CM::Item> SiteItems(const std::shared_ptr<Tab>& t){
     const bool web=WebPage(t);
-    const bool ads=web&&!privateWindow&&settings.adBlock&&!AdHosts::HostOf(t->uri).empty();
+    const bool ads=web&&!PrivateContext()&&settings.adBlock&&!AdHosts::HostOf(t->uri).empty();
     std::vector<CM::Item> v{CM::Command(ToolAdBlock,TR(tools_ad_block),L"",ads,ads&&!AdSiteOff(t->uri)),CM::Command(ToolDark,TR(tools_dark),L"",web,web&&DarkSite(t->uri)),CM::Command(ToolPanel,TR(tools_side_panel),L"",web)};
     if(web&&AppLinks::Local(t->uri)){v.push_back(CM::Command(ToolApp,TR(tools_app_window)));v.push_back(CM::Command(ToolAppShortcut,TR(tools_app_shortcut)));}
     return v;

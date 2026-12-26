@@ -45,14 +45,26 @@ inline constexpr float controlGap=xs, groupGap=md, tabGap=4;
 // 10 controls and rows, 14 fields and thumbnails, 14 floating surfaces, 10 the open tab and the page. Under 7 (key caps,
 // checks) the four corners are the same; a circle stays a circle.
 // Control / field / panel / popup can be changed at run time by fae-theme.json (« radius »).
-namespace Radius { inline float control=10, field=14, panel=12, popup=12; inline constexpr float inset=4, button=10;
-inline constexpr float r4=4, r8=10, r12=12, surface=14, tab=10, page=10, join=8, leafFrom=7;
-inline constexpr float Sharp(float round){return round;} }   // the four corners are the same
+namespace Radius { inline float control=10, field=14, panel=12, popup=12; inline constexpr float inset=4;
+// The other names follow the theme's four: a reference, never a copy.
+inline float &button=control, &r8=control, &tab=control, &page=control, &r12=panel, &surface=field;
+inline constexpr float r4=4, join=8, leafFrom=7;
+inline constexpr float Sharp(float round){return round;}   // the four corners are the same
+// A radius written as a number: never rounder than a theme that sharpened its corners (all four at 0: square). A circle
+// (`w`, `h` given) stays a circle. Nuit violette's own 14 caps nothing.
+inline float Cap(float r,float w=0,float h=0){if(w>0&&std::fabs(w-h)<1&&r>=h/2-1)return r;const float m=std::max({control,field,panel,popup});return m>=14?r:std::min(r,m);} }
 namespace Size {
 inline constexpr float control=32, compact=24, icon=16, windowIcon=10;
 inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.h): the bars and menus, the buttons
 // `tab` is the natural (widest) tab of a normal window, `tabWide` of a large one (>= `large`); crowded strips shrink tabs
 // down to `tabMin`, a favicon-only tab, which is also a pinned tab's width.
+inline constexpr float pinSep=12;
+inline float pinTile=46, pinSquare=48, pinIcon=20;   // a pinned tab: a tile, apart from the others (the strip's, the column's)
+// fae-theme.json « size.pinned » (0: the design's).
+inline float pinTheme=0,pinChosen=0;   // fae-theme.json wins over Réglages
+inline void PinApply(){const float s=pinTheme>0?pinTheme:pinChosen;pinTile=s>0?s:46;pinSquare=s>0?s:48;pinIcon=s>0?std::clamp(std::round(s*20/46),12.f,28.f):20;}
+inline void PinSize(float theme){pinTheme=theme;PinApply();}
+inline void PinChoice(float chosen){pinChosen=chosen;PinApply();}
 inline constexpr float large=1500, tab=180, tabWide=215, tabPitch=tab+Space::tabGap, closeSlot=24;
 inline constexpr float Tab(float width){return width>=large?tabWide:tab;}
 // The active tab keeps this much while the others shrink: its title stays read.
@@ -131,7 +143,7 @@ constexpr Rgb Ramp(const RampTable& t,float level){return RampOf(t.a,anchorCount
 // The look in use when it is not one of Fae's own themes (src/chrome-theme.h builds it): a Chrome theme and/or
 // fae-theme.json give their own ramp (same levels, levels strictly increasing) and inks; -1 / empty: Fae's own.
 // Never in a private window (its own night).
-struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1; };
+struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1, neon=-1, success=-1, warning=-1, info=-1; };   // the last four: fae-theme.json only
 inline Live& Current(){static Live live;return live;}
 inline unsigned long IconInk(){return Current().icon>=0?(unsigned long)Current().icon:icon;}
 inline unsigned long LavenderInk(){return Current().lavender>=0?(unsigned long)Current().lavender:lavender;}
@@ -185,8 +197,8 @@ inline float WhiteContrast(Rgb c){return 1.05f/(Luminance(c)+.05f);}
 inline Rgb Deepen(Rgb c,float k){k=std::clamp(k,0.f,1.f);return {c.r*(1-k),c.g*(1-k),c.b*(1-k)};}
 inline Rgb Mix(Rgb a,Rgb b,float t){t=std::clamp(t,0.f,1.f);return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t};}
 // A light fill (the default peach) carries dark text (OnFill): its states deepen by k only, never toward white text.
-inline bool LightFill(Rgb c){return WhiteContrast(c)<3;}
-inline Rgb Reach(Rgb fill,float k){Rgb c=Deepen(fill,k);if(LightFill(fill))return c;while(WhiteContrast(c)<minWhiteContrast&&k<.9f){k+=.01f;c=Deepen(fill,k);}return c;}
+inline bool LightFill(Rgb c){return WhiteContrast(c)<(Palette::Current().neon>=0?minWhiteContrast:3);}   // neon theme: dark ink as soon as white fails
+inline Rgb Reach(Rgb fill,float k){Rgb c=Deepen(fill,k);if(LightFill(fill)){if(Palette::Current().neon>=0)return {fill.r+(1-fill.r)*k,fill.g+(1-fill.g)*k,fill.b+(1-fill.b)*k};return c;}while(WhiteContrast(c)<minWhiteContrast&&k<.9f){k+=.01f;c=Deepen(fill,k);}return c;}
 // Text and glyphs drawn ON a filled accent: white on a profile fill (solved for white >= 4.6:1), the deep night ink
 // #2A1A12 on the light peach (>= 7:1 in every state).
 inline Rgb OnFill(Rgb fill){return LightFill(fill)?Hex(Palette::onPeach):Rgb{1,1,1};}
@@ -245,13 +257,13 @@ static_assert(Size::focusStroke==1,"focus stroke is the user-chosen 1 DIP");
 struct Box { float left, top, right, bottom; };
 // The page in the top bar's layout: it continues the piece down to 8 DIP from the window's edges, square at the top (the
 // bookmarks run into it), 10 at the two bottom corners. In fullscreen it covers the window.
-namespace Page { inline constexpr float inset=8, bottomLeft=Radius::page, bottomRight=Radius::page; }
+namespace Page { inline constexpr float inset=8; inline float &bottomLeft=Radius::page, &bottomRight=Radius::page; }
 namespace Viewport {
 inline constexpr float inset=Page::inset;
 inline Box Bounds(float width,float height,bool band=false){return {inset,Vertical::ContentTop(band),std::max(inset,width-inset),std::max(Vertical::ContentTop(band),height-inset)};}
 }
 // The piece: the open tab, the address row and the bookmarks drawn as one shape on the frame.
-namespace Piece { inline constexpr float left=Page::inset, radius=Radius::tab, join=Radius::join; }
+namespace Piece { inline constexpr float left=Page::inset, join=Radius::join; inline float &radius=Radius::tab; }
 // The navigation buttons: three ghosts, 32 DIP, 2 apart, on the row's surface (no plate, no separator).
 namespace Toolbar {
 inline float backLeft=16; inline constexpr float gap=2, toolWidth=34, toolsRight=11;   // the tools: 34 DIP, 2 apart, their last glyph 18 DIP from the edge
@@ -302,13 +314,23 @@ struct Strip {
     int pinned=0;
     // The active tab is `wide` (>= tab) when the others are under Size::tabActive; -1: none (or pinned).
     int selected=-1; float wide=Size::tab;
+    // Tab groups: `lead` DIP before a tab for its group's chip; a `hidden` tab (collapsed group) takes no room.
+    std::vector<float> lead; std::vector<char> hidden;
+    bool Hidden(int i)const{return i>=0&&i<(int)hidden.size()&&hidden[i];}
+    float Lead(int i)const{return i>=0&&i<(int)lead.size()?lead[i]:0.f;}
+    float GroupShift(int i)const{float s=Lead(i);for(int j=0;j<i&&(j<(int)lead.size()||j<(int)hidden.size());++j)s+=Lead(j)-(Hidden(j)?Pitch():0.f);return s;}
     float Pitch()const{return tab+Space::tabGap;}
-    static constexpr float PinPitch(){return Size::tabMin+Space::tabGap;}
+    static float PinPitch(){return Size::pinTile+Space::tabGap;}
+    // Room for the separator line between the pinned tiles and the other tabs.
+    float Sep()const{return pinned>0&&pinned<count?Size::pinSep:0.f;}
     bool Pinned(int i)const{return i>=0&&i<pinned;}
-    float X(int i)const{return i<=pinned?PinPitch()*i:PinPitch()*pinned+Pitch()*(i-pinned)+(selected>=pinned&&i>selected?wide-tab:0);}   // content-space start of region i
-    float W(int i)const{return Pinned(i)?Size::tabMin:i==selected?wide:tab;}
+    float X(int i)const{return (i<pinned?PinPitch()*i:PinPitch()*pinned+Sep()+Pitch()*(i-pinned)+(selected>=pinned&&i>selected?wide-tab:0))+GroupShift(i);}   // content-space start of region i
+    float W(int i)const{return Hidden(i)?0.f:Pinned(i)?Size::pinTile:i==selected?wide:tab;}
     // The region under content-space x (may be out of 0..count-1).
-    int IndexAt(float x)const{const float p=PinPitch()*pinned;if(x<p)return static_cast<int>(std::floor(x/PinPitch()));
+    int IndexAt(float x)const{
+        if(!lead.empty()||!hidden.empty()){for(int i=0;i<count;++i)if(!Hidden(i)&&x<X(i)+W(i)+Space::tabGap)return i;return count;}
+        const float p=PinPitch()*pinned;if(x<p)return static_cast<int>(std::floor(x/PinPitch()));
+        if(x<p+Sep())return pinned-1;x-=Sep();
         if(selected>=pinned&&x>=X(selected)){if(x<X(selected+1))return selected;x-=wide-tab;}
         return pinned+static_cast<int>(std::floor((x-p)/Pitch()));}
     float Content()const{return X(count);}
@@ -345,11 +367,12 @@ struct Strip {
 };
 // `locked` (0 = off) caps the width while the pointer stays on the strip after a
 // pointer close, so the next close button lands under the cursor.
-inline Strip Layout(float width,int count,int selected,float scroll,float locked=0,int pinned=0){
+inline Strip Layout(float width,int count,int selected,float scroll,float locked=0,int pinned=0,std::vector<float> lead={},std::vector<char> hidden={}){
     Strip s;s.count=std::max(0,count);s.pinned=std::clamp(pinned,0,s.count);s.room=std::floor(Room(width));
+    s.lead=std::move(lead);s.hidden=std::move(hidden);float chips=0;int folded=0;for(float v:s.lead)chips+=v;for(char h:s.hidden)folded+=h!=0;
     // The others share what the pinned ones leave, as all tabs share the room without them.
-    const int rest=s.count-s.pinned;s.tab=rest<=0?Size::Tab(width):std::clamp(std::floor((Room(width)-s.pinned*Strip::PinPitch())/rest-Space::tabGap),Size::tabFloor,Size::Tab(width));
-    const float left=Room(width)-s.pinned*Strip::PinPitch();float active=Size::tabActive;
+    const int rest=s.count-s.pinned-folded;s.tab=rest<=0?Size::Tab(width):std::clamp(std::floor((Room(width)-chips-s.pinned*Strip::PinPitch()-s.Sep())/rest-Space::tabGap),Size::tabFloor,Size::Tab(width));
+    const float left=Room(width)-chips-s.pinned*Strip::PinPitch()-s.Sep();float active=Size::tabActive;
     // The active tab first takes its own width, the others share what it leaves; when even favicons barely fit, all are equal.
     if(selected>=s.pinned&&selected<s.count){s.selected=selected;
         if(rest>1&&s.tab<Size::tabActive){active=std::clamp(std::floor(left-(rest-1)*(Size::tabTight+Space::tabGap)-Space::tabGap),Size::tabActiveTight,Size::tabActive);
@@ -387,7 +410,7 @@ inline constexpr float tabMarkSize=19;   // on a home tab: its wings are as wide
 // ink. Plate = ink at 10 % rest, 16 % hover (120 ms), 22 % pressed or menu open (+ scale .96);
 // keyboard focus keeps 10 % and adds the 1 DIP white 50 % ring. Private windows keep the flower.
 namespace ProfileButton {
-inline constexpr float size=Size::control, radius=Radius::r8, glyph=Size::icon;
+inline constexpr float size=Size::control, glyph=Size::icon; inline float &radius=Radius::r8;
 inline constexpr float rest=.10f, hover=.16f, pressed=.22f, pressScale=.96f;
 inline Box Plate(){return Brand::Plate();}
 }
@@ -396,7 +419,7 @@ inline Box Plate(){return Brand::Plate();}
 // eye-slash bold 16 white, « Privée » Inter Display Medium 14/18 white. The label width is measured
 // (DirectWrite), never a constant; the chip is not interactive.
 namespace PrivateChip {
-inline constexpr float height=28, pad=10, iconGap=6, radius=Radius::r8;
+inline constexpr float height=28, pad=10, iconGap=6; inline float &radius=Radius::r8;
 inline constexpr float tintR=0xC9/255.f, tintG=0xB6/255.f, tintB=1, tintA=.16f;   // Nuit violette: the lavender (was the reference blue)
 inline const wchar_t* label() { return TR(chrome_private_chip); }   // « Privée » / « Private »
 inline constexpr const char* eyeSlash="fae:prive";

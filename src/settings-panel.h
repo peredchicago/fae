@@ -46,9 +46,9 @@ enum Hit : int {
     None = 0, Back = 2, EngineBase = 10, More = 20,   // More: « Plus d'options »
     RestoreTabs = 30, Folder = 31, AskWhere = 32, ReduceMotion = 33, Suggestions = 34, Passwords = 35, Autofill = 36, ClearOnExit = 37,
     ConfirmClose = 38, CloseWithLastTab = 39, AdBlock = 60, HttpsOnly = 61, ThirdPartyCookies = 62, MemorySaver = 63, MuteBackground = 64, GrayscaleText = 65,
-    ClearData = 40, ResetAll = 42, ResetSite = 43, ManagePasswords = 44, ImportData = 46, ImportPasswords = 74, DefaultMake = 48,
+    ClearData = 40, ResetAll = 42, ResetSite = 43, ManagePasswords = 44, ImportData = 46, ImportPasswords = 74, DefaultMake = 48, HomeExtrasHit = 41,
     AboutVersion = 49,   // « À propos de Fae »
-    Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57,
+    Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57, BookmarksRowHit = 45, SideToolbarHit = 47,
     CustomSearchField = 70, HomepageField = 71, SearchField = 72, SearchDismiss = 73,
     CatEngine = 80, CatProfiles = 85, ProfileDelete = 86, ProfileEditorHit = 87, ProfileClearData = 88, ProfileRowBase = 700,   // the engine's choice; Général › Profils
     LanguageHit = 66,      // « Langue »: browser-wide interface language, applied at next start
@@ -66,12 +66,16 @@ enum Hit : int {
     PresetHit = 7101, KeepTabsHit = 7102, MemoryBudgetHit = 7103, TasksHit = 7104,
     ExtAutoUpdate = 7200, ExtCheckNow = 7201,   // the store's extensions kept up to date
     FaeAutoUpdate = 7202, FaeCheckNow = 7203, FaeRestartHit = 7204,   // Fae itself
+    UnloadCollapsed = 7105,
     ExtStoreHit = 77, ExtUnpackedHit = 78, ExtCrxHit = 79, ThemeHit = 99, ThemeResetHit = 808, ThemeFileHit = 809, DirectionHit = 810, ColorThemeHit = 815, ExtensionRowBase = 2100, ScriptRowBase = 2200,
-    HermesBridgeHit = 812,
+    HermesBridgeHit = 812, AddressWidthHit = 813, PinSizeHit = 814,
+    BookmarkFoldersHit = 7410, ImportHtmlHit = 7411, ExportBookmarksHit = 7412,   // Réglages › Favoris
+    // Conteneurs (the section): a row per container, « Nouveau conteneur », then the rows of one container's page.
+    ContainerRowBase = 2300, ContainerAdd = 7400, ContainerNameHit = 7401, ContainerColourHit = 7402, ContainerClear = 7403, ContainerDelete = 7404,
     // The sections, the rows of the shortcuts, the options of the choices (16 each).
     SectionBase = 7300, ShortcutBase = 8000, OptionBase = 20000,
 };
-inline bool IsSectionHit(int hit) { return hit >= SectionBase && hit < SectionBase + 10; }
+inline bool IsSectionHit(int hit) { return hit >= SectionBase && hit < SectionBase + 12; }
 inline bool IsShortcutRow(int hit) { return hit >= ShortcutBase && hit < ShortcutBase + 200; }
 inline bool IsScriptRow(int hit) { return hit >= ScriptRowBase && hit < ScriptRowBase + 64; }
 inline bool IsField(int hit) { return hit == CustomSearchField || hit == HomepageField || hit == SearchField; }
@@ -90,11 +94,12 @@ static_assert(AdSiteRemoveBase - AdSiteBase == ZoomRemoveBase - ZoomBase);
 inline bool IsZoomRemove(int hit) { return hit >= ZoomRemoveBase && hit < ZoomRemoveBase + 1000; }
 inline bool IsPermission(int hit) { return hit >= PermissionBase && hit < PermissionBase + 100; }
 inline bool IsProfileRow(int hit) { return hit >= ProfileRowBase && hit < ProfileRowBase + 64; }
+inline bool IsContainerRow(int hit) { return hit >= ContainerRowBase && hit < ContainerRowBase + 64; }
 inline bool IsExtensionRow(int hit) { return hit >= ExtensionRowBase && hit < ExtensionRowBase + 64; }
 constexpr int SwitchHits[] = {RestoreTabs, AskWhere, ReduceMotion, Suggestions, Passwords, Autofill, ClearOnExit,
                               ConfirmClose, CloseWithLastTab, AdBlock, YouTubeCap, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground,
-                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit};
-constexpr int SwitchCount = 20;
+                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit, BookmarksRowHit, SideToolbarHit, UnloadCollapsed};
+constexpr int SwitchCount = 23;
 static_assert(sizeof(SwitchHits) / sizeof(SwitchHits[0]) == SwitchCount, "one animated switch per entry");
 inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (SwitchHits[i] == hit) return i; return -1; }
 
@@ -104,7 +109,7 @@ inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (Swit
 namespace Layout {
 using Design::Box;
 // The head: the sections and the search on one line (on two when the window is narrow).
-inline constexpr float navTop = 8, navItem = 32, navPad = 9, navGap = 2, margin = 12, searchWidth = 158, searchOpen = 300;
+inline constexpr float navTop = 8, navItem = 32, navPad = 7, navGap = 2, margin = 12, searchWidth = 120, searchOpen = 300;
 inline constexpr float columnGap = 28, platePad = 10, columnMax = 1156, singleWidth = 820, splitMin = 860;
 inline float columnLeft = 12, columnRight = 888;                 // the page's column: the sections, the search and what they open share its edges
 inline float width = 900, height = 600, navHeight = 40;          // the page; the head's height as wrapped
@@ -173,9 +178,9 @@ inline constexpr Motion::Milliseconds select = Settle(.26f), toggle = Settle(.2f
 }
 
 // The sections (roots, in the head's order), then the pages a section opens.
-enum class View { Main, Display, Tabs, Privacy, Passwords, Downloads, Extensions, Performance, Hermes, Shortcuts,
-                  Engine, Sites, Site, Profiles, Profile, Emails, Zooms, AdSites };
-constexpr int SectionCount = 10;
+enum class View { Main, Display, Tabs, Bookmarks, Privacy, Containers, Passwords, Downloads, Extensions, Performance, Hermes, Shortcuts,
+                  Engine, Sites, Site, Profiles, Profile, Emails, Zooms, AdSites, Container };
+constexpr int SectionCount = 12;
 inline bool IsSection(View v) { return static_cast<int>(v) < SectionCount; }
 inline int SectionHit(View v) { return SectionBase + static_cast<int>(v); }
 inline View SectionOf(View v) {
@@ -183,6 +188,7 @@ inline View SectionOf(View v) {
     case View::Engine: case View::Profiles: case View::Profile: return View::Main;
     case View::Sites: case View::Site: case View::Zooms: case View::AdSites: return View::Privacy;
     case View::Emails: return View::Passwords;
+    case View::Container: return View::Containers;
     default: return v;
     }
 }
@@ -191,6 +197,7 @@ inline bool TwoColumns(View v) { return v == View::Display || v == View::Tabs ||
 inline const wchar_t* Title(View v) {
     switch (v) {
     case View::Main: return TR(settings_general);
+    case View::Bookmarks: return TR(bookmarks_title);
     case View::Engine: return TR(settings_engine); case View::Tabs: return TR(settings_tabs); case View::Privacy: return TR(settings_privacy);
     case View::Passwords: return TR(settings_passwords);
     case View::Downloads: return TR(settings_downloads); case View::Display: return TR(settings_display); case View::Sites: return TR(settings_sites_use);
@@ -202,6 +209,7 @@ inline const wchar_t* Title(View v) {
     case View::Extensions: return TR(settings_extensions);
     case View::Hermes: return TR(settings_hermes);
     case View::Shortcuts: return TR(settings_shortcuts);
+    case View::Containers: case View::Container: return TR(settings_containers);
     default: return TR(settings_title);
     }
 }
@@ -215,7 +223,7 @@ inline int Opener(View v) {
 inline const wchar_t* PresetLabel(BrowserSettings::Performance p) { return p == BrowserSettings::Performance::Plume ? TR(settings_plume) : p == BrowserSettings::Performance::Smooth ? TR(perf_smooth) : TR(perf_balanced); }
 
 // ---- Choices among a few: a segmented control (Kit), or the colours' tiles ----
-constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit};
+constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit, AddressWidthHit, BookmarkFoldersHit, PinSizeHit};
 constexpr int OptionsEach = 16;
 inline int ChoiceNumber(int choice) { for (int i = 0; i < static_cast<int>(std::size(ChoiceHits)); ++i) if (ChoiceHits[i] == choice) return i; return -1; }
 inline int OptionHit(int choice, int k) { return OptionBase + ChoiceNumber(choice) * OptionsEach + k; }
@@ -236,6 +244,9 @@ inline std::vector<std::wstring> ChoiceOptions(int choice) {
     case ColorThemeHit: all(ColorThemeCount, [](int i) { return std::wstring(ColorThemeInfo(i).label); }); break;
     case Sleep: all(SleepCount, [](int i) { return SleepShort(SleepChoices[i]); }); break;
     case TabPositionHit: v = {TR(settings_tab_end), TR(settings_tab_next)}; break;
+    case AddressWidthHit: v = {TR(settings_address_centered), TR(settings_address_full)}; break;
+    case BookmarkFoldersHit: v = {TR(settings_folders_list), TR(settings_folders_grid)}; break;
+    case PinSizeHit: v = {TR(settings_pin_small), TR(settings_pin_medium), TR(settings_pin_large)}; break;
     case AutoplayHit: all(AutoplayCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Autoplay>(i)).label); }); break;
     case Tracking: all(TrackingCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Tracking>(i)).label); }); break;
     case AdBlockerHit: all(AdBlockerCount, [](int i) { return std::wstring(Info(static_cast<AdBlocker>(i)).label); }); break;
@@ -262,7 +273,8 @@ inline int ChoiceIndex(int choice, const BrowserSettings::State& s) {
     case Zoom: return at(BrowserSettings::ZoomChoices, s.zoomPercent); case DirectionHit: return LayoutOf(s);
     case ColorThemeHit: return s.colorTheme; case Sleep: return at(BrowserSettings::SleepChoices, s.sleepMinutes);
     case TabPositionHit: return static_cast<int>(s.tabPosition); case AutoplayHit: return static_cast<int>(s.autoplay); case Tracking: return static_cast<int>(s.tracking);
-    case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s)); default: return -1;
+    case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s));
+    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; case BookmarkFoldersHit: return s.bookmarkGrid ? 1 : 0; case PinSizeHit: return s.pinnedSize == 32 ? 0 : s.pinnedSize == 58 ? 2 : 1; default: return -1;
     }
 }
 // What the one chosen does, said under the control where its name is not enough.
@@ -277,7 +289,7 @@ inline const wchar_t* ChoiceTitle(int choice) {
     case CatEngine: return TR(settings_engine); case HomePageHit: return TR(settings_homepage); case BookmarksBarHit: return TR(settings_bookmarks_bar); case Zoom: return TR(settings_page_size);
     case DirectionHit: return TR(settings_direction); case ColorThemeHit: return TR(settings_color); case Sleep: return TR(settings_sleep_after);
     case TabPositionHit: return TR(settings_new_tabs_open); case AutoplayHit: return TR(settings_autoplay_videos); case Tracking: return TR(settings_tracking);
-    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); default: return L"";
+    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); case AddressWidthHit: return TR(settings_address_width); case BookmarkFoldersHit: return TR(settings_bookmark_folders); case PinSizeHit: return TR(settings_pin_size); default: return L"";
     }
 }
 
@@ -286,6 +298,9 @@ enum class Kind { Label, Engine, Switch, Folder, Value, Nav, SiteRow, Note, Fiel
                   Choice, Tiles, Preview, Timeline, Keyboard, Keys, More };
 // A row: its plate under the pointer, a hairline between it and the one above.
 inline bool IsRow(Kind k) { return k == Kind::Engine || k == Kind::Switch || k == Kind::Folder || k == Kind::Value || k == Kind::Nav || k == Kind::SiteRow || k == Kind::EmailRow || k == Kind::ZoomRow || k == Kind::ProfileRow || k == Kind::Keys || k == Kind::More || k == Kind::Danger; }
+struct ContainerItem { int id = 0; std::wstring name, colourName; unsigned rgb = 0; bool builtin = false; };
+enum ContainerAction { ContainerCreate = 1, ContainerRename, ContainerRecolour, ContainerWipe, ContainerRemove };
+inline constexpr const char* ContainerDot = "M232,128A104,104,0,1,1,128,24,104.13,104.13,0,0,1,232,128Z";
 struct Slot {
     Kind kind = Kind::Label; int hit = 0, index = -1;
     float top = 0, height = 44, opacity = 1;
@@ -313,7 +328,7 @@ inline constexpr int PendingSwitchKey = -6, PendingValueKey = -7, SitesNoteKey =
 struct ProfileItem { std::wstring id, name; const char* glyph = nullptr; D2D1_COLOR_F ink{1, 1, 1, 1}; bool current = false; };
 // One installed extension as Réglages › Extensions lists it, one user script.
 enum class ExtensionUpdateState { None, Ready, Rights };   // a version waits for the next start, or for an answer (more rights)
-struct ExtensionItem { std::wstring name, version; bool enabled = true, options = false, pinned = false, popup = false; ExtensionUpdateState update = ExtensionUpdateState::None; };
+struct ExtensionItem { std::wstring name, version; bool enabled = true, options = false, pinned = false, popup = false; ExtensionUpdateState update = ExtensionUpdateState::None; std::wstring icon; };
 struct ScriptItem { std::wstring name; bool enabled = true; };
 inline constexpr float DrawerNoteTravel = 8;   // QC Réglages 5 (design): the note glides 8 DIP down as its row opens
 // A row's note as drawn (QC Réglages 5): its lines (kept while it leaves), the row's share of their height, their opacity.
@@ -337,10 +352,12 @@ struct LayoutInput {
     const std::vector<BrowserSettings::Site>* sites = nullptr; bool sitesLoaded = false;
     bool sitesQuiet = false;   // first load still within its grace period: no « Chargement… » flash
     bool vaultManager = false; std::size_t vaultCount = 0;   // E8: the vault is active (entry shown) and its account count
+    bool homeExtras = false;                                   // the home page's own settings
     bool importData = false;                                   // « Importer depuis un navigateur… » (not in a private window)
     bool importPasswords = false;                              // « Importer des mots de passe (.csv)… » (src/password-csv.h): the vault active, not private
     int site = -1;                                             // Site view: index into sites
     const std::vector<ProfileItem>* profiles = nullptr;        // Réglages › Profils
+    const std::vector<ContainerItem>* containers = nullptr; int container = -1;   // Réglages › Conteneurs; the one whose page is shown
     bool readOnlyProfiles = false;
     int defaultBrowser = -1;                                   // Hooks::defaultBrowser
     FaeUpdates faeUpdates; std::wstring version; bool memory = false; int memoryMb = 0;   // « À propos »; Performances: what Fae holds now
@@ -474,11 +491,15 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         auto tiles = [&](int hit, bool beside) { const float h = choiceTitle + tile + tileName; auto* s = beside ? side(Kind::Tiles, hit, h, ChoiceTitle(hit)) : add(Kind::Tiles, hit, h + choiceAfter, ChoiceTitle(hit)); s->options = ChoiceOptions(hit); s->index = ChoiceIndex(hit, st); };
         if (split) side(Kind::Preview, None, previewHeight + 14);
         tiles(DirectionHit, false); tiles(ColorThemeHit, split);
-        choice(BookmarksBarHit); choice(Zoom); choice(HomePageHit);
+        choice(Zoom); choice(HomePageHit);
+        if (in.homeExtras) add(Kind::Nav, HomeExtrasHit, row, TR(home_settings_title));
         fieldAt(HomepageField, in.homeReveal);
         toggle(FocusModeHit, TR(settings_focus_mode));
         toggle(ReduceMotion, TR(settings_reduce_motion));
         more([&] {
+            choice(AddressWidthHit);
+            choice(PinSizeHit);
+            toggle(SideToolbarHit, TR(settings_side_toolbar));
             if (in.appearance) {   // the Chrome theme and the personalisation file (fae-theme.json)
                 add(Kind::Value, ThemeHit, row, TR(settings_theme), in.themeName.empty() ? std::wstring(TR(theme_night)) : in.themeName);
                 if (!in.themeName.empty()) add(Kind::Nav, ThemeResetHit, row, TR(settings_theme_reset));
@@ -493,6 +514,10 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         toggle(CloseWithLastTab, TR(settings_close_with_last_tab));
         toggle(MuteBackground, TR(settings_mute_background));
         more([&] { auto* s = choice(AutoplayHit); (void)s; const auto f = noteOf(AutoplayHit, in.autoplayPending ? pendingNote(PendingValueKey) : std::vector<std::wstring>{}); if (f.h > .001f && !f.lines.empty()) { auto* n = note(f.lines); n->opacity = f.a; n->height *= f.h; y -= n->lines.size() * descriptionLine * (1 - f.h); } });
+    } else if (view == View::Bookmarks) {
+        choice(BookmarksBarHit); toggle(BookmarksRowHit, TR(settings_bookmarks_row)); choice(BookmarkFoldersHit);
+        if (in.importData) { add(Kind::Nav, ImportData, row, TR(settings_import_data)); add(Kind::Nav, ImportHtmlHit, row, TR(settings_import_html)); }
+        add(Kind::Nav, ExportBookmarksHit, row, TR(settings_export_bookmarks));
     } else if (view == View::Privacy) {
         choice(Tracking);
         toggle(AdBlock, TR(settings_ad_blocker));
@@ -522,6 +547,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         const auto plan = BrowserSettings::PlanOf(st);
         choice(PresetHit);
         described2(Kind::Switch, MemorySaver, TR(settings_memory_saver));
+        described2(Kind::Switch, UnloadCollapsed, TR(settings_unload_collapsed));
         described2(Kind::Switch, YouTubeCap, TR(settings_youtube_cap));
         if (in.memory) add(Kind::Nav, TasksHit, row, TR(tools_tasks), in.memoryMb > 0 ? TRF(settings_memory_now, std::to_wstring(in.memoryMb)) : std::wstring());
         more([&] {
@@ -645,6 +671,21 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
             const auto& p = (*in.profiles)[i];
             auto* s = add(Kind::ProfileRow, ProfileRowBase + static_cast<int>(i), row, p.name); s->index = static_cast<int>(i); s->path = p.glyph; s->ink = p.ink; s->current = p.current;
         }
+    } else if (view == View::Containers && in.containers) {
+        for (size_t i = 0; i < in.containers->size(); ++i) {
+            const auto& c = (*in.containers)[i];
+            auto* s = add(Kind::ProfileRow, ContainerRowBase + static_cast<int>(i), row, c.name); s->index = static_cast<int>(i); s->path = ContainerDot;
+            s->ink = D2D1::ColorF(c.rgb);
+        }
+        add(Kind::Nav, ContainerAdd, row, TR(container_new));
+    } else if (view == View::Container && in.containers && in.container >= 0 && in.container < static_cast<int>(in.containers->size())) {
+        const auto& c = (*in.containers)[in.container];
+        if (c.builtin) { note({ TR(container_private_note), TR(container_private_note2), TR(container_private_note3) }); } else {
+        add(Kind::Value, ContainerNameHit, row, TR(container_name_field), c.name);
+        add(Kind::Value, ContainerColourHit, row, TR(tab_group_colour), c.colourName);
+        add(Kind::Nav, ContainerClear, row, TR(settings_clear_data));
+        add(Kind::Danger, ContainerDelete, row, TR(container_delete));
+        }
     } else if (view == View::Profile) {
         add(Kind::Editor, ProfileEditorHit, in.editorHeight); y += 14;
         const bool last = !in.profiles || in.profiles->size() < 2;   // the last profile is never deleted: its data can be
@@ -681,6 +722,7 @@ inline const std::pair<int, I18n::Text> Descriptions[] = {
     {ConfirmClose, {I18n::Id::settings_confirm_close_note}},
     {CloseWithLastTab, {I18n::Id::settings_close_with_last_tab_note}},
     {MemorySaver, {I18n::Id::settings_memory_saver_note}},
+    {UnloadCollapsed, {I18n::Id::settings_unload_collapsed_note}},
     {AdBlock, {I18n::Id::settings_ad_blocker_note}},
     {YouTubeCap, {I18n::Id::settings_youtube_cap_note}},
     {HttpsOnly, {I18n::Id::settings_https_only_note}},
@@ -717,10 +759,18 @@ inline const Searchable SearchIndex[] = {
     {Suggestions, {I::settings_suggestions}, {I::settings_general}, View::Main, {I::search_kw_suggestions}},
     {ImportData, {I::settings_import_data}, {I::settings_general}, View::Main, {I::search_kw_import_data}},
     {ColorThemeHit, {I::settings_color}, {I::settings_display}, View::Display, {I::search_kw_colors}},
-    {BookmarksBarHit, {I::settings_bookmarks_bar}, {I::settings_display}, View::Display, {I::search_kw_bookmarks_bar}},
+    {BookmarksBarHit, {I::settings_bookmarks_bar}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {BookmarksRowHit, {I::settings_bookmarks_row}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {BookmarkFoldersHit, {I::settings_bookmark_folders}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {ImportHtmlHit, {I::settings_import_html}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_import_data}},
+    {ExportBookmarksHit, {I::settings_export_bookmarks}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {SideToolbarHit, {I::settings_side_toolbar}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {Zoom, {I::settings_page_size}, {I::settings_display}, View::Display, {I::search_kw_zoom}},
     {DirectionHit, {I::settings_direction}, {I::settings_display}, View::Display, {I::search_kw_direction}},
+    {AddressWidthHit, {I::settings_address_width}, {I::settings_display}, View::Display, {I::search_kw_address_width}},
+    {PinSizeHit, {I::settings_pin_size}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {HomePageHit, {I::settings_homepage}, {I::settings_display}, View::Display, {I::search_kw_homepage}},
+    {HomeExtrasHit, {I::home_settings_title}, {I::settings_display}, View::Display, {I::search_kw_homepage}},
     {FocusModeHit, {I::settings_focus_mode}, {I::settings_display}, View::Display, {I::search_kw_focus_mode}},
     {ReduceMotion, {I::settings_reduce_motion}, {I::settings_display}, View::Display, {I::search_kw_reduce_motion}},
     {ThemeHit, {I::settings_theme}, {I::settings_display}, View::Display, {I::search_kw_theme}},
@@ -754,6 +804,7 @@ inline const Searchable SearchIndex[] = {
     {ExtCheckNow, {I::extension_updates_check}, {I::settings_extensions}, View::Extensions, {I::search_kw_extension_updates}},
     {PresetHit, {I::settings_perf_choice}, {I::settings_performance}, View::Performance, {I::search_kw_performance}},
     {MemorySaver, {I::settings_memory_saver}, {I::settings_performance}, View::Performance, {I::search_kw_memory_saver}},
+    {UnloadCollapsed, {I::settings_unload_collapsed}, {I::settings_performance}, View::Performance, {I::search_kw_performance}},
     {YouTubeCap, {I::settings_youtube_cap}, {I::settings_performance}, View::Performance, {I::search_kw_youtube_cap}},
     {TasksHit, {I::tools_tasks}, {I::settings_performance}, View::Performance, {I::search_kw_performance}},
     {KeepTabsHit, {I::perf_keep_tabs}, {I::settings_performance}, View::Performance, {I::search_kw_memory_saver}},
@@ -763,7 +814,9 @@ inline const Searchable SearchIndex[] = {
     {SectionBase + static_cast<int>(View::Main), {I::settings_general}, {I::settings_title}, View::Main, {I::settings_general}},
     {SectionBase + static_cast<int>(View::Display), {I::settings_display}, {I::settings_title}, View::Display, {I::settings_display}},
     {SectionBase + static_cast<int>(View::Tabs), {I::settings_tabs}, {I::settings_title}, View::Tabs, {I::settings_tabs}},
+    {SectionBase + static_cast<int>(View::Bookmarks), {I::bookmarks_title}, {I::settings_title}, View::Bookmarks, {I::bookmarks_title}},
     {SectionBase + static_cast<int>(View::Privacy), {I::settings_privacy}, {I::settings_title}, View::Privacy, {I::settings_privacy}},
+    {SectionBase + static_cast<int>(View::Containers), {I::settings_containers}, {I::settings_title}, View::Containers, {I::settings_containers}},
     {SectionBase + static_cast<int>(View::Passwords), {I::settings_passwords}, {I::settings_title}, View::Passwords, {I::settings_passwords}},
     {SectionBase + static_cast<int>(View::Downloads), {I::settings_downloads}, {I::settings_title}, View::Downloads, {I::settings_downloads}},
     {SectionBase + static_cast<int>(View::Extensions), {I::settings_extensions}, {I::settings_title}, View::Extensions, {I::search_kw_scripts}},
@@ -788,11 +841,12 @@ inline std::wstring Folded(const std::wstring& text) {
 // Results: title matches first (with the matched span), then keyword matches.
 struct SearchResult { const Searchable* entry; size_t at = std::wstring::npos, length = 0; };
 // The rows this window does not have are never found (a private window, no vault, no e-mail kept…).
-struct Reach { bool importData = true, extensions = true, profiles = true, vault = false, emails = false, defaultBrowser = true, importPasswords = true, memory = true, updates = true, faeUpdates = true, zooms = true, adSites = true; };
+struct Reach { bool importData = true, extensions = true, profiles = true, vault = false, emails = false, defaultBrowser = true, importPasswords = true, memory = true, updates = true, faeUpdates = true, zooms = true, adSites = true, containers = true; };
 inline bool Reachable(const Searchable& e, const Reach& r) {
     if (!r.extensions && (e.view == View::Extensions || e.view == View::Hermes || e.hit == ThemeHit || e.hit == ThemeFileHit)) return false;
+    if (!r.containers && e.view == View::Containers) return false;
     switch (e.hit) {
-    case ImportData: return r.importData; case CatProfiles: return r.profiles; case ManagePasswords: return r.vault; case EmailsHit: return r.emails;
+    case ImportData: case ImportHtmlHit: return r.importData; case CatProfiles: return r.profiles; case ManagePasswords: return r.vault; case EmailsHit: return r.emails;
     case ImportPasswords: return r.vault && r.importPasswords; case DefaultMake: return r.defaultBrowser; case TasksHit: return r.memory;
     case FaeAutoUpdate: case FaeCheckNow: return r.faeUpdates; case ExtAutoUpdate: case ExtCheckNow: return r.updates; case ZoomsHit: return r.zooms; case AdSitesHit: return r.adSites; default: return true;
     }
@@ -835,7 +889,10 @@ public:
         std::function<std::pair<bool, std::size_t>()> vaultInfo;     // E8: {vault active here, account count}
         std::function<std::wstring()> clearOnExitNote;               // « Effacer en quittant »: what it really deletes (depends on the vault)
         std::function<void(bool keyboard)> clearData;               // modal confirmation + clear; `keyboard`: how the row was activated (focus ring)
+        std::function<void()> homeExtras;                           // the home page's own settings (wallpaper, widgets); absent: no row
         std::function<void(bool keyboard)> importData;              // « Importer depuis un navigateur… » (src/browser-import.h); absent: no row
+        std::function<void(bool keyboard)> importHtml;              // Favoris: the same dialog, the HTML file preselected
+        std::function<void(bool keyboard)> exportBookmarks;         // Favoris: Netscape HTML file
         std::function<void(bool keyboard)> importPasswords;         // « Importer des mots de passe (.csv)… » (src/password-csv.h); absent: no row
         std::function<std::wstring()> version;                       // « 0.3.x · À jour »; empty or absent: no « À propos » row
         std::function<void(bool keyboard)> about;                   // « À propos de Fae »
@@ -868,6 +925,10 @@ public:
         std::function<int(const std::vector<ContextMenu::Item>&, RECT, bool, const std::function<void(const RECT&)>& placed)> choose;
         // Réglages › Profils. Empty `profiles` hides the row (private window).
         std::function<std::vector<ProfileItem>()> profiles;
+        // Réglages › Conteneurs (absent: a private window, no section). `row`: the activated row (screen), where the host
+        // puts its name field or colour menu; it asks its own confirmations. The host calls ContainersChanged().
+        std::function<std::vector<ContainerItem>()> containers;
+        std::function<void(int id, ContainerAction, RECT row, bool keyboard)> containerAction;
         std::function<Profiles::Profile(const std::wstring&)> profile;                          // full record of one profile
         std::function<bool(const Profiles::Profile&, Profiles::NameError*)> saveProfile;          // name/icon/colour edit
         std::function<Profiles::NameError(const std::wstring& name, const std::wstring& id)> validateProfileName;
@@ -888,6 +949,8 @@ public:
         std::function<void(int index, int action)> extensionAction;
         std::function<void(int what)> extensionCommand;
         std::function<std::wstring()> themeName;
+        // An extension's icon file, decoded off the UI thread: null until it is there, `message` posted to `notify` then.
+        std::function<std::shared_ptr<const FaviconImage>(const std::wstring& path, HWND notify, UINT message)> extensionIcon;
         std::function<std::wstring()> extensionsChecked;   // when the store was last asked (or « … » while it is); no group without it
         // The user scripts (Extensions), what Fae holds in memory (Performances) and its task manager, the picture of
         // the window beside the settings that change it (`w` x `h` pixels, made off the UI thread, given back on it), how long
@@ -1028,6 +1091,7 @@ private:
     // Profiles: the list as last read, the profile open in the detail view and its editor block.
     std::vector<ExtensionItem> extensions_; std::wstring extensionsChecked_; FaeUpdates faeUpdates_;   // Réglages › Extensions; Général
     std::vector<ProfileItem> profiles_; int profileIndex_ = -1; std::wstring profileId_; ProfileEditor::Editor editor_;
+    std::vector<ContainerItem> containers_; int containerId_ = 0;
     bool LastProfile() const { return profiles_.size() < 2; }
     bool ProfilesReadOnly() const { return hooks_.profilesReadOnly && hooks_.profilesReadOnly(); }
     bool keyboard_ = false, visible_ = false, tracking_ = false, animatingPainted_ = false; RECT applied_{};
@@ -1038,8 +1102,8 @@ private:
         case Suggestions: return &state_->searchSuggestions; case Passwords: return &state_->passwords; case Autofill: return &state_->autofill;
         case ClearOnExit: return &state_->clearOnExit; case ConfirmClose: return &state_->confirmCloseTabs; case CloseWithLastTab: return &state_->closeWithLastTab;
         case AdBlock: return &state_->adBlock; case HttpsOnly: return &state_->httpsOnly; case ThirdPartyCookies: return &state_->blockThirdPartyCookies;
-        case MemorySaver: return &state_->memorySaver; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
-        case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case HermesBridgeHit: return &state_->hermesBridge; default: return nullptr;
+        case MemorySaver: return &state_->memorySaver; case UnloadCollapsed: return &state_->unloadCollapsed; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
+        case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case BookmarksRowHit: return &state_->bookmarksBarRow; case HermesBridgeHit: return &state_->hermesBridge; case SideToolbarHit: return &state_->sideToolbar; default: return nullptr;
         }
     }
     static BrowserSettings::Change SwitchChange(int hit) {
@@ -1048,9 +1112,9 @@ private:
         case RestoreTabs: return C::RestoreTabs; case AskWhere: return C::AskWhereToSave; case ReduceMotion: return C::ReduceMotion;
         case Suggestions: return C::SearchSuggestions; case Passwords: return C::Passwords; case Autofill: return C::Autofill;
         case ConfirmClose: return C::ConfirmCloseTabs; case CloseWithLastTab: return C::CloseWithLastTab; case AdBlock: return C::AdBlock;
-        case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver;
+        case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver; case UnloadCollapsed: return C::UnloadCollapsed;
         case MuteBackground: return C::MuteBackground; case YouTubeCap: return C::YouTubeCap; case ExtAutoUpdate: return C::ExtensionUpdates; case FaeAutoUpdate: return C::FaeUpdates; case GrayscaleText: return C::GrayscaleText;
-        case FocusModeHit: return C::FocusMode; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
+        case FocusModeHit: return C::FocusMode; case BookmarksRowHit: case SideToolbarHit: return C::BookmarksBar; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
         }
     }
     bool SwitchValue(int hit) const { auto* f = SwitchField(hit); return f && *f; }
@@ -1076,12 +1140,12 @@ private:
         in.autoplayPending = state_ && state_->autoplay != launchAutoplay_;
         in.cookiesPending = state_ && state_->blockThirdPartyCookies != launchCookies_;
         in.grayscalePending = state_ && state_->grayscaleText != launchGrayscale_;
-        in.profiles = &profiles_; in.editorHeight = editor_.Height();
+        in.profiles = &profiles_; in.editorHeight = editor_.Height(); in.containers = &containers_; in.container = ContainerIndex();
         in.extensions = static_cast<bool>(hooks_.extensions); in.extensionItems = &extensions_; in.extensionsChecked = extensionsChecked_; in.faeUpdates = faeUpdates_;
         in.appearance = static_cast<bool>(hooks_.extensionCommand); if (hooks_.themeName) in.themeName = hooks_.themeName();
         in.adSites = hooks_.adSites ? &adSites_ : nullptr; in.adSiteAdd = !adSiteShown_.empty();
         in.state = state_; in.zooms = hooks_.siteZooms ? &zooms_ : nullptr; in.sites = &sites_; in.sitesLoaded = sitesLoaded_; in.sitesQuiet = LoadQuiet(Motion::Now()); in.site = site_;
-        in.importData = static_cast<bool>(hooks_.importData); in.defaultBrowser = defaultBrowser_; in.version = VersionText(); in.memory = static_cast<bool>(hooks_.openTasks); in.memoryMb = memoryMb_; in.hermes = hooks_.hermes ? &hermes_ : nullptr; in.scripts = &scripts_; in.readOnlyProfiles = ProfilesReadOnly();
+        in.homeExtras = static_cast<bool>(hooks_.homeExtras); in.importData = static_cast<bool>(hooks_.importData); in.defaultBrowser = defaultBrowser_; in.version = VersionText(); in.memory = static_cast<bool>(hooks_.openTasks); in.memoryMb = memoryMb_; in.hermes = hooks_.hermes ? &hermes_ : nullptr; in.scripts = &scripts_; in.readOnlyProfiles = ProfilesReadOnly();
         in.emailsShown = emailsShown_; in.emails = &emails_; in.emailsRemovable = EmailsRemovable(); in.emailsTrouble = emailsTrouble_; { const auto* t = emailsTrouble_ == 1 ? emailsDamagedLines_ : emailsNewerLines_; in.emailsTroubleTitle = t[0]; in.emailsTroubleNote = t[1]; } in.autofillOff = state_ && !state_->autofill; in.emailsOffLines = emailsOffLines_; in.emailsEmptyLines = emailsEmptyLines_;
         if (!emailsLeaving_.empty()) { in.emailsLeaveA = revealTarget_ ? emailsLeaveA_.Target() : emailsLeaveA_.Value(revealNow_); in.emailsLeaveH = revealTarget_ ? emailsLeaveH_.Target() : emailsLeaveH_.Value(revealNow_); if (in.emailsLeaveH > .001f || in.emailsLeaveA > .002f) in.emailsLeaving = emailsLeaving_; }
         if (removalPending_) { in.removedLines = removedLines_; in.removedAlpha = revealTarget_ ? 1.f : removedFade_.Value(revealNow_); }
@@ -1123,7 +1187,7 @@ private:
     }
     void Fill(Design::Box b, float radius, float r, float g, float bl, float a) {
         auto* brush = pc_->SolidBrush(); brush->SetColor(r == g && g == bl ? Design::Tone(r, a) : Design::Rgba{r, g, bl, a});   // a neutral level goes on the night ramp
-        pc_->RenderTarget()->FillRoundedRectangle(D2D1::RoundedRect({b.left, b.top, b.right, b.bottom}, radius, radius), brush);
+        pc_->RenderTarget()->FillRoundedRectangle(NativeUI::Rounded({b.left, b.top, b.right, b.bottom}, radius, radius), brush);
     }
     void White(Design::Box b, float radius, float a) { if (a > .001f) Fill(b, radius, 1, 1, 1, a); }
     static D2D1_RECT_F R(Design::Box b) { return {b.left, b.top, b.right, b.bottom}; }
@@ -1176,7 +1240,7 @@ private:
     }
     // The head's boxes, wrapped to the page: the search at the right end of the first line, wider when there is room.
     std::vector<View> Sections() const {
-        std::vector<View> v; for (int i = 0; i < SectionCount; ++i) { const auto s = static_cast<View>(i); if ((s == View::Extensions || s == View::Hermes) && !hooks_.extensions) continue; v.push_back(s); } return v;
+        std::vector<View> v; for (int i = 0; i < SectionCount; ++i) { const auto s = static_cast<View>(i); if (((s == View::Extensions || s == View::Hermes) && !hooks_.extensions) || (s == View::Containers && !hooks_.containers)) continue; v.push_back(s); } return v;
     }
     void LayoutHead() {
         using namespace Layout; nav_.clear(); if (!pc_->RenderTarget()) pc_->Resize();
@@ -1265,6 +1329,16 @@ private:
         if (!s.value.empty()) Label14(s.value, t.valueLeft - 1, s.lines.empty() ? top : s.top + (s.height - 20) / 2, t.valueRight + 1, Design::Text::secondary + (1 - Design::Text::secondary) * v.hover);
         if (s.valueGlyph) { const float x = t.valueLeft - 6 - 16; pc_->PathGlyph(s.valueGlyph, {x, top + 2, x + 16, top + 18}, 16, D2D1::ColorF(s.ink.r, s.ink.g, s.ink.b, 1)); }
         if (!s.disabled) Chevron(Layout::Chevron(s.top, s.height), v.hover);
+    }
+    // An installed extension: its own icon (the puzzle piece without one), then the row, its words after the icon.
+    void ExtensionRow(const Slot& s, Motion::Time now) {
+        constexpr float side = 24, room = side + 12; const float left = Layout::textLeft, cy = s.top + s.height / 2; const D2D1_RECT_F box{left, cy - side / 2, left + side, cy + side / 2};
+        if (s.index >= 0 && s.index < static_cast<int>(extensions_.size())) {
+            const auto& e = extensions_[static_cast<size_t>(s.index)];
+            const auto image = e.icon.empty() || !hooks_.extensionIcon ? nullptr : hooks_.extensionIcon(e.icon, hwnd_, ExtensionIconReady);
+            if (!pc_->DrawSiteImage(image, box, e.enabled ? 1.f : .5f, side)) pc_->Icon(L"ext", box, side, e.enabled ? 1.f : .5f);
+        }
+        Layout::textLeft = left + room; OpenRow(s, now); Layout::textLeft = left;
     }
     void MoreRow(const Slot& s, Motion::Time now) {
         RowFocus(Layout::Row(s.top, s.height), s.hit); const auto v = Interaction(s.hit, now);
@@ -1418,7 +1492,7 @@ private:
         auto* target = pc_->RenderTarget(); const View view = views_[depth]; if (opacity <= .002f) return; const auto slots = Slots(view, now);
         D2D1_MATRIX_3X2_F base; target->GetTransform(&base); target->SetTransform(D2D1::Matrix3x2F::Translation(x, 0) * base);
         const bool layered = opacity < .998f; if (layered) PushOpacity(opacity);
-        if (!IsSection(view)) { IconButton(L"retour", Layout::BackButton(), Back, now); pc_->PanelTitle(view == View::Site ? SiteTitle() : view == View::Profile ? editor_.Value().name : Title(view), R(Layout::Title())); }
+        if (!IsSection(view)) { IconButton(L"retour", Layout::BackButton(), Back, now); pc_->PanelTitle(view == View::Container ? ContainerTitle() : view == View::Site ? SiteTitle() : view == View::Profile ? editor_.Value().name : Title(view), R(Layout::Title())); }
         // Clip and fades share device-pixel-aligned edges (no unfaded sliver at 125/150 %).
         const float dip = target->GetSize().width / std::max(1.f, static_cast<float>(target->GetPixelSize().width));
         const float viewTop = std::ceil(Layout::clipTop / dip) * dip, viewBottom = Height(), scroll = scrolls_[depth].Value(now), max = MaxScroll(view, now, false); paintScroll_ = scroll;
@@ -1436,7 +1510,7 @@ private:
             case Kind::Label: Label14(s.text, Layout::textLeft, s.top, Layout::slotRight, 1, true); break;
             case Kind::Note: { const auto lines = s.lines.empty() ? Wrap(s.text, Layout::slotRight - Layout::textLeft) : s.lines; for (size_t k = 0; k < lines.size(); ++k) Label13(lines[k], Layout::textLeft, s.top + s.padTop + k * Layout::descriptionLine, Layout::slotRight, s.alpha); break; }
             case Kind::Engine: EngineRow(s, now); break; case Kind::Danger: DangerRow(s, now); break; case Kind::Switch: SwitchRow(s, now); break; case Kind::Folder: FolderRow(s, now); break;
-            case Kind::Value: case Kind::Nav: OpenRow(s, now); break; case Kind::More: MoreRow(s, now); break; case Kind::Choice: ChoiceRow(s, now); break; case Kind::Tiles: TilesRow(s, now); break;
+            case Kind::Value: case Kind::Nav: if (IsExtensionRow(s.hit)) ExtensionRow(s, now); else OpenRow(s, now); break; case Kind::More: MoreRow(s, now); break; case Kind::Choice: ChoiceRow(s, now); break; case Kind::Tiles: TilesRow(s, now); break;
             case Kind::Preview: PreviewBox(s); break; case Kind::Keys: KeysRow(s, now); break;
             case Kind::Timeline: Label14(s.text, Layout::sideLeft, s.top, Layout::sideRight, 1, true); SettingsVisuals::SleepLine(*pc_, {Layout::sideLeft, s.top + 24, Layout::sideRight, s.top + s.height}, state_ ? state_->sleepMinutes : 0, dozers_); break;
             case Kind::Keyboard: { const auto rows = ShortcutRows(); const int lit = LitRow(); static const std::vector<const wchar_t*> none; SettingsVisuals::PaintKeyboard(*pc_, {Layout::sideLeft, s.top, Layout::sideRight, s.top + s.height}, keyboard_rows_, lit >= 0 && lit < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(lit)].shortcut->keys : none, Motion::Clamp(keysLit_.Value(now))); break; }
@@ -1571,7 +1645,7 @@ private:
         const int from = depth_; const View left = views_[from]; depth_ = depth; motion_.ClearInteractions();
         if (editing_) Commit(false);
         if (left == View::Profile && depth < from) { editor_.Blur(); editor_.Hide(); }
-        const int opener = left == View::Site ? SiteBase + std::max(0, site_) : left == View::Profile ? ProfileRowBase + std::max(0, profileIndex_) : left == View::Engine ? OptionHit(CatEngine, static_cast<int>(std::size(QuickEngines))) : Opener(left);
+        const int opener = left == View::Site ? SiteBase + std::max(0, site_) : left == View::Profile ? ProfileRowBase + std::max(0, profileIndex_) : left == View::Container ? ContainerRowBase + std::max(0, ContainerIndex()) : left == View::Engine ? OptionHit(CatEngine, static_cast<int>(std::size(QuickEngines))) : Opener(left);
         focus_ = depth < from && keyboard_ ? opener : 0; KeepFocus(); Relayout();
         if (uia_.Listening()) uia_.ChildrenChanged(DrawerKey);
         page_.Set(static_cast<float>(depth), now, Motion::Milliseconds(0), Reduced() ? Motion::Milliseconds(0) : Timing::page, Timing::pageSpring);
@@ -1584,6 +1658,7 @@ private:
         case View::Sites: LoadSites(); break; case View::AdSites: LoadAdSites(); break; case View::Zooms: LoadZooms(); break;
         case View::Passwords: case View::Emails: LoadEmails(); break;
         case View::Extensions: RefreshExtensions(); break; case View::Profiles: RefreshProfiles(); break;
+        case View::Containers: RefreshContainers(); break;
         case View::Performance: memoryMb_ = hooks_.memory ? hooks_.memory() : 0; break;
         case View::Hermes: if (hooks_.hermes) hermes_ = hooks_.hermes(); break;
         case View::Tabs: dozers_ = hooks_.dozers ? hooks_.dozers() : std::vector<SettingsVisuals::Dozer>{}; break;
@@ -1636,7 +1711,7 @@ private:
     // The rows a query can reach here: those this page has.
     std::vector<SearchResult> Find() const {
         Reach r; r.importData = static_cast<bool>(hooks_.importData); r.extensions = static_cast<bool>(hooks_.extensions); r.profiles = !profiles_.empty(); r.vault = hooks_.vaultInfo && hooks_.vaultInfo().first; r.emails = emailsShown_;
-        r.defaultBrowser = defaultBrowser_ == 0; r.importPasswords = static_cast<bool>(hooks_.importPasswords); r.memory = static_cast<bool>(hooks_.openTasks); r.updates = !extensionsChecked_.empty(); r.faeUpdates = !faeUpdates_.checked.empty(); r.zooms = static_cast<bool>(hooks_.siteZooms); r.adSites = static_cast<bool>(hooks_.adSites);
+        r.defaultBrowser = defaultBrowser_ == 0; r.importPasswords = static_cast<bool>(hooks_.importPasswords); r.memory = static_cast<bool>(hooks_.openTasks); r.updates = !extensionsChecked_.empty(); r.faeUpdates = !faeUpdates_.checked.empty(); r.zooms = static_cast<bool>(hooks_.siteZooms); r.adSites = static_cast<bool>(hooks_.adSites); r.containers = static_cast<bool>(hooks_.containers);
         return SearchSettings(query_, r);
     }
     void ClearSearch() { if (edit_ && editing_ == SearchField) SetWindowTextW(edit_, L""); SetQuery(L""); }
@@ -1671,7 +1746,7 @@ private:
     // every other page: one node per row in reading order. Controls are keyed HitBase + hit, static text from TextBase.
     Accessibility::Bridge uia_;
     static constexpr long long DrawerKey = 1, ListKey = 2, EditorBase = 3000, HitBase = 10000, TextBase = 100000;
-    static constexpr UINT UiaInvoke = WM_APP + 52;
+    static constexpr UINT UiaInvoke = WM_APP + 52, ExtensionIconReady = WM_APP + 53;
     long long FocusKey() const {
         if (focus_ == ProfileEditorHit) { const int f = editor_.Focus(); return f ? EditorBase + (f == ProfileEditor::Icons ? 100 + editor_.IconIndex() : f) : 0; }
         return focus_ ? HitBase + focus_ : 0;
@@ -1686,7 +1761,7 @@ private:
         std::vector<Accessibility::Node> nodes; if (!hwnd_ || !visible_) return nodes;
         const View view = Current(); RECT win{}; GetWindowRect(hwnd_, &win);
         Accessibility::Node pane; pane.key = DrawerKey; pane.role = Role::Group; pane.focusable = false; pane.bounds = win; pane.automationId = L"SettingsPage";
-        pane.name = view == View::Profile ? editor_.Value().name : IsSection(view) ? std::wstring(TR(settings_title)) : std::wstring(Title(view)); nodes.push_back(pane);
+        pane.name = view == View::Container ? ContainerTitle() : view == View::Profile ? editor_.Value().name : IsSection(view) ? std::wstring(TR(settings_title)) : std::wstring(Title(view)); nodes.push_back(pane);
         auto add = [&](int hit, Role role, const std::wstring& name, Design::Box box, const wchar_t* id) -> Accessibility::Node& { Accessibility::Node n; n.key = HitBase + hit; n.parent = DrawerKey; n.role = role; n.name = name; n.automationId = id; n.bounds = ScreenOf(box); nodes.push_back(n); return nodes.back(); };
         int i = 0; for (const auto& t : nav_) { auto& n = add(SectionHit(t.view), Role::TabItem, Title(t.view), t.box, L"SettingsSection"); n.selected = t.view == Section(); n.position = ++i; n.count = static_cast<int>(nav_.size()); }
         add(SearchField, Role::Edit, TR(settings_search_placeholder), search_, L"SettingsSearch").value = query_;
@@ -1710,7 +1785,7 @@ private:
     }
     static const wchar_t* AutomationId(int hit) {
         switch (hit) {
-        case CatProfiles: return L"SettingsProfiles"; case ImportData: return L"SettingsImportData"; case ImportPasswords: return L"SettingsImportPasswords"; case DefaultMake: return L"SettingsDefaultBrowser";
+        case CatProfiles: return L"SettingsProfiles"; case ImportData: return L"SettingsImportData"; case ImportHtmlHit: return L"SettingsImportHtml"; case ExportBookmarksHit: return L"SettingsExportBookmarks"; case ImportPasswords: return L"SettingsImportPasswords"; case DefaultMake: return L"SettingsDefaultBrowser";
         case AboutVersion: return L"SettingsAbout"; case FaeCheckNow: return L"SettingsFaeCheck"; case FaeRestartHit: return L"SettingsFaeRestart"; case More: return L"SettingsMore"; case ProfileDelete: return L"ProfileDelete"; case ProfileClearData: return L"ProfileClearData"; case TasksHit: return L"SettingsTasks"; default: return L"";
         }
     }
@@ -1729,7 +1804,8 @@ private:
             switch (s.kind) {
             case Kind::Label: case Kind::Note: n = &add(textKey++, Role::Text, s.text, box); n->focusable = false; break;
             case Kind::Timeline: n = &add(textKey++, Role::Text, s.text, {Layout::sideLeft, s.top, Layout::sideRight, s.top + s.height}); n->focusable = false; break;
-            case Kind::Preview: case Kind::Keyboard: case Kind::ProfileRow: case Kind::Editor: break;   // pictures; the profiles' own nodes
+            case Kind::Preview: case Kind::Keyboard: case Kind::Editor: break;   // pictures; the profiles' own nodes
+            case Kind::ProfileRow: if (IsContainerRow(s.hit)) n = &add(s.hit, Role::Button, s.text, box); break;   // profiles have their own list
             case Kind::Field: n = &add(s.hit, Role::Edit, s.hit == CustomSearchField ? TR(settings_custom_search_name) : TR(settings_homepage_name), FieldBox(s)); n->value = FieldValue(s.hit); n->help = FieldMessage(s.hit); break;   // a displayed error is what is read (QC Réglages 8)
             case Kind::Engine: n = &add(s.hit, Role::Button, BrowserSettings::Info(static_cast<Engine>(s.index)).name, box); n->selected = s.index == SelectedIndex(); break;
             case Kind::Switch: { n = &add(s.hit, Role::Button, s.text, box); n->toggle = SwitchValue(s.hit) ? 2 : 1; const auto it = lines_.find(s.hit); n->help = s.hit == FocusModeHit && state_ ? std::wstring(FocusModeNote(state_->tabsPosition)) : s.lines.empty() && it != lines_.end() ? join(it->second) : join(s.lines); break; }   // what it does is always said
@@ -1781,6 +1857,24 @@ private:
         focus_ = hit; Activate(hit, true);
         if (!visible_) return;   // closed by the action: no focus event from a page that is gone
         if (uia_.Listening()) uia_.ChildrenChanged(DrawerKey); RaiseFocus();
+    }
+    // ---- Containers ----------------------------------------------------------------------
+    int ContainerIndex() const { for (size_t i = 0; i < containers_.size(); ++i) if (containers_[i].id == containerId_) return static_cast<int>(i); return -1; }
+    std::wstring ContainerTitle() const { const int i = ContainerIndex(); return i < 0 ? std::wstring(TR(settings_containers)) : containers_[static_cast<size_t>(i)].name; }
+    void RefreshContainers() {
+        containers_ = hooks_.containers ? hooks_.containers() : std::vector<ContainerItem>{};
+        // The one shown is gone (deleted): back to the list.
+        if (ContainerIndex() < 0 && DepthOf(View::Container) >= 0 && Current() == View::Container) Navigate(depth_ - 1, Motion::Now());
+    }
+    void ContainerAct(int id, ContainerAction action, int hit, bool keyboard) {
+        if (!hooks_.containerAction) return;
+        for (const auto& s : Slots(Current(), Motion::Now())) {
+            if (s.hit != hit) continue;
+            RECT r = ScreenOf(Layout::Row(s.top, s.height));
+            Modal([&] { hooks_.containerAction(id, action, r, keyboard); });
+            break;
+        }
+        ContainersChanged();
     }
     // ---- Profiles -----------------------------------------------------------------------
     void RefreshExtensions() { extensions_ = hooks_.extensions ? hooks_.extensions() : std::vector<ExtensionItem>{}; extensionsChecked_ = hooks_.extensionsChecked ? hooks_.extensionsChecked() : L""; faeUpdates_ = hooks_.faeUpdates ? hooks_.faeUpdates() : FaeUpdates{}; scripts_ = hooks_.scripts ? hooks_.scripts() : std::vector<ScriptItem>{}; }
@@ -1841,9 +1935,12 @@ private:
             break;
         }
         case BookmarksBarHit: state_->bookmarksBar = static_cast<BrowserSettings::BookmarksBar>(k); changed(Change::BookmarksBar); break;
+        case BookmarkFoldersHit: state_->bookmarkGrid = k == 1; changed(Change::BookmarksBar); break;
         case Zoom: state_->zoomPercent = ZoomChoices[k]; changed(Change::Zoom); break;
         case DirectionHit: SetLayout(*state_, k); changed(Change::UiDirection); break;
         case ColorThemeHit: state_->colorTheme = k; changed(Change::ColorTheme); break;
+        case AddressWidthHit: state_->addressFullWidth = k == 1; changed(Change::AddressWidth); break;
+        case PinSizeHit: state_->pinnedSize = k == 0 ? 32 : k == 2 ? 58 : 0; changed(Change::AddressWidth); break;   // same effect: the chrome is laid out again
         case Sleep: state_->sleepMinutes = SleepChoices[k]; changed(Change::Sleep); break;
         case TabPositionHit: state_->tabPosition = static_cast<BrowserSettings::TabPosition>(k); changed(Change::TabPosition); break;
         case AutoplayHit: state_->autoplay = static_cast<BrowserSettings::Autoplay>(k); changed(Change::Autoplay); break;
@@ -1983,13 +2080,19 @@ private:
         }
         else if (hit == CatProfiles) Push(View::Profiles, now);
         else if (IsProfileRow(hit)) { OpenProfile(hit - ProfileRowBase); if (profileIndex_ >= 0) Push(View::Profile, now); }
+        else if (IsContainerRow(hit)) { const size_t i = static_cast<size_t>(hit - ContainerRowBase); if (i < containers_.size()) { containerId_ = containers_[i].id; Push(View::Container, now); } }
+        else if (hit == ContainerAdd) ContainerAct(0, ContainerCreate, hit, keyboard);
+        else if (hit >= ContainerNameHit && hit <= ContainerDelete) ContainerAct(containerId_, static_cast<ContainerAction>(ContainerRename + hit - ContainerNameHit), hit, keyboard);
         else if (hit == ProfileDelete) { if (hooks_.deleteProfile && !profileId_.empty() && !LastProfile() && !ProfilesReadOnly()) { const std::wstring id = profileId_; Modal([&] { hooks_.deleteProfile(id, keyboard); }); } }
         else if (hit == ProfileClearData) { if (hooks_.clearData) Modal([&] { hooks_.clearData(keyboard); }); }
         else if (hit == ProfileEditorHit) { editor_.SetFocusStop(ProfileEditor::Name, keyboard); }
         else if (hit == Folder) { if (hooks_.pickFolder) Modal([&] { hooks_.pickFolder(); }); }
         else if (hit == ClearData) { if (hooks_.clearData) Modal([&] { hooks_.clearData(keyboard); }); }
         else if (hit == ManagePasswords) { if (hooks_.managePasswords) Modal([&] { hooks_.managePasswords(keyboard); }); }
+        else if (hit == HomeExtrasHit) { if (hooks_.homeExtras) hooks_.homeExtras(); }
         else if (hit == ImportData) { if (hooks_.importData) Modal([&] { hooks_.importData(keyboard); }); }
+        else if (hit == ImportHtmlHit) { if (hooks_.importHtml) Modal([&] { hooks_.importHtml(keyboard); }); }
+        else if (hit == ExportBookmarksHit) { if (hooks_.exportBookmarks) Modal([&] { hooks_.exportBookmarks(keyboard); }); }
         else if (hit == ImportPasswords) { if (hooks_.importPasswords) Modal([&] { hooks_.importPasswords(keyboard); }); }
         else if (hit == DefaultMake) { if (hooks_.setDefaultBrowser) hooks_.setDefaultBrowser(); }
         else if (hit == EmailsStartEmpty) { if (hooks_.emailsStartEmpty) hooks_.emailsStartEmpty(); LoadEmails(); if (uia_.Listening()) uia_.ChildrenChanged(DrawerKey); RefreshTips(); Changed(); }
@@ -2202,6 +2305,7 @@ private:
             if (!editBrush_ || fill != editBrushColor_) { if (editBrush_) DeleteObject(editBrush_); editBrush_ = CreateSolidBrush(fill); editBrushColor_ = fill; }
             return reinterpret_cast<LRESULT>(editBrush_);
         }
+        case ExtensionIconReady: Invalidate(); return 0;
         case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); PaintNow(); EndPaint(h, &ps); NativeUI::EditBuffer::Flush(edit_); editor_.Flush(); return 0; }
         case WM_SIZE: pc_->Resize(); Invalidate(); return 0;
         case WM_MOUSEACTIVATE: return MA_ACTIVATE;
@@ -2370,6 +2474,7 @@ public:
     void ShowSites() { Show(View::Sites); }
     // Opens on Général › Profils (profile menu « Gérer les profils… »).
     void ShowProfiles() { Show(View::Profiles); }
+    void ContainersChanged() { if (!hooks_.containers) return; RefreshContainers(); Relayout(); Invalidate(); if (uia_.Listening()) uia_.ChildrenChanged(DrawerKey); }
     // The host's extension list (or theme), or its scripts, changed: read it again, the open page relays out.
     void ExtensionsChanged() { RefreshExtensions(); if (hwnd_) { KeepFocus(); RefreshPreview(); Invalidate(); } }
     // QC Réglages 1: the host's « Annuler » window ended — restored (« Annuler », Ctrl+Z: the rows come back) or for good (time-out,

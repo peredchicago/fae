@@ -85,9 +85,9 @@ static void Geometry(){
     Resize(1180);namespace L=BookmarksBar::Layout;
     Expect(chrome.bandShown&&chrome.ContentTop()==NativeChrome::Design::Vertical::ContentTop(true),"band shown, the page right under it");
     const auto& b=chrome.band;bool gaps=true,caps=true;
-    for(int i=0;i<b.visible;++i){if(b.width[i]>L::maxItem+.5f)caps=false;if(i){const float space=b.left[i]-(b.left[i-1]+b.width[i-1]);if(space<L::gap-.5f||space>L::maxGap+.5f)gaps=false;}}
-    Expect(b.visible>0&&std::fabs(b.left[0]-L::padding)<.5f,"first band item: its icon 20 DIP from the window's edge");
-    Expect(gaps,"items 4 to 26 DIP apart");Expect(caps,"no item wider than 160 DIP");
+    for(int i=0;i<b.visible;++i){if(b.width[i]>L::maxItem+.5f)caps=false;if(i){const float space=b.left[i]-(b.left[i-1]+b.width[i-1]);if(std::fabs(space-L::gap)>1.f)gaps=false;}}
+    Expect(b.visible>0&&std::fabs(b.left[0]-L::padding)<.5f,"first band item: its icon 14 DIP from the window's edge");
+    Expect(gaps,"items 2 DIP apart, compact");Expect(caps,"no item wider than 160 DIP");
     // Every point of the chrome reaches at most one region.
     bool unique=true;for(float y=2;y<chrome.ContentTop();y+=2)for(float x=1;x<chrome.width;x+=3){int n=0;for(auto& r:chrome.regions)if(x>=r.rect.left&&x<r.rect.right&&y>=r.rect.top&&y<r.rect.bottom&&r.id!='I'&&!NativeChrome::IsClose(r.id))++n;if(n>1){unique=false;break;}}
     Expect(unique,"no overlapping hit regions at 1180 DIP");
@@ -126,6 +126,30 @@ static void Renders(){
     }
     {NativeChrome::Chrome c;c.InitOffscreen(base,96,1180,84);std::vector<std::wstring> titles{L"Accueil"};c.Paint(titles,0,L"",false,0,0);c.SavePng((out+L"\\chrome-no-band-1180-96.png").c_str());
         Expect(c.SurfacePixel(300,80.5f)==c.SurfacePixel(300,82),"without the band: no line either");}
+}
+
+// ---- Separators, U+200B titles, the bar as a row with side tabs -----------------------
+static void SeparatorsAndRow(){
+    namespace L=BookmarksBar::Layout;namespace V=NativeChrome::Design::Vertical;
+    const BM::Store kept=bookmarks;const auto position=settings.tabsPosition;Resize(1180);
+    const BM::Id line=bookmarks.Add(BM::BarRoot,1,L"",BM::SeparatorUrl,1);
+    bookmarks.Add(BM::BarRoot,2,L"\u200B",L"https://zero.example/",1);BookmarksChanged();
+    Expect(chrome.bandItems[1].separator&&chrome.band.width[1]==L::separator,"separator: a thin item of the bar");
+    Expect(chrome.bandItems[2].title.empty()&&chrome.band.width[2]==L::iconOnly,"U+200B title: the icon alone, no text gap");
+    const auto rows=BookmarkFolderItems(BM::BarRoot);
+    Expect(rows.size()>1&&rows[1].separator&&BM::Store::IsRoot(MenuBookmark(rows[1].id))==false&&MenuBookmark(rows[1].id)==line,"in a menu: a separator row that keeps its id");
+    Expect(BookmarkMenuItems(line).front().label==TR(common_delete),"its own menu starts with « Supprimer »");
+    Capture(window,L"window-separators-top");
+    const bool wasSmoke=smoke;smoke=false;settings.tabsPosition=BrowserSettings::TabsPosition::Side;ApplyLayout();Layout();   // smoke keeps the top bar
+    Expect(chrome.sidebar&&chrome.SideRow()==0&&chrome.ContentTop()==chrome.side.bar,"side tabs, setting off: the bar stays in the column");
+    Capture(window,L"window-side-grid");
+    settings.bookmarksBarRow=true;BookmarksChanged();Layout();
+    Expect(chrome.SideRow()==V::bandExtra&&chrome.ContentTop()==chrome.side.bar+V::bandExtra&&chrome.side.page.top==chrome.ContentTop(),"row setting: the page starts under the bar");
+    Expect(chrome.band.visible>0&&chrome.band.left[0]>=chrome.side.column&&L::top==chrome.side.bar&&chrome.side.grid.tiles.empty(),"row: right of the column, under the window bar, no grid left in the column");
+    int hits=0;for(auto& r:chrome.regions)if(r.id==NativeChrome::BookmarkBase)++hits;Expect(hits==1,"row: one region per bookmark");
+    Capture(window,L"window-side-row");
+    settings.bookmarksBarRow=false;settings.tabsPosition=position;bookmarks=kept;ApplyLayout();smoke=wasSmoke;BookmarksChanged();Layout();
+    Expect(!chrome.sidebar&&L::top==V::top,"back to the top bar");
 }
 
 // ---- UIA client --------------------------------------------------------------------
@@ -209,7 +233,7 @@ static void Client(){
     Expect(WaitFor([]{int d=0;OnUi([&]{d=contextMenu.Depth();});return d==1;}),"» opens the overflow menu");
     OnUi([&]{menu=contextMenu.LevelWindow(0);Capture(menu,L"menu-overflow-560");Capture(window,L"window-560-overflow-open");});
     {auto m=Tree(menu);std::vector<std::wstring> rows;for(auto& i:m)if(i.type==UIA_MenuItemControlTypeId)rows.push_back(i.name);
-        Expect(!rows.empty()&&rows.back()==L"Gérer les favoris"&&std::find(rows.begin(),rows.end(),L"Autres favoris")!=rows.end(),"overflow menu: hidden items, Autres favoris, Gérer les favoris");Free(m);}
+        bool allShown=false;OnUi([&]{allShown=(size_t)chrome.band.visible>=bookmarks.Root(BM::BarRoot).children.size();});/* nothing overflowed: « Autres favoris » opens straight away */Expect(!rows.empty()&&rows.back()==L"Gérer les favoris"&&(allShown||std::find(rows.begin(),rows.end(),L"Autres favoris")!=rows.end()),"overflow menu: hidden items or Autres favoris, then Gérer les favoris");Free(m);}
     PostMessageW(menu,WM_KEYDOWN,VK_ESCAPE,0);WaitFor([]{int d=1;OnUi([&]{d=contextMenu.Depth();});return d==0;});
     Free(items);
     OnUi([]{Capture(window,L"window-560");Resize(1180);Capture(window,L"window-1180");});
@@ -219,7 +243,7 @@ static void Client(){
     Expect(WaitFor([]{int d=0;OnUi([&]{d=contextMenu.Depth();});return d==1;}),"bookmark context menu opens");
     OnUi([&]{menu=contextMenu.LevelWindow(0);Capture(menu,L"menu-context");});
     {auto m=Tree(menu);std::vector<std::wstring> rows;for(auto& i:m)if(i.type==UIA_MenuItemControlTypeId)rows.push_back(i.name);
-        const std::vector<std::wstring> expected{L"Ouvrir dans un nouvel onglet",L"Modifier…",L"Dupliquer",L"Copier le lien",L"Supprimer",L"Nouveau dossier…",L"Déplacer vers",L"Masquer la barre de favoris"};
+        const std::vector<std::wstring> expected{L"Ouvrir dans un nouvel onglet",L"Modifier…",L"Dupliquer",L"Copier le lien",L"Supprimer",L"Nouveau dossier…",L"Ajouter un séparateur",L"Déplacer vers",L"Masquer la barre de favoris"};
         Expect(rows==expected,"context menu order is the user's (Ouvrir… / Modifier… Dupliquer Copier / Supprimer / Nouveau dossier… Déplacer vers Masquer)");Free(m);}
     PostMessageW(menu,WM_KEYDOWN,VK_ESCAPE,0);WaitFor([]{int d=1;OnUi([&]{d=contextMenu.Depth();});return d==0;});
 
@@ -510,7 +534,7 @@ int wmain(int argc,wchar_t** argv){setvbuf(stdout,nullptr,_IONBF,0);
     Seed();
     auto t=std::make_shared<Tab>();t->title=L"Le Monde — International";t->uri=L"https://www.lemonde.fr/";t->home=false;pages={t};current=0;
     ShowWindow(window,SW_SHOW);Layout();Update();UpdateWindow(window);
-    Geometry();Renders();
+    Geometry();Renders();SeparatorsAndRow();
     std::thread client(Client);
     MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     client.join();

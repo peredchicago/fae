@@ -102,7 +102,8 @@ inline std::wstring Plain(const std::wstring& label, wchar_t* mnemonic = nullptr
 
 namespace Layout {
 inline constexpr float pad = 8, padWide = 12, row = 34, separator = 17, padLeft = 10, padRight = 10, shortcutGap = 16;
-inline constexpr float radius = NativeUI::windowCornerRadius, rowRadius = Design::Radius::r8, text = 14, line = 20, trailing = 16, minWidth = 208, maxWidth = 460;
+inline float &rowRadius = Design::Radius::r8;
+inline constexpr float radius = NativeUI::windowCornerRadius, text = 14, line = 20, trailing = 16, minWidth = 208, maxWidth = 460;
 inline constexpr float submenuDelayMs = 200;
 // Leading icon column (only when a row of the level has one).
 inline constexpr float icon = 18, iconGap = 10, keySize = 12;
@@ -144,7 +145,7 @@ inline void PaintLayoutGlyph(ID2D1RenderTarget* t, ID2D1SolidColorBrush* brush, 
     const float ink = (enabled ? Layout::glyphInk : Layout::glyphInkDisabled) / 255.f;
     brush->SetColor(Design::Tone(ink, 1));
     const D2D1_RECT_F box{x, cy - Layout::glyphH / 2, x + Layout::glyphW, cy + Layout::glyphH / 2};
-    t->DrawRoundedRectangle(D2D1::RoundedRect({box.left + .75f, box.top + .75f, box.right - .75f, box.bottom - .75f}, 1.25f, 1.25f), brush, 1.5f);
+    t->DrawRoundedRectangle(NativeUI::Rounded({box.left + .75f, box.top + .75f, box.right - .75f, box.bottom - .75f}, 1.25f, 1.25f), brush, 1.5f);
     const float w = Layout::glyphW, h = Layout::glyphH; D2D1_RECT_F fill = box;
     switch (g) {
     case Glyph::Right: fill.left = box.right - w / 2; break;
@@ -158,7 +159,7 @@ inline void PaintLayoutGlyph(ID2D1RenderTarget* t, ID2D1SolidColorBrush* brush, 
     default: break;
     }
     t->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    t->FillRoundedRectangle(D2D1::RoundedRect(fill, 2, 2), brush); t->PopAxisAlignedClip();
+    t->FillRoundedRectangle(NativeUI::Rounded(fill, 2, 2), brush); t->PopAxisAlignedClip();
 }
 
 class Menu {
@@ -299,7 +300,7 @@ class Menu {
         if (bar <= 0) return;
         const float track = l.view - 2 * Layout::barEnd, h = std::min(track, l.view * l.view / l.height), y = Layout::barEnd + (track - h) * (off / std::max(1.f, l.MaxScroll()));
         auto* brush = l.chrome.SolidBrush(); brush->SetColor(Design::Tone(1, Layout::barAlpha * bar));
-        l.chrome.RenderTarget()->FillRoundedRectangle(D2D1::RoundedRect({l.width - Layout::barRight - Layout::barWidth, y, l.width - Layout::barRight, y + h}, Layout::barRadius, Layout::barRadius), l.chrome.SolidBrush());
+        l.chrome.RenderTarget()->FillRoundedRectangle(NativeUI::Rounded({l.width - Layout::barRight - Layout::barWidth, y, l.width - Layout::barRight, y + h}, Layout::barRadius, Layout::barRadius), l.chrome.SolidBrush());
     }
 
     Level& Ensure(int index) {
@@ -507,7 +508,7 @@ class Menu {
     void Finish(int id) { result_ = id; choice_.id = id; choice_.keyboard = id && keyedChoice_; done_ = true; PostMessageW(owner_, WM_NULL, 0, 0); }
     void Activate(int index, int i, bool ctrl = false, bool shift = false, bool context = false) {
         Level& l = *levels_[index]; if (i < 0 || i >= static_cast<int>(l.items->size())) return;
-        const Item& item = (*l.items)[i]; if (!Selectable(item)) return;
+        const Item& item = (*l.items)[i]; if (!Selectable(item) && !(context && item.separator)) return;
         if (context && (!contextRows_ || !item.id)) return;
         if (!item.children.empty() && !context) { l.hover = i; OpenChild(index); if (depth_ > index + 1) Move(index + 1, 1, true); return; }
         if (item.shape == Shape::Step) { if (!context) Step(index, i, 0); return; }
@@ -575,7 +576,7 @@ class Menu {
     int HitRow(const Level& l, float x, float y) const {
         for (size_t i = 0; i < l.tops.size(); ++i) { if (y < l.tops[i] || y >= l.tops[i] + l.heights[i]) continue; const Item& item = (*l.items)[i];
             if (item.shape != Shape::Row && (x < l.boxes[i].left || x >= l.boxes[i].right)) continue;
-            return item.separator || item.kind != Kind::Command ? -1 : static_cast<int>(i); }
+            return (item.separator && !item.id) || item.kind != Kind::Command ? -1 : static_cast<int>(i); }   // a bookmark separator has an id: its own menu, and drag
         return -1;
     }
     // Space before the label: a layout glyph, or a site icon (one, or a group's three).
@@ -720,7 +721,7 @@ class Menu {
         if (NativeUI::EdgeByWindows()) return;
         const float px = t->GetSize().width / std::max(1.f, static_cast<float>(t->GetPixelSize().width));
         brush->SetColor(Design::Tone(Design::Surface::line));
-        t->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(px / 2, px / 2, l.width - px / 2, l.view - px / 2), Layout::radius, Layout::radius), brush, px);
+        t->DrawRoundedRectangle(NativeUI::Rounded(D2D1::RectF(px / 2, px / 2, l.width - px / 2, l.view - px / 2), NativeUI::PopupRadius(Layout::radius), NativeUI::PopupRadius(Layout::radius)), brush, px);
     }
     static bool Focused(const Level& l, int i) { return l.keyboard && i == l.hover && i != l.child && (*l.items)[i].enabled; }
     // The items of the grid: a plate's button, a split's side, a folder's tile, a wide button, what plays, the stepper.
@@ -753,8 +754,8 @@ class Menu {
             c.FillBox(box, Layout::plate, ink);
             const D2D1_RECT_F page{cx - Layout::sideW / 2, box.top + 8, cx + Layout::sideW / 2, box.top + 8 + Layout::sideH}; D2D1_RECT_F half = page;
             if (item.glyph == Glyph::Left) half.right = cx; else if (item.glyph == Glyph::Right) half.left = cx; else if (item.glyph == Glyph::Top) half.bottom = (page.top + page.bottom) / 2; else half.top = (page.top + page.bottom) / 2;
-            brush->SetColor(Design::Tone(Design::Surface::pressed, dim)); t->FillRoundedRectangle(D2D1::RoundedRect(page, 4, 4), brush);
-            brush->SetColor(Design::Lavender(dim)); t->FillRoundedRectangle(D2D1::RoundedRect(half, 4, 4), brush);
+            brush->SetColor(Design::Tone(Design::Surface::pressed, dim)); t->FillRoundedRectangle(NativeUI::Rounded(page, 4, 4), brush);
+            brush->SetColor(Design::Lavender(dim)); t->FillRoundedRectangle(NativeUI::Rounded(half, 4, 4), brush);
             centred(label, page.bottom + 6, Layout::tileText, (Design::Text::label + (1 - Design::Text::label) * h) * dim, false); break; }
         case Shape::Tile: {
             if (h > 0 || v.press > 0 || i == l.child) c.FillBox(box, Layout::plate, D2D1::ColorF(lit.r, lit.g, lit.b, i == l.child ? 1 : std::max(h, v.press)));

@@ -15,6 +15,21 @@ static Store Parse(const std::string& text, bool* damaged = nullptr) { std::istr
 static Store RoundTrip(const Store& s, bool* damaged = nullptr) { return Parse(Text(s), damaged); }
 
 int main() {
+    // ---- Separators (ordinary links on the reserved address) and blank titles --------------------
+    {
+        CHECK(IsSeparator(std::wstring(SeparatorUrl)) && IsSeparator(L"http://WWW.separator.mayastudios.com/index.php?x=1"));
+        CHECK(!IsSeparator(L"https://separator.mayastudios.com.evil.example/") && !IsSeparator(L"https://mayastudios.com/"));
+        CHECK(Blank(L"") && Blank(L"\u200B") && Blank(L" \u200B\uFEFF") && !Blank(L"a\u200B"));
+        Store s;
+        const Id f = s.AddFolder(BarRoot, End, L"F", 1);
+        s.Add(f, End, L"a", L"https://a.example/", 1);
+        const Id line = s.Add(f, 0, L"", SeparatorUrl, 2);
+        CHECK(line != NoId && IsSeparator(*s.Find(line)) && !IsSeparator(*s.Find(f)) && s.CountLinks(f) == 1);
+        bool damaged = true; CHECK(RoundTrip(s, &damaged) == s && !damaged);
+        CHECK(Text(s).rfind("browser-bookmarks 1\n", 0) == 0);   // older builds read it
+        CHECK(s.Move(line, BarRoot, 0) && s.Remove(line));
+    }
+
     // ---- Fixed roots ---------------------------------------------------------------------
     {
         Store s;

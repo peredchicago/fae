@@ -5,7 +5,8 @@
 // (PopupTabsShim). Included by fae-tools.h. One panel per window; it hides under a drawer, in fullscreen and Mode Focus.
 namespace SidePanel {
 constexpr float Width=380,Header=40;constexpr int CloseId=1,TabId=2;
-struct State{HWND hwnd=nullptr,close=nullptr,tab=nullptr;Com<ICoreWebView2Controller> controller;Com<ICoreWebView2> view;std::wstring url,title;unsigned job=0;bool open=false;std::wstring told;Workspace* owner=nullptr;HFONT font=nullptr;} panel;
+struct State{HWND hwnd=nullptr,close=nullptr,tab=nullptr;Com<ICoreWebView2Controller> controller;Com<ICoreWebView2> view;std::wstring url,title;unsigned job=0;bool open=false;std::wstring told;Workspace* owner=nullptr;HFONT font=nullptr;bool privateJar=false;} panel;
+bool PrivateOpen(){return panel.open&&panel.privateJar;}
 bool Wanted(){return panel.open&&panel.owner==WorkspaceNow()&&!InFullscreen()&&!chrome.floating;}
 float Reserve(){return Wanted()?Width:0;}
 std::wstring TabScript(){auto t=Active();return L"globalThis.__faeTab="+Vault::JsonString(t&&!t->home?t->uri:L"")+L";";}
@@ -71,6 +72,7 @@ void Open(const std::wstring& url,const std::wstring& title){
         if(p.url.rfind(L"chrome-extension://",0)!=0){go();return S_OK;}
         auto added=Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([go](HRESULT,LPCWSTR)->HRESULT{go();return S_OK;});
         auto t=Active();if(FAILED(p.view->AddScriptToExecuteOnDocumentCreated(PopupTabsShim(t&&!t->home?t->uri:L"").c_str(),added)))go();added->Release();return S_OK;});
-    if(FAILED(environment->CreateCoreWebView2Controller(p.hwnd,created))){Log(L"PANEL no controller");Close();}created->Release();
+    p.privateJar=!privateWindow&&InPrivateJar(Active());
+    if(FAILED(PageController(p.hwnd,p.privateJar,created))){Log(L"PANEL no controller");Close();}created->Release();
 }
 }

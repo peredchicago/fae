@@ -35,6 +35,7 @@ struct WorkspaceStash {
     Vault::Store vault, vaultBase; bool vaultLoaded = false; std::set<unsigned> vaultPromptOpen; std::map<unsigned, Vault::CaptureBinding> vaultCapture;
     std::wstring windowId; HANDLE windowLive = nullptr; bool windowForced = false; std::vector<HANDLE> windowReservations;
     std::map<int, SV::Orientation> splitGroups; int nextSplitGroup = 1;
+    std::map<int, TabGroups::Info> tabGroups; int nextTabGroup = 1;
     std::vector<UserScripts::Script> userScripts; bool userScriptsRead = false;
 };
 struct Workspace {
@@ -73,7 +74,7 @@ void Exchange(Workspace& w) {
     std::swap(audioVolumes, s.audioVolumes);
     std::swap(vault, s.vault); std::swap(vaultBase, s.vaultBase); std::swap(vaultLoaded, s.vaultLoaded); std::swap(vaultPromptOpen, s.vaultPromptOpen); std::swap(vaultCapture, s.vaultCapture);
     std::swap(windowId, s.windowId); std::swap(windowLive, s.windowLive); std::swap(windowForced, s.windowForced); std::swap(windowReservations, s.windowReservations);
-    std::swap(splitGroups, s.splitGroups); std::swap(nextSplitGroup, s.nextSplitGroup);
+    std::swap(splitGroups, s.splitGroups); std::swap(nextSplitGroup, s.nextSplitGroup); std::swap(tabGroups, s.tabGroups); std::swap(nextTabGroup, s.nextTabGroup);
     std::swap(userScripts, s.userScripts); std::swap(userScriptsRead, s.userScriptsRead);
 }
 void BringToGlobals(Workspace* w) {
@@ -316,6 +317,7 @@ void WorkspaceShown() {
     chrome.tabMotion.Settle(); motion.selection.Settle();
     SyncBookmarkChrome(); DownloadsChanged(); UpdateDownloadIcon(false); historyPage.Changed();
     if (current >= 0 && current < static_cast<int>(pages.size())) { KeepContentTransition keep; Select(current); } else { Layout(); Update(); }   // the profile's own tab: under its switch transition
+    HomeExtrasResume(); HomeExtrasPush();   // this profile's timers ring again
     InvalidateRect(window, nullptr, FALSE); PumpModal();
     if (!pendingDownloads.empty()) PostMessageW(window, DownloadAskMessage, 0, 0);   // its save dialogs waited while it was hidden
 }

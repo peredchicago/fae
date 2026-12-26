@@ -596,6 +596,18 @@ inline std::vector<Source> DiscoverChromium(const Roots& roots, Browser b) {
     for (const std::wstring& root : ChromiumRoots(roots, b)) { auto v = DiscoverChromiumIn(root, b); if (!v.empty()) return v; }
     return {};
 }
+// `--import-brave`: « Default », else the profile « Local State » says was used last, else the first one found.
+inline std::optional<Source> MainProfile(const std::vector<Source>& all, Browser b) {
+    const Source* first = nullptr;
+    for (const auto& s : all) if (s.browser == b) { if (s.isDefault) return s; if (!first) first = &s; }
+    if (!first) return std::nullopt;
+    std::string bytes; StrictJson::Value doc; StrictJson::Limits limits; limits.maxBytes = Bound::jsonBytes; limits.allowBom = true;
+    if (ReadFileBounded(first->root + L"\\Local State", Bound::jsonBytes, bytes) == Failure::None && StrictJson::Parse(bytes, doc, nullptr, limits) && doc.IsObject())
+        if (const auto* profile = doc.Get("profile"); profile && profile->IsObject())
+            if (const auto* last = profile->Get("last_used"); last && last->IsString())
+                for (const auto& s : all) if (s.browser == b && s.profile == Widen(last->string)) return s;
+    return *first;
+}
 // profiles.ini (metadata: names and folders). Only relative profiles that stay inside the Firefox folder.
 inline std::vector<Source> DiscoverFirefox(const Roots& roots) {
     std::vector<Source> out; const std::wstring root = FirefoxRoot(roots);
@@ -688,7 +700,7 @@ inline RootRole RoleOf(const std::string& key) {
 inline Icon::Sites SitesOf(const std::vector<Item>& roots) {
     Icon::Sites out;
     auto add = [&](const Item& it) {
-        const std::wstring site = AddressBar::SiteOf(it.url); if (site.empty()) return;
+        const std::wstring site = AddressBar::SiteOf(it.url); if (site.empty() || Bookmarks::IsSeparator(it.url)) return;
         auto f = out.links.find(site);
         if (f == out.links.end()) { if (out.order.size() >= Icon::sites) return; out.order.push_back(site); f = out.links.emplace(site, std::set<std::wstring>{}).first; }
         if (f->second.size() < Icon::links) f->second.insert(it.url);
@@ -866,7 +878,37 @@ inline Bookmarks_ ParseChromiumBookmarks(const std::string& bytes) {
     return r;
 }
 
+// How « already there » is told apart. A separator is a separator whatever its address: HTML keeps only <HR>.
+inline std::wstring LineKey(const std::wstring& url) { return Bookmarks::UrlKey(Bookmarks::IsSeparator(url) ? std::wstring(Bookmarks::SeparatorUrl) : url); }
 // ---- HTML bookmark file (Netscape format) ----------------------------------------------------------------
+// The export: the bar and « other » marked as browsers mark them, so ParseHtmlBookmarks puts them back.
+inline std::string ExportHtmlBookmarks(const Bookmarks::Store& s) {
+    const auto escape = [](const std::wstring& w) {
+        std::wstring out;
+        for (std::size_t i = 0; i < w.size(); ++i) {
+            const wchar_t c = w[i];
+            if (c == L'&') out += L"&amp;"; else if (c == L'<') out += L"&lt;"; else if (c == L'>') out += L"&gt;"; else if (c == L'"') out += L"&quot;";
+            else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) { out += c; out += w[++i]; }
+            else if (c >= 0xD800 && c <= 0xDFFF) out += static_cast<wchar_t>(0xFFFD);   // a lone surrogate has no UTF-8 form
+            else out += c;
+        }
+        return NativeChrome::Downloads::ToUtf8(out);
+    };
+    std::string out = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n";
+    const std::function<void(Bookmarks::Id, std::size_t, const char*)> node = [&](Bookmarks::Id id, std::size_t depth, const char* mark) {
+        const Bookmarks::Node* n = s.Find(id); if (!n || depth > Bookmarks::Store::MaxDepth) return;
+        const std::string pad(depth * 4, ' '), date = std::to_string(n->added / 1000);
+        if (n->kind == Bookmarks::Kind::Folder) {
+            out += pad + "<DT><H3 ADD_DATE=\"" + date + "\"" + mark + ">" + escape(n->title) + "</H3>\n" + pad + "<DL><p>\n";
+            for (auto c : n->children) node(c, depth + 1, "");
+            out += pad + "</DL><p>\n";
+        } else if (Bookmarks::IsSeparator(*n)) out += pad + "<HR>\n";
+        else out += pad + "<DT><A HREF=\"" + escape(n->url) + "\" ADD_DATE=\"" + date + "\">" + escape(n->title) + "</A>\n";
+    };
+    node(Bookmarks::BarRoot, 1, " PERSONAL_TOOLBAR_FOLDER=\"true\"");
+    if (!s.Root(Bookmarks::OtherRoot).children.empty()) node(Bookmarks::OtherRoot, 1, " UNFILED_BOOKMARKS_FOLDER=\"true\"");
+    return out + "</DL><p>\n";
+}
 // A text tokenizer: tags and entities only, nothing is ever rendered or executed. Unknown tags are ignored.
 namespace Html {
 inline std::wstring Decode(const std::wstring& s) {
@@ -984,6 +1026,10 @@ inline Bookmarks_ ParseHtmlBookmarks(const std::string& bytes) {
                 else if (Html::Lower(Html::Attribute(inner, L"unfiled_bookmarks_folder")) == L"true") pendingFolder->key = "html:unfiled";
             }
             pendingFolder->title = textUntil(L"</h3");
+        } else if (name == L"hr" && sawDl) {   // Firefox's export writes its separators so
+            if (pendingFolder) { stack.back()->children.push_back(std::move(*pendingFolder)); pendingFolder.reset(); }
+            if (++count > Bound::items || stack.size() > Bound::nesting) { r = Bookmarks_{}; r.failure = stack.size() > Bound::nesting ? Failure::TooDeep : Failure::TooLarge; return r; }
+            Item line; line.url = Bookmarks::SeparatorUrl; stack.back()->children.push_back(std::move(line));
         } else if (name == L"a") {
             if (pendingFolder) { stack.back()->children.push_back(std::move(*pendingFolder)); pendingFolder.reset(); }
             if (++count > Bound::items || stack.size() > Bound::nesting) { r = Bookmarks_{}; r.failure = stack.size() > Bound::nesting ? Failure::TooDeep : Failure::TooLarge; return r; }
@@ -1036,7 +1082,7 @@ inline Bookmarks_ ReadFirefoxBookmarks(Sql::sqlite3* db) {
             const Row& row = rows.at(id);
             if (row.type == 1) { if (row.url.empty()) { ++r.ignored; continue; } Item it; it.title = row.title; it.url = Clip(row.url); it.added = row.added; into.children.push_back(std::move(it)); }
             else if (row.type == 2) { Item it; it.folder = true; it.title = row.title; it.added = row.added; if (!row.guid.empty() && row.guid.size() <= 64 && row.guid.find_first_of(L"\t\r\n|") == std::wstring::npos) it.key = "g:" + NativeChrome::Downloads::ToUtf8(row.guid); fill(id, it, depth + 1); into.children.push_back(std::move(it)); }
-            // type 3: separator, not a bookmark
+            else if (row.type == 3) { Item it; it.url = Bookmarks::SeparatorUrl; it.added = row.added; into.children.push_back(std::move(it)); }
         }
     };
     struct RootName { const wchar_t* guid; std::wstring title; };
@@ -1251,7 +1297,7 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
     std::map<std::wstring, std::vector<BM::Id>> folders; std::map<std::wstring, std::size_t> links;
     for (BM::Id id : s.Find(dest)->children) {
         const BM::Node* n = s.Find(id);
-        if (n->kind == BM::Kind::Folder) folders[n->title].push_back(id); else ++links[BM::UrlKey(n->url)];
+        if (n->kind == BM::Kind::Folder) folders[n->title].push_back(id); else ++links[LineKey(n->url)];
     }
     std::map<std::wstring, std::size_t> folderSeen, linkSeen;
     for (const Item& it : items) {
@@ -1278,9 +1324,10 @@ inline void Into(Bookmarks::Store& s, Bookmarks::Id dest, const std::vector<Item
             continue;
         }
         if (!BM::Admissible(it.url)) { ++c.unsupported; continue; }
-        const std::wstring key = BM::UrlKey(it.url);
-        if (++linkSeen[key] <= links[key]) { ++c.present; continue; }
-        if (s.Add(dest, BM::End, it.title, it.url, it.added > 0 ? Clamp(it.added, now) : now) == BM::NoId) ++c.full; else ++c.imported;
+        const std::wstring key = LineKey(it.url);
+        const bool line = BM::IsSeparator(it.url);   // kept in place, not counted as a bookmark
+        if (++linkSeen[key] <= links[key]) { if (!line) ++c.present; continue; }
+        if (s.Add(dest, BM::End, it.title, it.url, it.added > 0 ? Clamp(it.added, now) : now) == BM::NoId) ++c.full; else if (!line) ++c.imported;
     }
 }
 } // namespace detail
@@ -1318,12 +1365,12 @@ inline bool Covers(const Bookmarks::Store& s, Bookmarks::Id id, const std::vecto
     if (!n || n->kind != Bookmarks::Kind::Folder) return false;
     std::map<std::wstring, std::size_t> links;
     std::map<std::wstring, std::vector<const Item*>> folders;
-    for (const Item& it : items) { if (it.folder) folders[it.title].push_back(&it); else ++links[Bookmarks::UrlKey(it.url)]; }
+    for (const Item& it : items) { if (it.folder) folders[it.title].push_back(&it); else ++links[LineKey(it.url)]; }
     for (Bookmarks::Id k : n->children) {
         if (budget == 0) return false;
         --budget;
         const Bookmarks::Node* c = s.Find(k);
-        if (c->kind != Bookmarks::Kind::Folder) { auto& left = links[Bookmarks::UrlKey(c->url)]; if (left == 0) return false; --left; continue; }
+        if (c->kind != Bookmarks::Kind::Folder) { auto& left = links[LineKey(c->url)]; if (left == 0) return false; --left; continue; }
         auto& same = folders[c->title]; bool matched = false;
         for (auto& f : same) if (f && Covers(s, k, f->children, budget)) { f = nullptr; matched = true; break; }
         if (!matched) return false;
@@ -1398,12 +1445,12 @@ inline void MigrateLegacy(Bookmarks::Store& s, FolderMap& map, const std::string
         std::vector<const Item*> wantFolders;   // this file's unmarked top-level folders, in order
         for (const Item& r : roots) {   // marked roots were handled above (their own old folders); here the unmarked entries
             if (RoleOf(r.key) != RootRole::None) continue;
-            if (r.folder) wantFolders.push_back(&r); else if (BM::Admissible(r.url)) ++wantLinks[BM::UrlKey(r.url)];
+            if (r.folder) wantFolders.push_back(&r); else if (BM::Admissible(r.url)) ++wantLinks[LineKey(r.url)];
         }
         // Links: by address and count. Folders: each source folder takes the ONE group folder of its title holding its
         // content (a title alone never moves a folder); unproven same-titled folders stay.
         std::set<BM::Id> moving;
-        for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Link) { auto& want = wantLinks[BM::UrlKey(n->url)]; if (want) { --want; moving.insert(k); } } }
+        for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Link) { auto& want = wantLinks[LineKey(n->url)]; if (want) { --want; moving.insert(k); } } }
         for (const Item* f : wantFolders) {
             std::vector<BM::Id> same;
             for (BM::Id k : s.Find(box)->children) { const BM::Node* n = s.Find(k); if (n->kind == BM::Kind::Folder && n->title == f->title && !moving.count(k)) same.push_back(k); }
