@@ -3992,6 +3992,7 @@ void ShowPermissionsRemovedToast(unsigned ticket,const std::wstring& origin,std:
         if(acted){UndoSitePermissions();return;}
         permissionsUndo=PermissionsUndo{};settingsDrawer.PermissionsUndoEnded(false);});
 }
+std::vector<NativeChrome::SettingsUI::ContainerItem> SettingsContainers();void SettingsContainerAction(int id,NativeChrome::SettingsUI::ContainerAction action,RECT row,bool keyboard);   // src/containers-integration.h
 void CreateSettingsPanel(){
     NativeChrome::SettingsUI::Drawer::Hooks hooks;
     hooks.schedule=[](NativeChrome::Motion::Time now){ScheduleMotion(now);};
@@ -4006,6 +4007,7 @@ void CreateSettingsPanel(){
     hooks.validateProfileName=[](const std::wstring& n,const std::wstring& id){return Profiles::ValidateName(profileRegistry,n,id);};
     hooks.deleteProfile=[](const std::wstring& id,bool keyboard){keyboardModality=keyboard;AskDeleteProfile(id,keyboard);};
     hooks.profilesReadOnly=[]{return profileRegistry.readOnly;};
+    if(!privateWindow){hooks.containers=SettingsContainers;hooks.containerAction=SettingsContainerAction;}
     hooks.managePasswords=[](bool keyboard){ShowVaultManager(keyboard);};
     if(!privateWindow)hooks.importData=[](bool keyboard){ShowImportDialog(keyboard);};   // a private window imports nothing into its profile
     if(!privateWindow)hooks.importHtml=[](bool keyboard){ShowImportDialog(keyboard,true);};

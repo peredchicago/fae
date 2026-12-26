@@ -132,16 +132,16 @@ void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri){
 int NewContainer(){
     int id=0;ChangeContainers([&](Containers::List& l){if(l.items.size()<64)id=l.Add("",(l.next-1)%(TabGroups::ColourCount-1)+1);});return id;
 }
-void RenameContainer(int id,int tabIndex){
-    if(!window||tabIndex<0||tabIndex>=(int)pages.size())return;BuildChrome();
-    RECT box=RegionScreen(NativeChrome::TabBase+tabIndex);if(IsRectEmpty(&box))return;MapWindowPoints(nullptr,window,(POINT*)&box,2);
-    box.left+=S(30);box.right=std::max(box.right-S(6),box.left+S(120));
+// The name field over its row in Réglages (`row`, screen).
+void RenameContainer(int id,RECT box){
+    if(!window)return;MapWindowPoints(nullptr,window,(POINT*)&box,2);
+    box.left+=(box.right-box.left)/2;box.right-=S(32);
     if(tabGroupRenameFont)DeleteObject(tabGroupRenameFont);
     tabGroupRenameFont=CreateFontW(-S(13),0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,ANTIALIASED_QUALITY,0,L"Geist");
     namespace D=NativeChrome::Design;NativeUI::InlineRename::Style style;style.font=tabGroupRenameFont;style.text=D::NativeGray(D::Text::primary);style.back=D::NativeGray(D::Surface::piece);
     const auto* c=ContainerList().Find(id);
     tabGroupRename.Begin(window,id,box,c?WindowSessions::Closed::FromUtf8(c->name):L"",style,TR(container_name_field),[](unsigned long long jar,bool ok,const std::wstring& text){
-        if(ok)ChangeContainers([&](Containers::List& l){if(auto* c=l.Find((int)jar))c->name=Utf8(text.substr(0,64));});Update();InvalidateRect(window,nullptr,FALSE);});
+        if(ok)ChangeContainers([&](Containers::List& l){if(auto* c=l.Find((int)jar))c->name=Utf8(text.substr(0,64));});Update();InvalidateRect(window,nullptr,FALSE);settingsDrawer.ContainersChanged();});
 }
 // Its tabs close, its data is cleared and its WebView2 profile deleted; listed until the clear succeeded.
 void DeleteContainer(int id){
@@ -155,7 +155,7 @@ void DeleteContainer(int id){
             if(FAILED(hr)){release();Log(L"CONTAINER delete: data not cleared, kept in the list");return;}
             Com<ICoreWebView2Profile8> p8;if(held->p&&SUCCEEDED(held->p->QueryInterface(IID_ICoreWebView2Profile8,(void**)&p8.p))&&p8.p)p8->Delete();
             release();ChangeContainers([id](Containers::List& l){l.items.erase(std::remove_if(l.items.begin(),l.items.end(),[id](const Containers::Container& c){return c.id==id;}),l.items.end());});
-            Log(L"CONTAINER deleted "+std::to_wstring(id));Update();});});});
+            Log(L"CONTAINER deleted "+std::to_wstring(id));Update();settingsDrawer.ContainersChanged();});});});
 }
 // The address of `tab` again, in another container: a new tab beside it (cookies never move with a page).
 void OpenInContainer(const std::wstring& uri,int id,int at){
@@ -168,57 +168,61 @@ void FillSessionContainers(BrowserSession::State& state,int own){
     for(int i=0;i<own&&i<(int)pages.size();++i)if(!pages[i]->settingsPage)state.containers.push_back(pages[i]->container);
 }
 
+// ---- Réglages › Conteneurs (the only place they are managed) ------------------------------------------------------
+std::vector<NativeChrome::SettingsUI::ContainerItem> SettingsContainers(){
+    std::vector<NativeChrome::SettingsUI::ContainerItem> out;
+    for(const auto& c:ContainerList(true).items)out.push_back({c.id,ContainerName(c.id),TabGroupColourName(c.colour%TabGroups::ColourCount),TabGroups::Rgb(c.colour)});
+    return out;
+}
+void SettingsContainerAction(int id,NativeChrome::SettingsUI::ContainerAction action,RECT row,bool keyboard){
+    namespace SU=NativeChrome::SettingsUI;keyboardModality=keyboard;
+    if(action==SU::ContainerCreate){NewContainer();return;}
+    const auto* c=ContainerList(true).Find(id);if(!c)return;
+    if(action==SU::ContainerRename)Defer([id,row]{RenameContainer(id,row);});   // once the page has taken its focus back: a field losing it closes
+    else if(action==SU::ContainerRecolour){
+        std::vector<CM::Item> items;
+        for(int k=0;k<TabGroups::ColourCount;++k){auto item=CM::Command(k+1,TabGroupColourName(k),L"",true,k==c->colour);item.image=TabGroups::Dot(TabGroups::Rgb(k));items.push_back(item);}
+        const int k=contextMenu.Track(items,{row.right,row.bottom},nullptr,keyboard,motion.ReducedMotion())-1;
+        if(k>=0){ChangeContainers([&](Containers::List& l){if(auto* c=l.Find(id))c->colour=k;});Update();InvalidateChrome();}
+    }else if(action==SU::ContainerWipe){
+        if(!ConfirmDialog(TR(settings_clear_data),TRF(container_clear_title,ContainerName(id)).c_str(),TR(container_clear_body),TR(clear_data_action),false))return;
+        // Owed until it happened, as « Effacer les données… » does for every container.
+        ChangeContainers([id](Containers::List& l){if(auto* c=l.Find(id))c->wipe=true;});
+        ClearNext(std::make_shared<std::vector<int>>(1,id),0,0,0,0,S_OK,[](HRESULT){});
+    }else if(action==SU::ContainerRemove&&ConfirmDialog(TR(container_delete),TRF(container_delete_title,ContainerName(id)).c_str(),TR(container_delete_body),TR(container_delete),false))DeleteContainer(id);
+}
+
 // ---- Menus ---------------------------------------------------------------------------------------------------------
-constexpr int ContainerNone=800,ContainerNew=801,ContainerPick=810,ContainerRenameBase=880,ContainerDeleteBase=950,ContainerColourBase=1100,ContainerLinkBase=1700;
+constexpr int ContainerNone=800,ContainerManage=801,ContainerPick=810,ContainerLinkBase=1700;
 std::vector<int> containerMenuIds;
-// « Aucun », each container, « Nouveau conteneur »: ids from `base` (ContainerNone's offsets).
+// « Aucun » and each container, ids from `base`; with none yet, the way to make one (Réglages).
 std::vector<CM::Item> ContainerChoices(int base,int current){
     containerMenuIds.clear();std::vector<CM::Item> rows{CM::Command(base,TR(container_none),L"",true,current==0)};
     for(const auto& c:ContainerList(true).items){auto row=CM::Command(base+10+(int)containerMenuIds.size(),ContainerName(c.id),L"",true,c.id==current);row.image=TabGroups::Dot(TabGroups::Rgb(c.colour));rows.push_back(row);containerMenuIds.push_back(c.id);}
-    rows.push_back(CM::Separator());rows.push_back(CM::With(CM::Command(base+1,TR(container_new)),L"plus"));
+    if(containerMenuIds.empty()){rows.push_back(CM::Separator());rows.push_back(CM::With(CM::Command(base+1,TR(container_manage)),L"ranger"));}
     return rows;
 }
-// The container chosen among ContainerChoices: -1 none of them.
+// The container chosen among ContainerChoices: -1 none of them (« Gérer » opens Réglages).
 int ContainerChosen(int base,int chosen){
-    if(chosen==base)return 0;if(chosen==base+1){const int id=NewContainer();return id?id:-1;}
+    if(chosen==base)return 0;if(chosen==base+1){Defer([]{ShowSettingsAt(NativeChrome::SettingsUI::View::Containers);});return -1;}
     const int i=chosen-base-10;return i>=0&&i<(int)containerMenuIds.size()?containerMenuIds[i]:-1;
 }
 std::vector<CM::Item> ContainerMenuRows(const std::shared_ptr<Tab>& tab){
     if(privateWindow)return {};
     auto open=CM::With(CM::Command(ContainerNone-1,TR(container_open_in),L"",!tab->settingsPage),L"fenetre");open.children=ContainerChoices(ContainerNone,tab->container);
-    std::vector<CM::Item> rows{open};
-    if(!containerMenuIds.empty()){
-        auto manage=CM::With(CM::Command(ContainerNone-2,TR(container_manage)),L"ranger");
-        for(size_t i=0;i<containerMenuIds.size();++i){const int id=containerMenuIds[i];const auto* c=ContainerList().Find(id);if(!c)continue;
-            auto one=CM::Command(ContainerNone-3,ContainerName(id));one.image=TabGroups::Dot(TabGroups::Rgb(c->colour));
-            one.children.push_back(CM::With(CM::Command(ContainerRenameBase+(int)i,TR(tab_group_rename)),L"copier"));
-            auto colour=CM::Command(ContainerNone-4,TR(tab_group_colour));
-            for(int k=0;k<TabGroups::ColourCount;++k){auto row=CM::Command(ContainerColourBase+(int)i*TabGroups::ColourCount+k,TabGroupColourName(k),L"",true,k==c->colour);row.image=TabGroups::Dot(TabGroups::Rgb(k));colour.children.push_back(row);}
-            one.children.push_back(colour);auto gone=CM::With(CM::Command(ContainerDeleteBase+(int)i,TR(container_delete)),L"croix");gone.danger=true;one.children.push_back(gone);
-            manage.children.push_back(one);}
-        rows.push_back(manage);
-    }
-    return rows;
+    return {open};
 }
 bool RunContainerMenu(const std::shared_ptr<Tab>& tab,int chosen){
-    const int count=(int)containerMenuIds.size();
-    if(chosen>=ContainerRenameBase&&chosen<ContainerRenameBase+count){RenameContainer(containerMenuIds[chosen-ContainerRenameBase],TabIndexOf(tab));return true;}
-    if(chosen>=ContainerDeleteBase&&chosen<ContainerDeleteBase+count){const int id=containerMenuIds[chosen-ContainerDeleteBase];
-        if(ConfirmDialog(TR(container_delete),TRF(container_delete_title,ContainerName(id)).c_str(),TR(container_delete_body),TR(container_delete),false))DeleteContainer(id);return true;}
-    if(chosen>=ContainerColourBase&&chosen<ContainerColourBase+count*TabGroups::ColourCount){const int k=chosen-ContainerColourBase,id=containerMenuIds[k/TabGroups::ColourCount];
-        ChangeContainers([&](Containers::List& l){if(auto* c=l.Find(id))c->colour=k%TabGroups::ColourCount;});Update();InvalidateChrome();return true;}
     if(chosen<ContainerNone||chosen>=ContainerPick+64)return false;
-    const bool fresh=chosen==ContainerNew;const int id=ContainerChosen(ContainerNone,chosen);if(id<0)return true;
+    const int id=ContainerChosen(ContainerNone,chosen);if(id<0)return true;
     const bool blank=tab->home||tab->uri.empty()||IsSandboxUri(tab->uri);const int at=TabIndexOf(tab);
     OpenInContainer(blank?L"":tab->uri,id,at<0?-1:at+1);
-    if(fresh&&Active()&&Active()->container==id)RenameContainer(id,current);
     return true;
 }
 // Right click (or the Menu key) on « + ».
 void NewTabContainerMenu(int anchor){
     const int chosen=ShowMenu(ContainerChoices(ContainerNone,-1),anchor);const int id=chosen?ContainerChosen(ContainerNone,chosen):-1;
-    if(id<0)return;OpenInContainer(NewTabTarget(),id,-1);
-    if(chosen==ContainerNew&&Active()&&Active()->container==id)RenameContainer(id,current);
+    if(id>=0)OpenInContainer(NewTabTarget(),id,-1);
 }
 CM::Item LinkContainerRow(){
     auto row=CM::With(CM::Command(ContainerLinkBase-1,TR(container_open_link_in)),L"fenetre");row.children=ContainerChoices(ContainerLinkBase,-1);return row;
