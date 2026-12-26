@@ -64,7 +64,11 @@ Com<ICoreWebView2BrowserExtension> FindExtension(ICoreWebView2BrowserExtensionLi
 void ExtensionUpdatesLoaded(const std::vector<std::wstring>& present);NativeChrome::SettingsUI::ExtensionUpdateState ExtensionUpdateOf(const std::wstring& id);void ReviewExtensionRights(std::wstring id);void CheckExtensionUpdates(bool manual);   // src/extension-update-host.h
 void RefreshExtensions(){
     WithEngineExtensions([](ICoreWebView2BrowserExtensionList* list){
-        if(!list)return;
+        if(!list){   // no live page to ask the engine (all unloaded, a settings tab in front): Fae's own records
+            if(!UserExtensionsAvailable()||!userExtensions.empty())return;
+            for(const auto& r:ExtensionRecords()){if(r.folder.empty())continue;UserExtension e;e.id=r.id;e.name=r.id;e.folder=r.folder;e.pinned=r.pinned;e.enabled=true;ReadExtensionManifest(e);if(!e.version.empty())userExtensions.push_back(e);}
+            if(!userExtensions.empty()){Log(L"EXTENSIONS listed from Fae's records (no live page)");PublishExtensions();}
+            return;}
         // Fae's own installs (recorded with their folder), in the records' order, then the built-in blocker: an install
         // Fae did not record and named as it (AdBlockSync tells it so), shown in the toolbar menu only (its popup is
         // useful), never in Réglages › Extensions. The engine's own extensions (Microsoft's PDF viewer...) stay hidden.

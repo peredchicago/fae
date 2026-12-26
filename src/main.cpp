@@ -2212,6 +2212,7 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
     const std::wstring opening=launchTarget.empty()?L"":LaunchUrl(launchTarget);launchTarget.clear();if(!opening.empty())Log(L"OPEN launch target in a new tab");
     if(privateWindow){NewTab(opening.empty()?NewTabTarget():opening);MarkHomeFocus();OpenHeldTabs(opening.empty());return;} // a private window starts empty and restores nothing
     HomeExtrasResume();   // a countdown left running
+    void RefreshExtensions();Defer([]{RefreshExtensions();});DeferAfter(4000,[]{RefreshExtensions();});   // the toolbar's icons even when the window reopens with no page loaded
     BrowserSession::State state;
     // "Restaurer les onglets" off: start on a fresh tab (the session is still saved on exit).
     // A handed-over or relaunched window always opens its session (it is why it was started).
