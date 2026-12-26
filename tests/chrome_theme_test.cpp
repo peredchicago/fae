@@ -28,6 +28,9 @@ int main() {
         CT::User bad; std::string why;
         Check(!CT::ReadUser("{ \"colours\": {} }", bad, why) && !why.empty(), "an unknown key is an error that says which");
         Check(!CT::ReadUser("{ \"colors\": { \"frame\": \"blue\" } }", bad, why), "a colour that is no colour is an error");
+        CT::User neon; Check(CT::ReadUser("{ \"colors\": { \"neon\": \"#FF2D7A\", \"success\": \"#39FF88\", \"line\": \"#2A2A3F\" } }", neon, why), "the state inks and the line are known keys");
+        const auto lit = CT::Build(nullptr, &neon, [](const std::wstring&) { return std::optional<CT::Rgb>(); });
+        Check(lit.live.neon == 0xFF2D7A && lit.live.success == 0x39FF88 && lit.live.warning == -1, "state inks reach the look; an absent one stays off");
         CT::User empty; Check(CT::ReadUser("{ \"colors\": { \"_note\": \"x\" } }", empty, why), "« _ » keys are notes");
     }
     // ---- HSL shift (Chrome's semantics) -------------------------------------------------------------------------

@@ -2016,6 +2016,14 @@ std::wstring AsciiHomeDocument(){
     const std::wstring csp=L"default-src 'none'; font-src data:; style-src 'unsafe-inline'; form-action 'none'; script-src 'nonce-"+nonce+L"'";
     const std::wstring config=L"{\"token\":"+HomeJs(HomeToken())+L",\"reduce\":"+(motion.ReducedMotion()?L"true":L"false")+L",\"away\":"+(motionMinimized?L"true":L"false")+L"}";   // i18n-exempt: JSON
     std::wstring html=page;
+    if(const auto& live=NativeChrome::Design::Palette::Current();live.neon>=0){   // a neon fae-theme.json: the same drawing in its inks
+        auto hex=[](long v){wchar_t b[8];swprintf(b,8,L"#%06lX",v);return std::wstring(b);};
+        auto tone=[&hex](float level){const auto c=NativeChrome::Design::NativeGray(level);return hex((long)(GetRValue(c)<<16|GetGValue(c)<<8|GetBValue(c)));};
+        auto rgb=[](long v){return L"rgba("+std::to_wstring(v>>16&255)+L","+std::to_wstring(v>>8&255)+L","+std::to_wstring(v&255)+L",";};
+        const std::wstring rose=hex(live.neon),info=hex(live.info>=0?live.info:live.neon);
+        for(const auto& [from,to]:{std::pair<const wchar_t*,std::wstring>{L"#F7C9A8",rose},{L"#C9B6FF",info},{L"#A994E6",info},{L"#F5BFA2",rose},{L"#FFCDB0",rose},{L"#EA8A86",rose},{L"#B8A1FF",info},{L"rgba(201,182,255,",rgb(live.info>=0?live.info:live.neon)},{L"rgba(247,201,168,",rgb(live.neon)},{L"#1C1724",tone(NativeChrome::Design::Surface::field)}})
+            for(size_t at=html.find(from);at!=std::wstring::npos;at=html.find(from,at+to.size()))html.replace(at,wcslen(from),to);
+    }
     auto fill=[&html](const wchar_t* field,const std::wstring& value){const std::wstring key=std::wstring(L"{{")+field+L"}}";   // i18n-exempt: template fields
         for(size_t at=html.find(key);at!=std::wstring::npos;at=html.find(key,at+value.size()))html.replace(at,key.size(),value);};
     fill(L"PIECE",PieceHex());fill(L"LANG",I18n::Current()==I18n::Locale::En?L"en":L"fr");fill(L"TITLE",HtmlEscape(TR(tab_new)));fill(L"CSP",csp);   // i18n-exempt: template fields
