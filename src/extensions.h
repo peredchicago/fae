@@ -148,9 +148,17 @@ void CloseExtensionPopup(){
     auto& p=extensionPopup;++p.job;if(p.controller.p){p.controller->Close();p.controller.set(nullptr);}
     if(p.hwnd){HWND h=p.hwnd;p.hwnd=nullptr;ShowWindow(h,SW_HIDE);DestroyWindow(h);}p.wasActive=false;
 }
+// The engine's own prompt (chrome.permissions.request: NordPass asks at each copy) is a modal window owned by the popup:
+// it takes the activation and disables the popup. Destroying its owner under it loses the answer: the popup waits for it.
+bool ExtensionPromptOpen(){return extensionPopup.hwnd&&!IsWindowEnabled(extensionPopup.hwnd);}
+void LeaveExtensionPopup(unsigned job,bool prompted=false){
+    if(job!=extensionPopup.job||!extensionPopup.hwnd)return;
+    if(ExtensionPromptOpen()){DeferAfter(250,[job]{LeaveExtensionPopup(job,true);});return;}
+    if(GetForegroundWindow()!=extensionPopup.hwnd&&!(prompted&&SetForegroundWindow(extensionPopup.hwnd)))CloseExtensionPopup();   // answered: back to the popup, unless another application is in front
+}
 LRESULT CALLBACK ExtensionPopupProc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
-    case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){if(extensionPopup.wasActive&&h==extensionPopup.hwnd)Defer([]{CloseExtensionPopup();});}else extensionPopup.wasActive=true;return 0;
+    case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){if(extensionPopup.wasActive&&h==extensionPopup.hwnd)Defer([job=extensionPopup.job]{LeaveExtensionPopup(job);});}else extensionPopup.wasActive=true;return 0;
     case WM_SIZE:if(extensionPopup.controller.p&&h==extensionPopup.hwnd){RECT r;GetClientRect(h,&r);extensionPopup.controller->put_Bounds(r);}return 0;
     case WM_CLOSE:Defer([]{CloseExtensionPopup();});return 0;
     case WM_ERASEBKGND:return 1;
@@ -187,6 +195,7 @@ std::wstring PopupTabsShim(const std::wstring& pageUrl){
            L"T.getCurrent=cb=>{if(typeof cb==='function'){cb(undefined);return;}return Promise.resolve(undefined);};})();";   // a popup is no tab (Chrome: undefined)
 }
 void OpenExtensionPopup(const UserExtension& e,RECT anchor){
+    if(ExtensionPromptOpen()){SetForegroundWindow(GetWindow(extensionPopup.hwnd,GW_ENABLEDPOPUP));return;}
     CloseExtensionPopup();if(!environment.p||e.popup.empty())return;
     static bool registered=false;if(!registered){WNDCLASSW wc{};wc.lpfnWndProc=ExtensionPopupProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"FaeExtensionPopup";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
     auto& p=extensionPopup;p.id=e.id;p.anchor=anchor;p.polls=0;const unsigned job=++p.job;
