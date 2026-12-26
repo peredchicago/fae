@@ -7,9 +7,11 @@ const Containers::List& ContainerList(bool reload=false){
     return containerList;
 }
 template<class Change> void ChangeContainers(Change change){if(!privateWindow&&!Containers::Update(dataDir,change))Log(L"CONTAINER list not written");ContainerList(true);}
+bool PrivateContext(){return privateWindow||InPrivateJar(Active());}
 int ActiveContainer(){auto t=Active();return t&&!t->hermesSpace?t->container:0;}
-unsigned ContainerRgb(int id){if(!id)return 0;const auto* c=ContainerList().Find(id);return TabGroups::Rgb(c?c->colour:0);}
+unsigned ContainerRgb(int id){if(!id)return 0;if(id==Containers::PrivateId)return 0x8B7BD8;const auto* c=ContainerList().Find(id);return TabGroups::Rgb(c?c->colour:0);}
 std::wstring ContainerName(int id){
+    if(id==Containers::PrivateId)return TR(container_private);
     const auto* c=ContainerList().Find(id);if(c&&!c->name.empty())return WindowSessions::Closed::FromUtf8(c->name);
     return TRF(container_numbered,std::to_wstring(id));
 }
@@ -103,7 +105,7 @@ void ContainerBlocker(ICoreWebView2Profile* profile,int id,int b,std::function<v
 }
 // « Bloqueur de publicités » changed: the containers already open follow.
 void ContainersAdBlockChanged(){
-    containerBlocked.clear();std::set<int> ids;for(auto& t:pages)if(t&&t->container)ids.insert(t->container);
+    containerBlocked.clear();std::set<int> ids;for(auto& t:pages)if(t&&t->container&&!InPrivateJar(t))ids.insert(t->container);
     for(int id:ids)WithProfile(id,[id](ICoreWebView2Profile* profile,std::function<void()> release){
         auto held=std::make_shared<Com<ICoreWebView2Profile>>();if(profile)held->set(profile);
         ContainerBlocker(held->p,id,0,[held,id,release]{containerBlocked[ContainerKey(id)]=ContainerWanted();release();});});
@@ -165,12 +167,13 @@ void OpenInContainer(const std::wstring& uri,int id,int at){
 
 // Per saved tab, in the order of its addresses (« Réglages » is not kept).
 void FillSessionContainers(BrowserSession::State& state,int own){
-    for(int i=0;i<own&&i<(int)pages.size();++i)if(!pages[i]->settingsPage)state.containers.push_back(pages[i]->container);
+    for(int i=0;i<own&&i<(int)pages.size();++i)if(!Unkept(*pages[i]))state.containers.push_back(pages[i]->container);
 }
 
 // ---- Réglages › Conteneurs (the only place they are managed) ------------------------------------------------------
 std::vector<NativeChrome::SettingsUI::ContainerItem> SettingsContainers(){
     std::vector<NativeChrome::SettingsUI::ContainerItem> out;
+    out.push_back({Containers::PrivateId,TR(container_private),L"",ContainerRgb(Containers::PrivateId),true});
     for(const auto& c:ContainerList(true).items)out.push_back({c.id,ContainerName(c.id),TabGroupColourName(c.colour%TabGroups::ColourCount),TabGroups::Rgb(c.colour)});
     return out;
 }
@@ -198,8 +201,9 @@ std::vector<int> containerMenuIds;
 // « Aucun » and each container, ids from `base`; with none yet, the way to make one (Réglages).
 std::vector<CM::Item> ContainerChoices(int base,int current){
     containerMenuIds.clear();std::vector<CM::Item> rows{CM::Command(base,TR(container_none),L"",true,current==0)};
+    auto own=CM::Command(base+10,TR(container_private),L"",true,current==Containers::PrivateId);own.image=TabGroups::Dot(ContainerRgb(Containers::PrivateId));rows.push_back(own);containerMenuIds.push_back(Containers::PrivateId);
     for(const auto& c:ContainerList(true).items){auto row=CM::Command(base+10+(int)containerMenuIds.size(),ContainerName(c.id),L"",true,c.id==current);row.image=TabGroups::Dot(TabGroups::Rgb(c.colour));rows.push_back(row);containerMenuIds.push_back(c.id);}
-    if(containerMenuIds.empty()){rows.push_back(CM::Separator());rows.push_back(CM::With(CM::Command(base+1,TR(container_manage)),L"ranger"));}
+    if(containerMenuIds.size()==1){rows.push_back(CM::Separator());rows.push_back(CM::With(CM::Command(base+1,TR(container_manage)),L"ranger"));}
     return rows;
 }
 // The container chosen among ContainerChoices: -1 none of them (« Gérer » opens Réglages).
@@ -213,7 +217,7 @@ std::vector<CM::Item> ContainerMenuRows(const std::shared_ptr<Tab>& tab){
     return {open};
 }
 bool RunContainerMenu(const std::shared_ptr<Tab>& tab,int chosen){
-    if(chosen<ContainerNone||chosen>=ContainerPick+64)return false;
+    if(chosen<ContainerNone||chosen>=ContainerPick+65)return false;
     const int id=ContainerChosen(ContainerNone,chosen);if(id<0)return true;
     for(auto& t:SelectionOf(tab)){const bool blank=t->home||t->uri.empty()||IsSandboxUri(t->uri);const int at=TabIndexOf(t);
         nextTabLabel=t->label;OpenInContainer(blank?L"":t->uri,id,at<0?-1:at+1);nextTabLabel=-1;}
@@ -228,7 +232,7 @@ CM::Item LinkContainerRow(){
     auto row=CM::With(CM::Command(ContainerLinkBase-1,TR(container_open_link_in)),L"fenetre");row.children=ContainerChoices(ContainerLinkBase,-1);return row;
 }
 bool RunLinkContainerMenu(int chosen,const std::wstring& link){
-    if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+74)return false;
+    if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+75)return false;
     const int id=ContainerChosen(ContainerLinkBase,chosen);if(id<0)return true;
     const int previous=current;nextTabLabel=Active()?Active()->label:0;OpenInContainer(link,id,current+1);nextTabLabel=-1;if(previous>=0&&previous<(int)pages.size())Select(previous);   // behind, as « nouvel onglet »
     return true;

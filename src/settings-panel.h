@@ -298,7 +298,7 @@ enum class Kind { Label, Engine, Switch, Folder, Value, Nav, SiteRow, Note, Fiel
                   Choice, Tiles, Preview, Timeline, Keyboard, Keys, More };
 // A row: its plate under the pointer, a hairline between it and the one above.
 inline bool IsRow(Kind k) { return k == Kind::Engine || k == Kind::Switch || k == Kind::Folder || k == Kind::Value || k == Kind::Nav || k == Kind::SiteRow || k == Kind::EmailRow || k == Kind::ZoomRow || k == Kind::ProfileRow || k == Kind::Keys || k == Kind::More || k == Kind::Danger; }
-struct ContainerItem { int id = 0; std::wstring name, colourName; unsigned rgb = 0; };
+struct ContainerItem { int id = 0; std::wstring name, colourName; unsigned rgb = 0; bool builtin = false; };
 enum ContainerAction { ContainerCreate = 1, ContainerRename, ContainerRecolour, ContainerWipe, ContainerRemove };
 inline constexpr const char* ContainerDot = "M232,128A104,104,0,1,1,128,24,104.13,104.13,0,0,1,232,128Z";
 struct Slot {
@@ -680,10 +680,12 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         add(Kind::Nav, ContainerAdd, row, TR(container_new));
     } else if (view == View::Container && in.containers && in.container >= 0 && in.container < static_cast<int>(in.containers->size())) {
         const auto& c = (*in.containers)[in.container];
+        if (c.builtin) { note({ TR(container_private_note), TR(container_private_note2), TR(container_private_note3) }); } else {
         add(Kind::Value, ContainerNameHit, row, TR(container_name_field), c.name);
         add(Kind::Value, ContainerColourHit, row, TR(tab_group_colour), c.colourName);
         add(Kind::Nav, ContainerClear, row, TR(settings_clear_data));
         add(Kind::Danger, ContainerDelete, row, TR(container_delete));
+        }
     } else if (view == View::Profile) {
         add(Kind::Editor, ProfileEditorHit, in.editorHeight); y += 14;
         const bool last = !in.profiles || in.profiles->size() < 2;   // the last profile is never deleted: its data can be

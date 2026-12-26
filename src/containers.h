@@ -10,6 +10,8 @@
 #include "profile-store.h"
 
 namespace Containers {
+// The built-in « Privé » jar: never in the list file (nothing to delete or rename); an InPrivate engine profile.
+constexpr int PrivateId=0x7fffffff;
 struct Container { int id=0; std::string name; /* UTF-8 */ int colour=0; bool wipe=false; /* a full clear still owed */ };
 struct List {
     int next=1; std::vector<Container> items;
@@ -30,7 +32,7 @@ inline List Parse(const std::string& text){
     List list;std::istringstream in(text);std::string version;int next=1;
     if(!std::getline(in,version)||version!="fae-containers-1"||!(in>>next))return list;
     Container c;int wipe=0;
-    while(in>>c.id>>c.colour>>wipe>>std::quoted(c.name)){if(c.id<1||list.Find(c.id)||list.items.size()>=64)continue;c.wipe=wipe!=0;list.items.push_back(c);if(c.id>=next)next=c.id+1;}
+    while(in>>c.id>>c.colour>>wipe>>std::quoted(c.name)){if(c.id<1||c.id>=PrivateId||list.Find(c.id)||list.items.size()>=64)continue;c.wipe=wipe!=0;list.items.push_back(c);if(c.id>=next)next=c.id+1;}
     list.next=next>0?next:1;return list;
 }
 inline std::wstring File(const std::wstring& dataDir){return dataDir+L"\\containers";}

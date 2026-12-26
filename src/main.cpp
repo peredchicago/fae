@@ -297,6 +297,10 @@ namespace SidePanel{void Place();float Reserve();void Follow();void Open(const s
 // NEWTAB: the home tab's last render showed most visited sites (Tab is shared; kept beside it).
 // A home tab stays hidden (the native canvas shows through) unless it shows tiles.
 struct HomeTiles { std::vector<unsigned> serials; bool Has(const Tab& t)const{return std::find(serials.begin(),serials.end(),t.serial)!=serials.end();} void Set(const Tab& t,bool on){serials.erase(std::remove(serials.begin(),serials.end(),t.serial),serials.end());if(on)serials.push_back(t.serial);} } homeTiles;
+bool InPrivateJar(const std::shared_ptr<Tab>& t){return t&&t->container==Containers::PrivateId;}
+// Never written to a session: « Réglages » and « Privé » pages.
+bool PrivateContext();
+bool Unkept(const Tab& t){return t.settingsPage||t.container==Containers::PrivateId;}
 bool PageShown(const Tab& t){return !t.home||homeTiles.Has(t);}
 void TabShown(const std::shared_ptr<Tab>& tab);
 HWND window,tabs,address,back,forward,reload,add,closeTab,home;
@@ -321,7 +325,7 @@ int nextTabLabel=-1;   // the next created tab's group (-1 or 0: none)
 int nextTabContainer=-1;   // the next created tab's container (-1: the tab on screen's, so what it opens stays in it)
 int ActiveContainer();unsigned ContainerRgb(int id);void ContainersAdBlockChanged();
 std::map<unsigned,int> containerOfSerial;   // a download asked for by a tab since closed still knows its jar
-void OpenWindowWith(const std::vector<std::wstring>& urls,std::vector<int> containers={});
+void OpenWindowWith(const std::vector<std::wstring>& urls,std::vector<int> containers={});void OpenInContainer(const std::wstring& uri,int id,int at);
 struct Tab;void NormalizeTabGroups();void RegroupMoved(int index);int SkipFolded(int from,int to);
 void ToggleTabGroup(int id);void TabGroupMenu(int id,int anchor);
 void FillSessionGroups(BrowserSession::State& state,int own);void FillSessionContainers(BrowserSession::State& state,int own);void ApplySessionTabGroups(const std::vector<BrowserSession::TabGroup>& groups);
@@ -522,7 +526,10 @@ std::string Utf8(const std::wstring& s){int n=WideCharToMultiByte(CP_UTF8,0,s.c_
 // Serialized: the WebView2 install worker reports its real outcome from its own thread. A private window logs nothing.
 // Release builds write origins only, never full addresses; every build caps the file (src/log-privacy.h).
 std::mutex logLock;
-void Log(const std::wstring& s){if(logFile.empty()||privateWindow)return;std::lock_guard<std::mutex> guard(logLock);LogPrivacy::RotateIfLarge(logFile);
+// Set when a « Privé » page first opens: from then on this process logs nothing (no address or title can slip out late).
+// shortcut: mutes the whole log until the next start; redact per line if diagnostics are needed meanwhile.
+std::atomic<bool> privateJarUsed{false};
+void Log(const std::wstring& s){if(logFile.empty()||privateWindow||privateJarUsed)return;std::lock_guard<std::mutex> guard(logLock);LogPrivacy::RotateIfLarge(logFile);
 #ifdef BROWSER_CHANNEL_RELEASE
     const std::wstring line=LogPrivacy::Redact(s);
 #else
@@ -1564,7 +1571,7 @@ void CloseAt(int index,CloseReason why=CloseReason::User){if(halted||index<0||in
     {auto closing=pages[index];if(active&&closing->group){auto m=Members(closing->group);auto it=std::find(m.begin(),m.end(),closing);std::shared_ptr<Tab> heir=it!=m.end()&&it+1!=m.end()?*(it+1):it!=m.begin()&&it!=m.end()?*(it-1):nullptr;if(heir){const int j=TabIndexOf(heir);next=j>index?j-1:j;}}}
     // The person never lands on a tab of Hermès by a close: the last of theirs used, else a new tab.
     const bool ownLeft=OwnCount()>(agents?0:1);if(agents&&active){std::uint64_t used=0;for(int i=0;i<OwnCount();++i)if(pages[i]->usedAt>=used){next=i;used=pages[i]->usedAt;}}else if(active&&ownLeft)next=std::min(next,OwnCount()-2);
-    if(!WorkspaceParked()&&!quiet){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=pages[index];if(agents)HermesTabClosed(t);if(why!=CloseReason::Placeholder&&why!=CloseReason::Agent&&!t->home&&!t->uri.empty()){if(closedTabs.size()==25)closedTabs.erase(closedTabs.begin());closedTabs.push_back({t->uri,t->title,index,WindowSessions::Closed::NowMs(),t->label,t->container});}ElementsTabClosed(t);FormsTabClosed(t);t->closed=true;if(t->settingsPage)SettingsTabGone();ForgetPagePicture(t->serial);t->favicon.Close();if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();pages.erase(pages.begin()+index);DissolveSmallGroups();RefreshAudio();
+    if(!WorkspaceParked()&&!quiet){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=pages[index];if(agents)HermesTabClosed(t);if(why!=CloseReason::Placeholder&&why!=CloseReason::Agent&&!InPrivateJar(t)&&!t->home&&!t->uri.empty()){if(closedTabs.size()==25)closedTabs.erase(closedTabs.begin());closedTabs.push_back({t->uri,t->title,index,WindowSessions::Closed::NowMs(),t->label,t->container});}ElementsTabClosed(t);FormsTabClosed(t);t->closed=true;if(t->settingsPage)SettingsTabGone();ForgetPagePicture(t->serial);t->favicon.Close();if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();pages.erase(pages.begin()+index);DissolveSmallGroups();RefreshAudio();
     if(pages.empty()||(!ownLeft&&(active||!agents))){current=-1;NewTab(NewTabTarget());}else if(active)Select(next);else{current=next;motion.SelectTab((int)pages[current]->serial,NativeChrome::Motion::Now());ApplyPages();Update();}
 }
 enum ShortcutCommand { FocusChrome=3000, FindPage, PrintActive, FocusChromeBack, MoveTabLeft='{', MoveTabRight='}', SelectTabBase=3010, DuplicateTabCommand=3080, CapturePageCommand=3081 };
@@ -1720,11 +1727,11 @@ int Key(UINT key){
 // directory resolved by the update core (outside every version directory).
 // Split groups as tab indices in panel order (session format 2).
 // A tab's place among the tabs the session keeps (« Réglages » is not one of them); while it is on screen, the tab after it.
-int SessionPlace(int index){int n=0;for(int i=0;i<index&&i<(int)pages.size();++i)if(!pages[i]->settingsPage)++n;return n;}
+int SessionPlace(int index){int n=0;for(int i=0;i<index&&i<(int)pages.size();++i)if(!Unkept(*pages[i]))++n;return n;}
 int SessionActive(int count){return std::clamp(SessionPlace(std::max(0,current)),0,std::max(0,count-1));}
 std::vector<BrowserSession::Group> SessionGroups(){
     std::vector<BrowserSession::Group> out;
-    for(auto& [g,o]:splitGroups){auto m=Members(g);if(m.size()<2)continue;BrowserSession::Group group;group.orientation=o==SV::Orientation::Column?1:0;
+    for(auto& [g,o]:splitGroups){auto m=Members(g);m.erase(std::remove_if(m.begin(),m.end(),[](const std::shared_ptr<Tab>& t){return InPrivateJar(t);}),m.end());if(m.size()<2)continue;BrowserSession::Group group;group.orientation=o==SV::Orientation::Column?1:0;
         for(auto& t:m){group.members.push_back(SessionPlace(TabIndexOf(t)));group.weights.push_back(t->weight);}out.push_back(std::move(group));}
     return out;
 }
@@ -1765,8 +1772,11 @@ void ShowWindowLaunchFailed(const std::wstring& id);void ShowWindowHandoverFaile
 void OpenWindowWith(const std::vector<std::wstring>& urls,std::vector<int> containers){
     if(privateWindow){Log(L"WINDOW handover from a private window not offered");return;}
     if(containers.empty())containers.assign(urls.size(),ActiveContainer());   // what a tab opens stays in its container
+    // A handover is a file on disk: « Privé » addresses never go in one.
+    std::vector<std::wstring> kept;std::vector<int> jars;for(size_t i=0;i<urls.size();++i){const int jar=i<containers.size()?containers[i]:0;if(jar!=Containers::PrivateId){kept.push_back(urls[i]);jars.push_back(jar);}}
+    if(kept.empty())return;
     const std::wstring id=WindowSessions::NewId();
-    bool busy=false;if(!WindowSessions::WriteHandover(dataDir,id,SessionText(urls,containers),&busy)){ShowWindowHandoverFailed(urls,containers,busy);return;}   // the tabs stay in the toast: « Réessayer » (QA Fenêtres 9)
+    bool busy=false;if(!WindowSessions::WriteHandover(dataDir,id,SessionText(kept,jars),&busy)){ShowWindowHandoverFailed(kept,jars,busy);return;}   // the tabs stay in the toast: « Réessayer » (QA Fenêtres 9)
     if(!LaunchWindow(id))ShowWindowLaunchFailed(id);
 }
 void RetryWindowLaunch(const std::wstring& id){if(id.empty()||WindowSessions::Live(dataDir,id))return;if(!LaunchWindow(id))ShowWindowLaunchFailed(id);}
@@ -2229,6 +2239,8 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
     if(!overflow.empty())Defer([overflow,overflowContainers]{ShowPartialRestoreToast(overflow,overflowContainers);});
     const bool fresh=pages.empty()&&opening.empty(); // nothing restored, no link: the start's own new tab
     if(pages.empty()){nextTabContainer=0;NewTab(opening.empty()?NewTabTarget():opening);nextTabContainer=-1;MarkHomeFocus();}else{if(pages.size()==state.urls.size()){ApplySessionGroups(state.groups);ApplySessionTabGroups(state.tabGroups);for(int i=0;i<state.pinned;++i)if(!pages[i]->group)pages[i]->pinned=true;else break;}   /* the pinned tabs (a split member never is) */Select(state.active);if(!opening.empty()){nextTabContainer=0;NewTab(opening);nextTabContainer=-1;Select(OwnCount()-1);}}
+    // Test only (tests/ui/private_jar_e2e.py): a « Privé » tab at start, no input needed to open the menu.
+    {wchar_t u[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_PRIVATE_JAR",u,512);if(n&&n<512)OpenInContainer(u,Containers::PrivateId,-1);}
     OpenHeldTabs(fresh); // the new tabs asked for while the engine started, after the restored ones
     LowMemoryArm();   // src/tab-memory.h
     // Restored (or first) tabs are the initial state: no entrance cascade, no selection fade.
@@ -2893,9 +2905,10 @@ void AskPendingDownloads(){
 }
 HRESULT DownloadStarting(ICoreWebView2DownloadStartingEventArgs* args,unsigned tab){
     if(halted||!args)return S_OK;
-    args->put_Handled(TRUE); // the native popover replaces WebView2's flyout
+    const auto from=TabBySerial(tab);const bool own=!InPrivateJar(from);
+    if(own)args->put_Handled(TRUE); // the native popover replaces WebView2's flyout; « Privé » keeps the engine's (in memory)
     if(smoke){const auto target=base+L"\\smoke-download.txt";DeleteFileW(target.c_str());args->put_ResultFilePath(target.c_str());TrackDownload(args,tab);return S_OK;}
-    if(settings.askWhereToSave&&!HermesDrives(tab)){
+    if(settings.askWhereToSave&&own&&!HermesDrives(tab)){
         auto pending=std::make_shared<PendingDownload>();
         if(SUCCEEDED(args->GetDeferral(&pending->deferral.p))&&pending->deferral.p){pending->args.set(args);pending->tab=tab;pendingDownloads.push_back(pending);PostMessageW(window,DownloadAskMessage,0,0);return S_OK;}
         Log(L"DOWNLOADS deferral unavailable: saving without asking");
@@ -2905,12 +2918,23 @@ HRESULT DownloadStarting(ICoreWebView2DownloadStartingEventArgs* args,unsigned t
     }
     TrackDownload(args,tab);return S_OK;
 }
+// « Privé » downloads: not listed, only held so a closed tab's hidden page lives until the file is written.
+struct PrivateDownload{unsigned tab;Com<ICoreWebView2DownloadOperation> op;std::shared_ptr<Com<ICoreWebView2Controller>> view;};
+std::vector<std::shared_ptr<PrivateDownload>> privateDownloads;
+void KeepPrivateDownload(unsigned tab,ICoreWebView2DownloadOperation* raw,std::shared_ptr<Com<ICoreWebView2Controller>> view){
+    auto d=std::make_shared<PrivateDownload>();d->tab=tab;d->op.p=raw;d->view=std::move(view);privateDownloads.push_back(d);
+    auto state=Callback<ICoreWebView2StateChangedEventHandler,ICoreWebView2DownloadOperation*,IUnknown*>([](ICoreWebView2DownloadOperation* op,IUnknown*)->HRESULT{
+        COREWEBVIEW2_DOWNLOAD_STATE s;if(halted||FAILED(op->get_State(&s))||s==COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS)return S_OK;
+        Defer([op]{for(auto i=privateDownloads.begin();i!=privateDownloads.end();++i)if((*i)->op.p==op){if((*i)->view&&(*i)->view->p&&(*i)->view.use_count()==1){(*i)->view->p->Close();(*i)->view->set(nullptr);}privateDownloads.erase(i);break;}});return S_OK;});
+    EventRegistrationToken token{};raw->add_StateChanged(state,&token);state->Release();
+}
 // A closing tab with a download in progress (or waiting for « Enregistrer sous »): its WebView stays, hidden, until
 // those downloads end (DownloadOperation::view), or their events would stop. True when the controller was kept.
 bool KeepControllerForDownloads(const std::shared_ptr<Tab>& t){
     if(!t||!t->controller.p)return false;
     std::shared_ptr<Com<ICoreWebView2Controller>> view;
     auto keep=[&]{if(!view){view=std::make_shared<Com<ICoreWebView2Controller>>();view->set(t->controller.p);}return view;};
+    for(auto& d:privateDownloads)if(d->tab==t->serial&&!d->view)d->view=keep();
     for(auto& [id,entry]:downloadOps){if(!entry||entry->tab!=t->serial||entry->view)continue;const auto* item=FindDownload(id);if((item&&(item->state==DL::State::InProgress||item->state==DL::State::Paused))||KeepWaitingForEngine(id))entry->view=keep();}
     for(auto& pending:pendingDownloads)if(pending&&pending->tab==t->serial&&!pending->view)pending->view=keep();
     if(!view)return false;
@@ -2919,6 +2943,7 @@ bool KeepControllerForDownloads(const std::shared_ptr<Tab>& t){
 // History row + popover for a download whose path is settled.
 void TrackDownload(ICoreWebView2DownloadStartingEventArgs* args,unsigned tab,std::shared_ptr<Com<ICoreWebView2Controller>> view,int retryOf){
     ICoreWebView2DownloadOperation* raw=nullptr;if(FAILED(args->get_DownloadOperation(&raw))||!raw){Log(L"DOWNLOAD operation unavailable");return;}
+    if(auto from=TabBySerial(tab);from?InPrivateJar(from):containerOfSerial.count(tab)&&containerOfSerial[tab]==Containers::PrivateId){KeepPrivateDownload(tab,raw,std::move(view));return;}   // no row: the file alone stays
     auto entry=std::make_shared<DownloadOperation>();entry->op.p=raw;entry->owner=WorkspaceNow();entry->tab=tab;entry->view=std::move(view);   // the profile that started it (scope of DownloadStarting)
     auto* again=retryOf?FindDownload(retryOf):nullptr;   // QA 16/12 Téléchargements 1: a retry from the address keeps its row in place
     DL::Item item;item.id=again?again->id:nextDownloadId++;item.started=again?again->started:NativeChrome::DownloadsUI::UnixNowMs();const int id=item.id;NativeChrome::Downloads::Announce::Started(item);   // its first end is said, even an instant one or a retry from its address
@@ -3285,7 +3310,7 @@ void QueryPermissions(std::function<void(std::vector<EnginePermission>)> done){
 std::vector<std::wstring> screenShareBlockedPrivate;
 std::wstring ScreenShareBlocksFile(){return dataDir+L"\\screen-share-blocked";}
 std::vector<std::wstring> ScreenShareBlocked(){
-    if(privateWindow)return screenShareBlockedPrivate;
+    if(PrivateContext())return screenShareBlockedPrivate;
     if(smoke||dataDir.empty())return {};
     std::string bytes;{ProfileStore::Lock lock(dataDir);if(!lock.Held()||!ProfileStore::ReadAll(ScreenShareBlocksFile(),bytes))return {};}
     return NativeChrome::ScreenShareBlocks::Parse(bytes);
@@ -3297,7 +3322,7 @@ enum class ListSave{Saved,Busy,ReadFailed,WriteFailed};
 // Adds (blocked) or removes `origin`; empty origin with !blocked: every site.
 ListSave SetScreenShareBlocked(const std::wstring& origin,bool blocked){
     namespace SB=NativeChrome::ScreenShareBlocks;
-    if(privateWindow){if(origin.empty()&&!blocked)screenShareBlockedPrivate.clear();else SB::Set(screenShareBlockedPrivate,origin,blocked);return ListSave::Saved;}
+    if(PrivateContext()){if(origin.empty()&&!blocked)screenShareBlockedPrivate.clear();else SB::Set(screenShareBlockedPrivate,origin,blocked);return ListSave::Saved;}
     if(smoke||dataDir.empty())return ListSave::Saved;
     ProfileStore::Lock lock(dataDir);if(!lock.Held()){Log(L"SCREEN CAPTURE block list: profile busy, not saved");return ListSave::Busy;}
     std::string bytes;if(!ProfileStore::ReadAll(ScreenShareBlocksFile(),bytes)){Log(L"SCREEN CAPTURE block list: file not read, not saved");return ListSave::ReadFailed;}
@@ -3311,7 +3336,7 @@ ListSave SetScreenShareBlocked(const std::wstring& origin,bool blocked){
 std::vector<NativeChrome::ExternalAppGrants::Grant> externalAppsPrivate;
 std::wstring ExternalAppsFile(){return dataDir+L"\\external-apps-allowed";}
 std::vector<NativeChrome::ExternalAppGrants::Grant> ExternalAppsAllowed(){
-    if(privateWindow)return externalAppsPrivate;
+    if(PrivateContext())return externalAppsPrivate;
     if(smoke||dataDir.empty())return {};
     std::string bytes;{ProfileStore::Lock lock(dataDir);if(!lock.Held()||!ProfileStore::ReadAll(ExternalAppsFile(),bytes))return {};}
     return NativeChrome::ExternalAppGrants::Parse(bytes);
@@ -3319,7 +3344,7 @@ std::vector<NativeChrome::ExternalAppGrants::Grant> ExternalAppsAllowed(){
 // Adds the pair (allow) or forgets every pair of `origin` (empty: every site).
 void SetExternalAppAllowed(const std::wstring& origin,const std::wstring& scheme,bool allow){
     namespace EG=NativeChrome::ExternalAppGrants;
-    if(privateWindow){if(allow)EG::Allow(externalAppsPrivate,origin,scheme);else EG::Forget(externalAppsPrivate,origin);return;}
+    if(PrivateContext()){if(allow)EG::Allow(externalAppsPrivate,origin,scheme);else EG::Forget(externalAppsPrivate,origin);return;}
     if(smoke||dataDir.empty())return;
     ProfileStore::Lock lock(dataDir);if(!lock.Held()){Log(L"EXTERNAL allowed list: profile busy, not saved");return;}
     std::string bytes;if(!ProfileStore::ReadAll(ExternalAppsFile(),bytes))return;
@@ -3339,7 +3364,7 @@ std::wstring PopupsAllowedFile(){return dataDir+L"\\popups-allowed";}   // Nativ
 struct PopupsAllowedCache{std::wstring path;ProfileStore::Stamp stamp;std::vector<std::wstring> list;bool valid=false,failed=false;ULONGLONG failedAt=0;} popupsAllowedCache;
 int popupsAllowedReads=0;   // file reads (tests)
 std::vector<std::wstring> PopupsAllowed(){
-    if(privateWindow)return popupsAllowedPrivate;
+    if(PrivateContext())return popupsAllowedPrivate;
     if(smoke||dataDir.empty())return {};
     auto& c=popupsAllowedCache;const std::wstring path=PopupsAllowedFile();const auto stamp=ProfileStore::StampOf(path);
     if(c.valid&&c.path==path&&c.stamp==stamp&&!(c.failed&&GetTickCount64()-c.failedAt>=1000))return c.list;
@@ -3353,7 +3378,7 @@ bool PopupsAreAllowed(const std::wstring& origin){return NativeChrome::PopupAllo
 // Adds (allowed) or removes `origin`; empty origin with !allowed: every site. The log never names the site (QC Réglages 4).
 ListSave SetPopupsAllowed(const std::wstring& origin,bool allowed){
     namespace PA=NativeChrome::PopupAllows;
-    if(privateWindow){if(origin.empty()&&!allowed)popupsAllowedPrivate.clear();else PA::Set(popupsAllowedPrivate,origin,allowed);return ListSave::Saved;}
+    if(PrivateContext()){if(origin.empty()&&!allowed)popupsAllowedPrivate.clear();else PA::Set(popupsAllowedPrivate,origin,allowed);return ListSave::Saved;}
     if(smoke||dataDir.empty())return ListSave::Saved;
     ProfileStore::Lock lock(dataDir);if(!lock.Held()){Log(L"POPUP allowed list: profile busy, not saved");return ListSave::Busy;}
     const std::wstring path=PopupsAllowedFile();
@@ -3567,7 +3592,7 @@ void SyncZoomPill(const std::shared_ptr<Tab>& t,bool rebuild){
 void ZoomChanged(const std::shared_ptr<Tab>& t){
     double f=0;if(!t->controller.p||FAILED(t->controller->get_ZoomFactor(&f))||SiteZoom::Same(f,t->zoomApplied))return;
     t->zoomApplied=f;
-    if(const std::wstring host=SiteZoom::HostOf(t->uri);!host.empty()){
+    if(const std::wstring host=SiteZoom::HostOf(t->uri);!host.empty()&&!InPrivateJar(t)){
         SaveSiteZoom(host,f);ApplyHostZoom(host);Log(L"ZOOM site zoom "+std::to_wstring(SiteZoom::Percent(f))+L" %");}
     if(t==Active())SyncZoomPill(t);
 }
@@ -3579,7 +3604,7 @@ std::wstring StepSiteZoom(int dir){
     auto t=Active();if(!t||!t->controller.p)return L"";static const int steps[]={25,33,50,67,75,80,90,100,110,125,150,175,200,250,300,400,500};
     if(!dir)ResetSiteZoom();
     else{const int now=SiteZoom::Percent(t->zoomApplied>0?t->zoomApplied:DefaultZoom());int next=now;if(dir>0){for(int v:steps)if(v>now){next=v;break;}}else for(int v:steps)if(v<now)next=v;
-        const std::wstring host=SiteZoom::HostOf(t->uri);if(next!=now){if(!host.empty()){SaveSiteZoom(host,next/100.);ApplyHostZoom(host);}else{t->zoomApplied=next/100.;t->controller->put_ZoomFactor(t->zoomApplied);}}SyncZoomPill(t);}
+        const std::wstring host=SiteZoom::HostOf(t->uri);if(next!=now){if(!host.empty()&&!InPrivateJar(t)){SaveSiteZoom(host,next/100.);ApplyHostZoom(host);}else{t->zoomApplied=next/100.;t->controller->put_ZoomFactor(t->zoomApplied);}}SyncZoomPill(t);}
     return TRF(zoom_pill,std::to_wstring(SiteZoom::Percent(t->zoomApplied>0?t->zoomApplied:DefaultZoom())));
 }
 void ApplyZoomSettings(){for(auto& t:pages)ApplyZoom(t);ApplyPages();if(auto t=Active())SyncZoomPill(t);}
@@ -4162,7 +4187,7 @@ void RequestFavicon(const std::shared_ptr<Tab>& tab){
         if(!CheckTab(hr,L"GetFavicon callback"))return S_OK;
         // Null/empty/undecodable image streams are site image absence. WIC
         // pixels are copied while the callback stream is alive; no disk/network.
-        auto image=chrome.DecodeFavicon(stream);RememberSiteIcon(tab->uri,image,stream);
+        auto image=chrome.DecodeFavicon(stream);if(!InPrivateJar(tab))RememberSiteIcon(tab->uri,image,stream);
         if(tab->favicon.Complete(ticket,image))InvalidateChrome();
         return S_OK;
     });
@@ -4343,7 +4368,7 @@ HRESULT NavigationCompleted(const std::shared_ptr<Tab>& t,ICoreWebView2Navigatio
     t->downloadNav.Shown();
     RequestFavicon(t);if(halted)return S_OK;
     Log(L"NAVIGATION OK "+t->uri);if(t==Active())Defer([]{HistoryFront();});
-    if(!t->home&&t->https.shown.empty()&&t->errorPage.shown.empty()&&!IsSandboxUri(t->uri)&&!SearchResultPage(t->uri)&&RecordVisit(t->uri,t->title==TR(tab_new)?L"":t->title)){SaveHistory();if(!WorkspaceParked())historyPage.Changed();}
+    if(!t->home&&t->https.shown.empty()&&t->errorPage.shown.empty()&&!IsSandboxUri(t->uri)&&!SearchResultPage(t->uri)&&!InPrivateJar(t)&&RecordVisit(t->uri,t->title==TR(tab_new)?L"":t->title)){SaveHistory();if(!WorkspaceParked())historyPage.Changed();}
     t->revealed=true;ApplyPages();if(t==Active())Update();
     HomeFocusOnReveal(t);
     return S_OK;
@@ -4524,7 +4549,7 @@ void OpenHeldTabs(bool fresh){
     for(size_t i=first;i<mine.size();++i){nextTabContainer=mine[i].container;NewTab(mine[i].uri,-1,mine[i].title);}   // each new tab shown in turn: the last one asked for stays in front
     if(!mine.empty())Log(L"TABS "+std::to_wstring(mine.size())+L" new tab(s) asked before the engine was ready: "+std::to_wstring(mine.size()-first)+L" opened now");
 }
-void CreateTab(std::wstring uri,int index,std::wstring title,const PopupHost::RequestPtr& popup){if(halted||!environment.p){if(popup)popups.Finish(popup,false);return;}const bool parked=WorkspaceParked(); /* a hidden profile's page opened a window: its tab, never the visible window's hover / toast */const int hermes=HermesOpening(popup);auto from=popup?TabBySerial(popup->opener):nullptr;const bool behind=hermes&&!(from&&from==Active()&&!HermesDrives(from)); /* a tab of Hermès opens behind; one the person opens from it, in front */if(pages.size()>=128){if(popup)popups.Finish(popup,false);if(parked||behind)Log(L"TABS limit reached in a hidden profile");else ShowTabLimitToast(uri);return;}if(!parked&&!behind){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=std::make_shared<Tab>();t->sandboxPending=sandboxNextTab&&IsSandboxUri(uri);t->container=privateWindow||hermes?0:popup?(from?from->container:0):nextTabContainer>=0?nextTabContainer:ActiveContainer();nextTabContainer=-1;if(t->container)containerOfSerial[t->serial]=t->container;if(IsSandboxUri(uri)&&!t->sandboxPending)uri.clear(); /* restored session or a page: never the sandbox */sandboxNextTab=false;t->uri=uri;t->home=uri.empty();t->everShown=t->home; /* a home tab shows something: never closed for a download */t->title=std::move(title);
+void CreateTab(std::wstring uri,int index,std::wstring title,const PopupHost::RequestPtr& popup){if(halted||!environment.p){if(popup)popups.Finish(popup,false);return;}const bool parked=WorkspaceParked(); /* a hidden profile's page opened a window: its tab, never the visible window's hover / toast */const int hermes=HermesOpening(popup);auto from=popup?TabBySerial(popup->opener):nullptr;const bool behind=hermes&&!(from&&from==Active()&&!HermesDrives(from)); /* a tab of Hermès opens behind; one the person opens from it, in front */if(pages.size()>=128){if(popup)popups.Finish(popup,false);if(parked||behind)Log(L"TABS limit reached in a hidden profile");else ShowTabLimitToast(uri);return;}if(!parked&&!behind){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=std::make_shared<Tab>();t->sandboxPending=sandboxNextTab&&IsSandboxUri(uri);t->container=privateWindow||hermes?0:popup?(from?from->container:0):nextTabContainer>=0?nextTabContainer:ActiveContainer();nextTabContainer=-1;if(t->container)containerOfSerial[t->serial]=t->container;if(InPrivateJar(t))privateJarUsed=true;if(IsSandboxUri(uri)&&!t->sandboxPending)uri.clear(); /* restored session or a page: never the sandbox */sandboxNextTab=false;t->uri=uri;t->home=uri.empty();t->everShown=t->home; /* a home tab shows something: never closed for a download */t->title=std::move(title);
     if(popup){t->home=false;t->blankIsHome=false;t->popupSetup=true;t->sizedPopup=popup->sized;t->sandboxPending=false;popup->target=t->serial;Workspace* owner=static_cast<Workspace*>(const_cast<void*>(popup->owner));const unsigned serial=t->serial;
         popup->dropTarget=[owner,serial]{if(halted||WorkspaceDead(owner))return;WorkspaceScope scope(owner);Defer([serial]{DropPopupTarget(serial);});};}
    if(hermes){t->hermesSpace=hermes;pages.push_back(t);HermesTabOpened(t);if(behind){if(!parked){chrome.animateTabLayout=true;Layout();}}else Select((int)pages.size()-1);StartTabEngine(t,uri,popup);return;}
@@ -4588,7 +4613,7 @@ void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const 
         HRESULT result=t->view->add_SourceChanged(source,&token);source->Release();if(!Check(result,L"add_SourceChanged"))return S_OK;
         auto history=Callback<ICoreWebView2HistoryChangedEventHandler,ICoreWebView2*,IUnknown*>([weak](ICoreWebView2*,IUnknown*)->HRESULT{auto tab=weak.lock();if(tab&&!tab->closed&&!halted&&tab==Active())Update();return S_OK;});
         result=t->view->add_HistoryChanged(history,&token);history->Release();if(!Check(result,L"add_HistoryChanged"))return S_OK;
-        auto title=Callback<ICoreWebView2DocumentTitleChangedEventHandler,ICoreWebView2*,IUnknown*>([weak](ICoreWebView2* v,IUnknown*)->HRESULT{if(halted)return S_OK;auto t=weak.lock();if(!t||t->closed)return S_OK;LPWSTR s=nullptr;if(Check(v->get_DocumentTitle(&s),L"get_DocumentTitle")&&s){t->title=s;CoTaskMemFree(s);if(!t->home&&t->https.shown.empty()&&t->errorPage.shown.empty()&&!IsSandboxUri(t->uri)&&::history.SetTitle(t->uri,t->title)){if(HistoryArchived())HistoryArchive::Queue().Title(dataDir,t->uri,t->title);SaveHistoryLater();if(!WorkspaceParked())historyPage.Changed();}if(t==Active())OfferStoreInstall(); /* the store names its extension late */}
+        auto title=Callback<ICoreWebView2DocumentTitleChangedEventHandler,ICoreWebView2*,IUnknown*>([weak](ICoreWebView2* v,IUnknown*)->HRESULT{if(halted)return S_OK;auto t=weak.lock();if(!t||t->closed)return S_OK;LPWSTR s=nullptr;if(Check(v->get_DocumentTitle(&s),L"get_DocumentTitle")&&s){t->title=s;CoTaskMemFree(s);if(!InPrivateJar(t)&&!t->home&&t->https.shown.empty()&&t->errorPage.shown.empty()&&!IsSandboxUri(t->uri)&&::history.SetTitle(t->uri,t->title)){if(HistoryArchived())HistoryArchive::Queue().Title(dataDir,t->uri,t->title);SaveHistoryLater();if(!WorkspaceParked())historyPage.Changed();}if(t==Active())OfferStoreInstall(); /* the store names its extension late */}
             /* PERF-07: only the active tab's title reaches the window title and the toolbar; another tab's only changes the strip */if(t==Active())Update();else if(!WorkspaceParked()){RefreshTools();InvalidateChrome();}SchedulePublishProfileWindow();return S_OK;});
         result=t->view->add_DocumentTitleChanged(title,&token);title->Release();if(!Check(result,L"add_DocumentTitleChanged"))return S_OK;
         auto nav=Callback<ICoreWebView2NavigationCompletedEventHandler,ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs* a)->HRESULT{return NavigationCompleted(weak.lock(),a);});
@@ -4631,16 +4656,16 @@ void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const 
         PageBaseColor(t,!popup&&uri.empty());   // before the first document (a new tab: Fae's night; a window.open target: white)
         Layout();if(!Check(c->put_IsVisible(FALSE),L"put_IsVisible initial"))return S_OK;t->placedVisible=0;
         if(popup){settle.armed=false;popups.Step(popup,true);return S_OK;}   // the engine navigates the target itself: never Navigate/NavigateToString here
-        if(t->container)ContainerReady(t,uri);else NavigateOrHold(t,uri);ApplyPages();return S_OK;   // its place beside the window, drawing (ContentArrived); held while the ad blocker is replaced (AdBlockHoldStart)
+        if(t->container&&!InPrivateJar(t))ContainerReady(t,uri);else NavigateOrHold(t,uri);ApplyPages();return S_OK;   // its place beside the window, drawing (ContentArrived); held while the ad blocker is replaced (AdBlockHoldStart)
     });
     if(popup){unownedCallbacks=false;PopupHost::Registry::Arm(popup,1);}   // the controller setup itself
     HRESULT hr=E_FAIL;ICoreWebView2Environment* creating=popup?PopupEnvironment(popup):environment.p;
     if(!creating){done->Release();if(popup)popups.Finish(popup,false);return;}
-    if(privateWindow){
+    if(privateWindow||InPrivateJar(t)){
         // InPrivate controller on a dedicated profile name: never the live profile under a private label.
         Com<ICoreWebView2Environment10> env10;Com<ICoreWebView2ControllerOptions> options;
         if(SUCCEEDED(creating->QueryInterface(IID_ICoreWebView2Environment10,(void**)&env10.p))&&env10.p&&SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&options.p))&&options.p
-           &&SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE))&&SUCCEEDED(options->put_ProfileName(PrivateProfileName)))
+           &&SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE))&&SUCCEEDED(options->put_ProfileName(privateWindow?PrivateProfileName:L"fae-private")))
             hr=env10->CreateCoreWebView2ControllerWithOptions(window,options.p,done);
         else{if(popup)popups.Finish(popup,false);Fail(L"InPrivate controller unavailable: no private window without it",E_NOINTERFACE);done->Release();return;}
     }else if(t->container){
@@ -5079,7 +5104,7 @@ void SavePageAsPdf(std::shared_ptr<Tab> tab){
         if(halted)return S_OK;
         DL::Item item;item.id=nextDownloadId++;item.path=path;item.uri=uri;item.started=started;item.state=DL::State::Completed;NativeChrome::Downloads::Announce::Started(item);   // said once: « <name>.pdf, Terminé »
         WIN32_FILE_ATTRIBUTE_DATA file{};if(GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&file))item.total=item.received=((std::int64_t)file.nFileSizeHigh<<32)|file.nFileSizeLow;
-        downloads.insert(downloads.begin(),item);SaveDownloads();Log(L"PDF saved "+DL::FileName(path));
+        if(!PrivateContext())downloads.insert(downloads.begin(),item);SaveDownloads();Log(L"PDF saved "+DL::FileName(path));
         if(DownloadsOpen())DownloadsChanged();else{DownloadToast(item.id);AnnounceDownloads();}
         return S_OK;});
     const HRESULT hr=view7->PrintToPdf(path.c_str(),nullptr,done);done->Release();
@@ -5473,7 +5498,7 @@ void ShowPageMenu(){
     // Keyboard focus goes back to the page the menu came from.
     if(auto tab=pending->tab.lock();tab&&!tab->closed&&tab->controller.p&&tab==Active())tab->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     // Our entries run once the engine has closed its menu (it got -1 for them).
-    if(auto tab=pending->tab.lock();tab&&!tab->closed){if(linkWindow){if(privateWindow)OpenPrivateWindow(pending->link);else OpenWindowWith({pending->link});}else if(choice==PageLinkTabItem){if(pages.size()>=128)ShowTabLimitToast(pending->link);else{const int previous=current;nextTabLabel=tab->label;NewTab(pending->link,current+1);nextTabLabel=-1;if(previous>=0&&previous<(int)pages.size())Select(previous);}}else if(choice==PagePrintItem)PrintPage(tab);else if(choice==PagePdfItem)SavePageAsPdf(tab);else if(choice==PageCaptureItem)CapturePage(tab);else if(choice==ToolCopyLink){if(CopyToClipboard(SharedLink(pending->link)))AnnounceCopied();}else if(RunLinkContainerMenu(choice,pending->link)){}else if(choice>=ToolTranslate)RunTool(choice);}
+    if(auto tab=pending->tab.lock();tab&&!tab->closed){if(linkWindow){if(privateWindow||InPrivateJar(tab))OpenPrivateWindow(pending->link);else OpenWindowWith({pending->link});}else if(choice==PageLinkTabItem){if(pages.size()>=128)ShowTabLimitToast(pending->link);else{const int previous=current;nextTabLabel=tab->label;NewTab(pending->link,current+1);nextTabLabel=-1;if(previous>=0&&previous<(int)pages.size())Select(previous);}}else if(choice==PagePrintItem)PrintPage(tab);else if(choice==PagePdfItem)SavePageAsPdf(tab);else if(choice==PageCaptureItem)CapturePage(tab);else if(choice==ToolCopyLink){if(CopyToClipboard(SharedLink(pending->link)))AnnounceCopied();}else if(RunLinkContainerMenu(choice,pending->link)){}else if(choice>=ToolTranslate)RunTool(choice);}
 }
 
 // ---- Bookmarks ----------------------------------------------------------------
@@ -7177,7 +7202,7 @@ void SidebarLift(){
 bool SidebarTearOff(POINT up){
     if(!chrome.sidebar||!tabDrag.tab||!tabDrag.active||tabDrag.chip||tabDrag.block.size()>1)return false;ClientToScreen(window,&up);RECT w;GetWindowRect(window,&w);if(PtInRect(&w,up))return false;
     auto t=tabDrag.tab;CancelTabDrag(true);
-    if(!t->home&&!t->uri.empty()&&pages.size()>1&&!privateWindow){if(splitAnim.returning)FinishSplitAnimation(); /* lifted onto the page first: the card leaves with the tab, no flight home */
+    if(!t->home&&!t->uri.empty()&&pages.size()>1&&!privateWindow&&!InPrivateJar(t)){if(splitAnim.returning)FinishSplitAnimation(); /* lifted onto the page first: the card leaves with the tab, no flight home */
         OpenWindowWith({t->uri},{t->container});CloseAt(TabIndexOf(t));Log(L"SIDEBAR tab moved to a new window");}
     return true;
 }
