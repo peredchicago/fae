@@ -214,9 +214,10 @@ std::vector<CM::Item> ContainerMenuRows(const std::shared_ptr<Tab>& tab){
 }
 bool RunContainerMenu(const std::shared_ptr<Tab>& tab,int chosen){
     if(chosen<ContainerNone||chosen>=ContainerPick+64)return false;
-    const int id=ContainerChosen(ContainerNone,chosen);if(id<0)return true;
-    const bool blank=tab->home||tab->uri.empty()||IsSandboxUri(tab->uri);const int at=TabIndexOf(tab);
-    OpenInContainer(blank?L"":tab->uri,id,at<0?-1:at+1);
+    const bool fresh=chosen==ContainerNew;const int id=ContainerChosen(ContainerNone,chosen);if(id<0)return true;
+    for(auto& t:SelectionOf(tab)){const bool blank=t->home||t->uri.empty()||IsSandboxUri(t->uri);const int at=TabIndexOf(t);
+        nextTabLabel=t->label;OpenInContainer(blank?L"":t->uri,id,at<0?-1:at+1);nextTabLabel=-1;}
+    if(fresh&&Active()&&Active()->container==id)RenameContainer(id,current);
     return true;
 }
 // Right click (or the Menu key) on « + ».
@@ -230,6 +231,6 @@ CM::Item LinkContainerRow(){
 bool RunLinkContainerMenu(int chosen,const std::wstring& link){
     if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+74)return false;
     const int id=ContainerChosen(ContainerLinkBase,chosen);if(id<0)return true;
-    const int previous=current;OpenInContainer(link,id,current+1);if(previous>=0&&previous<(int)pages.size())Select(previous);   // behind, as « nouvel onglet »
+    const int previous=current;nextTabLabel=Active()?Active()->label:0;OpenInContainer(link,id,current+1);nextTabLabel=-1;if(previous>=0&&previous<(int)pages.size())Select(previous);   // behind, as « nouvel onglet »
     return true;
 }
