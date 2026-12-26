@@ -360,7 +360,7 @@ void ImportFinished() {
     AskModal(std::move(r), nullptr, [](const MD::Result&) {});
     accessibility.Notify('S', (partial ? TR(import_partial_title) : TR(import_done_title)), L"Import");   // i18n-exempt: UIA activity id
 }
-void ShowImportDialog(bool keyboard) {
+void ShowImportDialog(bool keyboard, bool html) {
     if (smoke || privateWindow || importDialogOpen || importRunning) return;
     keyboardModality = keyboard;
     const std::vector<BI::Row> rows = BI::Catalog(ImportRegistered(), BI::Discover(ImportRoots()), OwnExecutable());
@@ -375,6 +375,7 @@ void ShowImportDialog(bool keyboard) {
         s.select.options.push_back(BI::RowLabel(r)); s.select.descriptions.push_back(BI::RowDetail(r)); s.select.disabled.push_back(!r.Available());
         s.select.images.push_back(ImportLogo(r)); s.select.icons.push_back(r.state == BI::RowState::Html ? L"file" : L"favicon");   // i18n-exempt: icon names
     }
+    if (html) for (std::size_t i = 0; i < rows.size(); ++i) if (rows[i].state == BI::RowState::Html) s.select.index = static_cast<int>(i);
     s.select.checks = [sources](int i) { return ImportChecks((*sources)[static_cast<std::size_t>(std::clamp(i, 0, static_cast<int>(sources->size()) - 1))]); };
     s.checks = ImportChecks((*sources)[static_cast<std::size_t>(s.select.index)]);
     s.buttons = {MD::Make(MD::CancelButton, TR(common_cancel), MD::Role::Secondary, false, true, false, L"DialogCancel"),
@@ -383,6 +384,22 @@ void ShowImportDialog(bool keyboard) {
     s.onButton = [sources, destination = ImportDestination::Now()](int id) { if (id == MD::AcceptButton) StartImport(*sources, destination); };
     importDialogOpen = true;
     AskModal(std::move(s), nullptr, [](const MD::Result&) { importDialogOpen = false; });
+}
+// Réglages › Favoris › « Exporter » : the whole tree as a Netscape bookmarks file, where the person says.
+void ExportBookmarks(bool keyboard) {
+    if (smoke || halted) return;
+    keyboardModality = keyboard;
+    IFileSaveDialog* dialog = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog))) || !dialog) { Log(L"EXPORT file picker unavailable"); return; }
+    const COMDLG_FILTERSPEC types[] = {{TR(import_pick_filter), L"*.html;*.htm"}};
+    dialog->SetFileTypes(1, types); dialog->SetDefaultExtension(L"html"); dialog->SetTitle(TR(export_pick_title)); dialog->SetFileName(L"bookmarks.html");
+    std::wstring chosen;
+    if (SUCCEEDED(dialog->Show(window))) { IShellItem* item = nullptr; PWSTR path = nullptr; if (SUCCEEDED(dialog->GetResult(&item)) && item && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) chosen = path; CoTaskMemFree(path); if (item) item->Release(); }
+    dialog->Release();
+    if (chosen.empty()) return;
+    const bool ok = ProfileStore::WriteAtomic(chosen, BI::ExportHtmlBookmarks(bookmarks));
+    Log(ok ? L"EXPORT bookmarks written" : L"EXPORT bookmarks NOT written");
+    ShowBookmarkNotice(ok ? TR(export_done) : TR(export_failed));
 }
 // A folder an import created: the folder map names that very folder (a validated candidate: same id, kind and time in
 // `s`). A folder merely inside an imported one is the person's, even empty (review 9ef33c5). Read-only; never a root.

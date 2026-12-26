@@ -68,10 +68,11 @@ enum Hit : int {
     FaeAutoUpdate = 7202, FaeCheckNow = 7203, FaeRestartHit = 7204,   // Fae itself
     ExtStoreHit = 77, ExtUnpackedHit = 78, ExtCrxHit = 79, ThemeHit = 99, ThemeResetHit = 808, ThemeFileHit = 809, DirectionHit = 810, ColorThemeHit = 815, ExtensionRowBase = 2100, ScriptRowBase = 2200,
     HermesBridgeHit = 812, AddressWidthHit = 813,
+    BookmarkFoldersHit = 7400, ImportHtmlHit = 7401, ExportBookmarksHit = 7402,   // Réglages › Favoris
     // The sections, the rows of the shortcuts, the options of the choices (16 each).
     SectionBase = 7300, ShortcutBase = 8000, OptionBase = 20000,
 };
-inline bool IsSectionHit(int hit) { return hit >= SectionBase && hit < SectionBase + 10; }
+inline bool IsSectionHit(int hit) { return hit >= SectionBase && hit < SectionBase + 11; }
 inline bool IsShortcutRow(int hit) { return hit >= ShortcutBase && hit < ShortcutBase + 200; }
 inline bool IsScriptRow(int hit) { return hit >= ScriptRowBase && hit < ScriptRowBase + 64; }
 inline bool IsField(int hit) { return hit == CustomSearchField || hit == HomepageField || hit == SearchField; }
@@ -173,9 +174,9 @@ inline constexpr Motion::Milliseconds select = Settle(.26f), toggle = Settle(.2f
 }
 
 // The sections (roots, in the head's order), then the pages a section opens.
-enum class View { Main, Display, Tabs, Privacy, Passwords, Downloads, Extensions, Performance, Hermes, Shortcuts,
+enum class View { Main, Display, Tabs, Bookmarks, Privacy, Passwords, Downloads, Extensions, Performance, Hermes, Shortcuts,
                   Engine, Sites, Site, Profiles, Profile, Emails, Zooms, AdSites };
-constexpr int SectionCount = 10;
+constexpr int SectionCount = 11;
 inline bool IsSection(View v) { return static_cast<int>(v) < SectionCount; }
 inline int SectionHit(View v) { return SectionBase + static_cast<int>(v); }
 inline View SectionOf(View v) {
@@ -191,6 +192,7 @@ inline bool TwoColumns(View v) { return v == View::Display || v == View::Tabs ||
 inline const wchar_t* Title(View v) {
     switch (v) {
     case View::Main: return TR(settings_general);
+    case View::Bookmarks: return TR(bookmarks_title);
     case View::Engine: return TR(settings_engine); case View::Tabs: return TR(settings_tabs); case View::Privacy: return TR(settings_privacy);
     case View::Passwords: return TR(settings_passwords);
     case View::Downloads: return TR(settings_downloads); case View::Display: return TR(settings_display); case View::Sites: return TR(settings_sites_use);
@@ -215,7 +217,7 @@ inline int Opener(View v) {
 inline const wchar_t* PresetLabel(BrowserSettings::Performance p) { return p == BrowserSettings::Performance::Plume ? TR(settings_plume) : p == BrowserSettings::Performance::Smooth ? TR(perf_smooth) : TR(perf_balanced); }
 
 // ---- Choices among a few: a segmented control (Kit), or the colours' tiles ----
-constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit, AddressWidthHit};
+constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit, AddressWidthHit, BookmarkFoldersHit};
 constexpr int OptionsEach = 16;
 inline int ChoiceNumber(int choice) { for (int i = 0; i < static_cast<int>(std::size(ChoiceHits)); ++i) if (ChoiceHits[i] == choice) return i; return -1; }
 inline int OptionHit(int choice, int k) { return OptionBase + ChoiceNumber(choice) * OptionsEach + k; }
@@ -237,6 +239,7 @@ inline std::vector<std::wstring> ChoiceOptions(int choice) {
     case Sleep: all(SleepCount, [](int i) { return SleepShort(SleepChoices[i]); }); break;
     case TabPositionHit: v = {TR(settings_tab_end), TR(settings_tab_next)}; break;
     case AddressWidthHit: v = {TR(settings_address_centered), TR(settings_address_full)}; break;
+    case BookmarkFoldersHit: v = {TR(settings_folders_list), TR(settings_folders_grid)}; break;
     case AutoplayHit: all(AutoplayCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Autoplay>(i)).label); }); break;
     case Tracking: all(TrackingCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Tracking>(i)).label); }); break;
     case AdBlockerHit: all(AdBlockerCount, [](int i) { return std::wstring(Info(static_cast<AdBlocker>(i)).label); }); break;
@@ -264,7 +267,7 @@ inline int ChoiceIndex(int choice, const BrowserSettings::State& s) {
     case ColorThemeHit: return s.colorTheme; case Sleep: return at(BrowserSettings::SleepChoices, s.sleepMinutes);
     case TabPositionHit: return static_cast<int>(s.tabPosition); case AutoplayHit: return static_cast<int>(s.autoplay); case Tracking: return static_cast<int>(s.tracking);
     case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s));
-    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; default: return -1;
+    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; case BookmarkFoldersHit: return s.bookmarkGrid ? 1 : 0; default: return -1;
     }
 }
 // What the one chosen does, said under the control where its name is not enough.
@@ -279,7 +282,7 @@ inline const wchar_t* ChoiceTitle(int choice) {
     case CatEngine: return TR(settings_engine); case HomePageHit: return TR(settings_homepage); case BookmarksBarHit: return TR(settings_bookmarks_bar); case Zoom: return TR(settings_page_size);
     case DirectionHit: return TR(settings_direction); case ColorThemeHit: return TR(settings_color); case Sleep: return TR(settings_sleep_after);
     case TabPositionHit: return TR(settings_new_tabs_open); case AutoplayHit: return TR(settings_autoplay_videos); case Tracking: return TR(settings_tracking);
-    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); case AddressWidthHit: return TR(settings_address_width); default: return L"";
+    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); case AddressWidthHit: return TR(settings_address_width); case BookmarkFoldersHit: return TR(settings_bookmark_folders); default: return L"";
     }
 }
 
@@ -476,7 +479,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         auto tiles = [&](int hit, bool beside) { const float h = choiceTitle + tile + tileName; auto* s = beside ? side(Kind::Tiles, hit, h, ChoiceTitle(hit)) : add(Kind::Tiles, hit, h + choiceAfter, ChoiceTitle(hit)); s->options = ChoiceOptions(hit); s->index = ChoiceIndex(hit, st); };
         if (split) side(Kind::Preview, None, previewHeight + 14);
         tiles(DirectionHit, false); tiles(ColorThemeHit, split);
-        choice(BookmarksBarHit); toggle(BookmarksRowHit, TR(settings_bookmarks_row)); choice(Zoom); choice(HomePageHit);
+        choice(Zoom); choice(HomePageHit);
         fieldAt(HomepageField, in.homeReveal);
         toggle(FocusModeHit, TR(settings_focus_mode));
         toggle(ReduceMotion, TR(settings_reduce_motion));
@@ -496,6 +499,10 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         toggle(CloseWithLastTab, TR(settings_close_with_last_tab));
         toggle(MuteBackground, TR(settings_mute_background));
         more([&] { auto* s = choice(AutoplayHit); (void)s; const auto f = noteOf(AutoplayHit, in.autoplayPending ? pendingNote(PendingValueKey) : std::vector<std::wstring>{}); if (f.h > .001f && !f.lines.empty()) { auto* n = note(f.lines); n->opacity = f.a; n->height *= f.h; y -= n->lines.size() * descriptionLine * (1 - f.h); } });
+    } else if (view == View::Bookmarks) {
+        choice(BookmarksBarHit); toggle(BookmarksRowHit, TR(settings_bookmarks_row)); choice(BookmarkFoldersHit);
+        if (in.importData) { add(Kind::Nav, ImportData, row, TR(settings_import_data)); add(Kind::Nav, ImportHtmlHit, row, TR(settings_import_html)); }
+        add(Kind::Nav, ExportBookmarksHit, row, TR(settings_export_bookmarks));
     } else if (view == View::Privacy) {
         choice(Tracking);
         toggle(AdBlock, TR(settings_ad_blocker));
@@ -720,8 +727,11 @@ inline const Searchable SearchIndex[] = {
     {Suggestions, {I::settings_suggestions}, {I::settings_general}, View::Main, {I::search_kw_suggestions}},
     {ImportData, {I::settings_import_data}, {I::settings_general}, View::Main, {I::search_kw_import_data}},
     {ColorThemeHit, {I::settings_color}, {I::settings_display}, View::Display, {I::search_kw_colors}},
-    {BookmarksBarHit, {I::settings_bookmarks_bar}, {I::settings_display}, View::Display, {I::search_kw_bookmarks_bar}},
-    {BookmarksRowHit, {I::settings_bookmarks_row}, {I::settings_display}, View::Display, {I::search_kw_bookmarks_bar}},
+    {BookmarksBarHit, {I::settings_bookmarks_bar}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {BookmarksRowHit, {I::settings_bookmarks_row}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {BookmarkFoldersHit, {I::settings_bookmark_folders}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {ImportHtmlHit, {I::settings_import_html}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_import_data}},
+    {ExportBookmarksHit, {I::settings_export_bookmarks}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
     {Zoom, {I::settings_page_size}, {I::settings_display}, View::Display, {I::search_kw_zoom}},
     {DirectionHit, {I::settings_direction}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {AddressWidthHit, {I::settings_address_width}, {I::settings_display}, View::Display, {I::search_kw_address_width}},
@@ -768,6 +778,7 @@ inline const Searchable SearchIndex[] = {
     {SectionBase + static_cast<int>(View::Main), {I::settings_general}, {I::settings_title}, View::Main, {I::settings_general}},
     {SectionBase + static_cast<int>(View::Display), {I::settings_display}, {I::settings_title}, View::Display, {I::settings_display}},
     {SectionBase + static_cast<int>(View::Tabs), {I::settings_tabs}, {I::settings_title}, View::Tabs, {I::settings_tabs}},
+    {SectionBase + static_cast<int>(View::Bookmarks), {I::bookmarks_title}, {I::settings_title}, View::Bookmarks, {I::bookmarks_title}},
     {SectionBase + static_cast<int>(View::Privacy), {I::settings_privacy}, {I::settings_title}, View::Privacy, {I::settings_privacy}},
     {SectionBase + static_cast<int>(View::Passwords), {I::settings_passwords}, {I::settings_title}, View::Passwords, {I::settings_passwords}},
     {SectionBase + static_cast<int>(View::Downloads), {I::settings_downloads}, {I::settings_title}, View::Downloads, {I::settings_downloads}},
@@ -797,7 +808,7 @@ struct Reach { bool importData = true, extensions = true, profiles = true, vault
 inline bool Reachable(const Searchable& e, const Reach& r) {
     if (!r.extensions && (e.view == View::Extensions || e.view == View::Hermes || e.hit == ThemeHit || e.hit == ThemeFileHit)) return false;
     switch (e.hit) {
-    case ImportData: return r.importData; case CatProfiles: return r.profiles; case ManagePasswords: return r.vault; case EmailsHit: return r.emails;
+    case ImportData: case ImportHtmlHit: return r.importData; case CatProfiles: return r.profiles; case ManagePasswords: return r.vault; case EmailsHit: return r.emails;
     case ImportPasswords: return r.vault && r.importPasswords; case DefaultMake: return r.defaultBrowser; case TasksHit: return r.memory;
     case FaeAutoUpdate: case FaeCheckNow: return r.faeUpdates; case ExtAutoUpdate: case ExtCheckNow: return r.updates; case ZoomsHit: return r.zooms; case AdSitesHit: return r.adSites; default: return true;
     }
@@ -841,6 +852,8 @@ public:
         std::function<std::wstring()> clearOnExitNote;               // « Effacer en quittant »: what it really deletes (depends on the vault)
         std::function<void(bool keyboard)> clearData;               // modal confirmation + clear; `keyboard`: how the row was activated (focus ring)
         std::function<void(bool keyboard)> importData;              // « Importer depuis un navigateur… » (src/browser-import.h); absent: no row
+        std::function<void(bool keyboard)> importHtml;              // Favoris: the same dialog, the HTML file preselected
+        std::function<void(bool keyboard)> exportBookmarks;         // Favoris: Netscape HTML file
         std::function<void(bool keyboard)> importPasswords;         // « Importer des mots de passe (.csv)… » (src/password-csv.h); absent: no row
         std::function<std::wstring()> version;                       // « 0.3.x · À jour »; empty or absent: no « À propos » row
         std::function<void(bool keyboard)> about;                   // « À propos de Fae »
@@ -1715,7 +1728,7 @@ private:
     }
     static const wchar_t* AutomationId(int hit) {
         switch (hit) {
-        case CatProfiles: return L"SettingsProfiles"; case ImportData: return L"SettingsImportData"; case ImportPasswords: return L"SettingsImportPasswords"; case DefaultMake: return L"SettingsDefaultBrowser";
+        case CatProfiles: return L"SettingsProfiles"; case ImportData: return L"SettingsImportData"; case ImportHtmlHit: return L"SettingsImportHtml"; case ExportBookmarksHit: return L"SettingsExportBookmarks"; case ImportPasswords: return L"SettingsImportPasswords"; case DefaultMake: return L"SettingsDefaultBrowser";
         case AboutVersion: return L"SettingsAbout"; case FaeCheckNow: return L"SettingsFaeCheck"; case FaeRestartHit: return L"SettingsFaeRestart"; case More: return L"SettingsMore"; case ProfileDelete: return L"ProfileDelete"; case ProfileClearData: return L"ProfileClearData"; case TasksHit: return L"SettingsTasks"; default: return L"";
         }
     }
@@ -1846,6 +1859,7 @@ private:
             break;
         }
         case BookmarksBarHit: state_->bookmarksBar = static_cast<BrowserSettings::BookmarksBar>(k); changed(Change::BookmarksBar); break;
+        case BookmarkFoldersHit: state_->bookmarkGrid = k == 1; changed(Change::BookmarksBar); break;
         case Zoom: state_->zoomPercent = ZoomChoices[k]; changed(Change::Zoom); break;
         case DirectionHit: SetLayout(*state_, k); changed(Change::UiDirection); break;
         case ColorThemeHit: state_->colorTheme = k; changed(Change::ColorTheme); break;
@@ -1996,6 +2010,8 @@ private:
         else if (hit == ClearData) { if (hooks_.clearData) Modal([&] { hooks_.clearData(keyboard); }); }
         else if (hit == ManagePasswords) { if (hooks_.managePasswords) Modal([&] { hooks_.managePasswords(keyboard); }); }
         else if (hit == ImportData) { if (hooks_.importData) Modal([&] { hooks_.importData(keyboard); }); }
+        else if (hit == ImportHtmlHit) { if (hooks_.importHtml) Modal([&] { hooks_.importHtml(keyboard); }); }
+        else if (hit == ExportBookmarksHit) { if (hooks_.exportBookmarks) Modal([&] { hooks_.exportBookmarks(keyboard); }); }
         else if (hit == ImportPasswords) { if (hooks_.importPasswords) Modal([&] { hooks_.importPasswords(keyboard); }); }
         else if (hit == DefaultMake) { if (hooks_.setDefaultBrowser) hooks_.setDefaultBrowser(); }
         else if (hit == EmailsStartEmpty) { if (hooks_.emailsStartEmpty) hooks_.emailsStartEmpty(); LoadEmails(); if (uia_.Listening()) uia_.ChildrenChanged(DrawerKey); RefreshTips(); Changed(); }

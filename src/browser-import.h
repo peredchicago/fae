@@ -879,6 +879,34 @@ inline Bookmarks_ ParseChromiumBookmarks(const std::string& bytes) {
 }
 
 // ---- HTML bookmark file (Netscape format) ----------------------------------------------------------------
+// The export: the bar and « other » marked as browsers mark them, so ParseHtmlBookmarks puts them back.
+inline std::string ExportHtmlBookmarks(const Bookmarks::Store& s) {
+    const auto escape = [](const std::wstring& w) {
+        std::wstring out;
+        for (std::size_t i = 0; i < w.size(); ++i) {
+            const wchar_t c = w[i];
+            if (c == L'&') out += L"&amp;"; else if (c == L'<') out += L"&lt;"; else if (c == L'>') out += L"&gt;"; else if (c == L'"') out += L"&quot;";
+            else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) { out += c; out += w[++i]; }
+            else if (c >= 0xD800 && c <= 0xDFFF) out += static_cast<wchar_t>(0xFFFD);   // a lone surrogate has no UTF-8 form
+            else out += c;
+        }
+        return NativeChrome::Downloads::ToUtf8(out);
+    };
+    std::string out = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n";
+    const std::function<void(Bookmarks::Id, std::size_t, const char*)> node = [&](Bookmarks::Id id, std::size_t depth, const char* mark) {
+        const Bookmarks::Node* n = s.Find(id); if (!n || depth > Bookmarks::Store::MaxDepth) return;
+        const std::string pad(depth * 4, ' '), date = std::to_string(n->added / 1000);
+        if (n->kind == Bookmarks::Kind::Folder) {
+            out += pad + "<DT><H3 ADD_DATE=\"" + date + "\"" + mark + ">" + escape(n->title) + "</H3>\n" + pad + "<DL><p>\n";
+            for (auto c : n->children) node(c, depth + 1, "");
+            out += pad + "</DL><p>\n";
+        } else if (Bookmarks::IsSeparator(*n)) out += pad + "<HR>\n";
+        else out += pad + "<DT><A HREF=\"" + escape(n->url) + "\" ADD_DATE=\"" + date + "\">" + escape(n->title) + "</A>\n";
+    };
+    node(Bookmarks::BarRoot, 1, " PERSONAL_TOOLBAR_FOLDER=\"true\"");
+    if (!s.Root(Bookmarks::OtherRoot).children.empty()) node(Bookmarks::OtherRoot, 1, " UNFILED_BOOKMARKS_FOLDER=\"true\"");
+    return out + "</DL><p>\n";
+}
 // A text tokenizer: tags and entities only, nothing is ever rendered or executed. Unknown tags are ignored.
 namespace Html {
 inline std::wstring Decode(const std::wstring& s) {

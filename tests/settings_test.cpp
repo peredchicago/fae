@@ -21,6 +21,7 @@ int main(){
     }
     // Address bar width: centred by default, full width survives a save.
     {assert(!State{}.addressFullWidth);State s;s.addressFullWidth=true;std::stringstream io;Write(io,s);assert(Read(io).addressFullWidth&&!(s==State{}));}
+    {State s;s.bookmarkGrid=true;std::stringstream io;Write(io,s);assert(Read(io).bookmarkGrid&&!State{}.bookmarkGrid);}
     {State s;s.bookmarksBarRow=true;std::stringstream io;Write(io,s);assert(Read(io).bookmarksBarRow&&!State{}.bookmarksBarRow);}
     {std::istringstream invalid("browser-settings 1\nbookmarks-bar=invalid\naccent=#XYZXYZ\n");assert(Read(invalid)==State{});}
     // « Position des onglets » (#127): En haut by default (new installs, files without the key); the three values round

@@ -206,6 +206,22 @@ int main(int argc, char** argv) {
             OK(MainProfile({found[1], other}, Browser::Chrome)->profile == L"Profile 5");
             Put(chrome + L"\\Local State", "{\"never\":\"read\"}");
         }
+        {   // export then import: folders, separators, escaped titles and addresses, an icon-only (U+200B) title
+            namespace BM = Bookmarks; BM::Store s;
+            const std::wstring title = L"A & <B> \"C\" &amp; é 😀", url = L"https://x.example/?a=1&b=\"<2>\"";
+            const auto f = s.AddFolder(BM::BarRoot, BM::End, L"Dossier </H3>", 5000);
+            s.Add(f, BM::End, title, url, 6000); s.Add(f, BM::End, L"", BM::SeparatorUrl, 0); s.AddFolder(f, BM::End, L"Vide", 0);
+            s.Add(BM::BarRoot, BM::End, L"\x200B", L"https://icon.example/", 0); s.Add(BM::OtherRoot, BM::End, L"Autre", L"https://o.example/", 0);
+            const auto r = ParseHtmlBookmarks(ExportHtmlBookmarks(s));
+            OK(r.failure == Failure::None && !r.ignored && r.roots.size() == 2);
+            const auto& bar = r.roots[0]; const auto& other = r.roots[1];
+            OK(RoleOf(bar.key) == RootRole::Bar && RoleOf(other.key) == RootRole::Other && bar.children.size() == 2 && other.children.size() == 1);
+            const auto& d = bar.children[0];
+            OK(d.folder && d.title == L"Dossier </H3>" && d.added == 5000 && d.children.size() == 3);
+            OK(d.children[0].title == title && d.children[0].url == url && d.children[0].added == 6000);
+            OK(d.children[1].url == BM::SeparatorUrl && d.children[2].folder && d.children[2].title == L"Vide");
+            OK(bar.children[1].title == L"\x200B" && other.children[0].url == L"https://o.example/");
+        }
         OK(Label(found[0]) == L"Chrome — profil principal" && Label(found[1]) == L"Chrome — Profile 2" && Label(found[2]) == L"Edge" && Label(found[3]) == L"Firefox");
         OK(FolderTitle(found[2]) == L"Importés de Edge" && FolderTitle(HtmlSource(L"x")) == L"Importés d'un fichier HTML");
         OK(Discover(Roots{work + L"\\nothing", L""}).empty());

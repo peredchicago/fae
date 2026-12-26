@@ -380,7 +380,7 @@ void ElementsTabChanged(); void ElementsTabClosed(const std::shared_ptr<Tab>& t)
 void ElementsDangerousDownload(int id,const std::wstring& path,const std::wstring& uri,COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason);
 void DownloadNavigationAsked(const std::shared_ptr<Tab>& t,const std::wstring& uri);
 void SyncRequestChip(); void ElementsNavigationStarting(const std::shared_ptr<Tab>& t); void VaultNavigationStarting(const std::shared_ptr<Tab>& t,std::uint64_t navigationId,const std::wstring& uri); void VaultNavigationCompleted(const std::shared_ptr<Tab>& t,std::uint64_t navigationId,bool ok); extern int vaultKeyPress; bool VaultKeyArmed(); extern ULONGLONG vaultKeyShownAt; void RequestChipActivated(); bool RequestChipOpen(); void ElementsNavigationCompleted(const std::shared_ptr<Tab>& t,bool ok);
-void OpenSandbox(std::shared_ptr<Tab> in=nullptr); void OpenFindBar(); bool InFullscreen(); void ToggleBrowserFullscreen(); void ShowTabLimitToast(const std::wstring& url=L""); int RestoreContainer(int id);void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options);void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers); void Defer(std::function<void()> job); void ShowImportDialog(bool keyboard); void ImportPasswordsCsv(bool keyboard);
+void OpenSandbox(std::shared_ptr<Tab> in=nullptr); void OpenFindBar(); bool InFullscreen(); void ToggleBrowserFullscreen(); void ShowTabLimitToast(const std::wstring& url=L""); int RestoreContainer(int id);void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options);void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers); void Defer(std::function<void()> job); void ShowImportDialog(bool keyboard,bool html=false); void ExportBookmarks(bool keyboard); void ImportPasswordsCsv(bool keyboard);
 void AskClearBrowsingData(bool demo=false,std::function<void(bool)> result=nullptr); bool CloseWindowAllowed(bool demo=false,std::function<void(bool)> result=nullptr);
 void ShowAboutDialog(); void ShowPrivateDialog(bool future=false); bool ElementSurfaceKey(UINT key,bool ctrl,bool alt,bool shift,int& cmd);
 void ElementsFrame(NativeChrome::Motion::Time now); NativeChrome::Motion::Wake ElementsNextWake(NativeChrome::Motion::Time now);
@@ -4008,6 +4008,8 @@ void CreateSettingsPanel(){
     hooks.profilesReadOnly=[]{return profileRegistry.readOnly;};
     hooks.managePasswords=[](bool keyboard){ShowVaultManager(keyboard);};
     if(!privateWindow)hooks.importData=[](bool keyboard){ShowImportDialog(keyboard);};   // a private window imports nothing into its profile
+    if(!privateWindow)hooks.importHtml=[](bool keyboard){ShowImportDialog(keyboard,true);};
+    hooks.exportBookmarks=[](bool keyboard){ExportBookmarks(keyboard);};
     if(!privateWindow)hooks.importPasswords=[](bool keyboard){ImportPasswordsCsv(keyboard);};   // src/password-csv.h; the row shows only while the vault is active
     // The Réglages card « Voulez-vous avoir Fae comme navigateur par défaut ? » (src/default-browser.h): offered while
     // Windows knows Fae (the installed copy registered it) and http / https do not open with it. « Fae par défaut »
@@ -5849,14 +5851,15 @@ enum MenuKind { MenuOpen=1, MenuOpenAll, MenuAddHere, MenuManage, MenuMoveTo, Me
 int MenuId(MenuKind k,BM::Id id){return (int)(((unsigned)k<<28)|(id&0x0FFFFFFF));}
 MenuKind MenuKindOf(int v){return (MenuKind)((unsigned)v>>28);}
 BM::Id MenuBookmark(int v){return (BM::Id)((unsigned)v&0x0FFFFFFF);}
-// A folder's contents: its sites and folders as tiles, four a line, then « Ouvrir les N » across the menu.
+// A folder's contents: a classic list (folders open to the side), or with « Grille » tiles, four a line.
+void AsBookmarkTile(CM::Item& item){if(settings.bookmarkGrid){item.shape=CM::Shape::Tile;item.columns=4;}}
 CM::Item BookmarkTile(const BM::Node& n,int depth);
 std::vector<CM::Item> BookmarkFolderItems(BM::Id folder,int depth=0){
     std::vector<CM::Item> items;const auto* f=bookmarks.Find(folder);if(!f)return items;
-    for(BM::Id id:f->children)if(const auto* n=bookmarks.Find(id)){auto item=BookmarkTile(*n,depth);item.shape=CM::Shape::Tile;item.columns=4;items.push_back(std::move(item));}
+    for(BM::Id id:f->children)if(const auto* n=bookmarks.Find(id)){auto item=BookmarkTile(*n,depth);AsBookmarkTile(item);items.push_back(std::move(item));}
     if(f->children.empty()){items.push_back(CM::Command(0,TR(bookmarks_menu_empty),L"",false));}
     auto t=Active();if(f->children.empty()&&t&&!t->home&&BM::Admissible(t->uri)){auto add=CM::Command(MenuId(MenuAddHere,folder),TR(bookmark_add_here));add.icon=L"star";items.push_back(add);}
-    if(const size_t links=bookmarks.CountLinks(folder)){auto all=CM::Command(MenuId(MenuOpenAll,folder),TRP(bookmark_open_all,links));all.shape=CM::Shape::Button;items.push_back(all);}
+    if(const size_t links=bookmarks.CountLinks(folder)){auto all=CM::Command(MenuId(MenuOpenAll,folder),TRP(bookmark_open_all,links));if(settings.bookmarkGrid)all.shape=CM::Shape::Button;else items.push_back(CM::Separator());items.push_back(all);}
     return items;
 }
 // A favourite or a folder (its own contents behind it) as a menu item.
@@ -5896,7 +5899,7 @@ void RunBookmarkMenu(const std::vector<CM::Item>& items,int region,bool keyboard
 }
 void OverflowMenu(bool keyboard){
     std::vector<CM::Item> items;const auto& bar=bookmarks.Root(BM::BarRoot).children;
-    for(size_t i=(size_t)chrome.band.visible;i<bar.size();++i)if(const auto* n=bookmarks.Find(bar[i])){auto item=BookmarkTile(*n,0);item.shape=CM::Shape::Tile;item.columns=4;items.push_back(std::move(item));}
+    for(size_t i=(size_t)chrome.band.visible;i<bar.size();++i)if(const auto* n=bookmarks.Find(bar[i])){auto item=BookmarkTile(*n,0);AsBookmarkTile(item);items.push_back(std::move(item));}
     if(!bookmarks.Root(BM::OtherRoot).children.empty()){if(!items.empty())items.push_back(CM::Separator());CM::Item other;other.id=MenuId(MenuOpen,BM::OtherRoot);other.label=TR(bookmarks_other_root);other.icon=L"folder-closed";other.children=BookmarkFolderItems(BM::OtherRoot,1);items.push_back(other);}
     if(!items.empty())items.push_back(CM::Separator());
     auto manage=CM::Command(MenuId(MenuManage,0),TR(bookmarks_manage),TR(key_ctrl_shift_o));manage.icon=L"signet";items.push_back(manage);
