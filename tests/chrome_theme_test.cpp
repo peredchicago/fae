@@ -73,6 +73,14 @@ int main() {
         const auto look = CT::Build(nullptr, nullptr, NoAverage);
         Check(look.live.ramp.empty() && look.frameImage.empty() && look.live.peach < 0, "nothing: Nuit violette as it is");
     }
+    {   // every radius name follows the theme's four; a number never rounds more than a sharpened theme
+        namespace R = NativeChrome::Design::Radius;
+        Check(R::Cap(8) == 8 && R::Cap(16, 40, 32) == 16 && R::button == 10, "Nuit violette: nothing capped");
+        R::control = R::field = R::panel = R::popup = 0;
+        Check(R::button == 0 && R::r8 == 0 && R::tab == 0 && R::page == 0 && R::r12 == 0 && R::surface == 0, "all at 0: every name is square");
+        Check(R::Cap(8) == 0 && R::Cap(8, 40, 24) == 0 && R::Cap(5, 10, 10) == 5, "a written radius is square, a circle stays a circle");
+        R::control = 10; R::field = 14; R::panel = R::popup = 12;
+    }
     std::filesystem::remove_all(folder, ec);
     std::printf(failures ? "%d of %d checks failed\n" : "all passed (%d checks)\n", failures ? failures : checks, checks);
     return failures ? 1 : 0;

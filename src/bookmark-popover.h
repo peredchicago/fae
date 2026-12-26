@@ -345,7 +345,7 @@ class Popover {
         // Hairline border (design #FFFFFF0F) on the rounded outline.
         const float px = t->GetSize().width / std::max(1.f, static_cast<float>(t->GetPixelSize().width));
         auto* b = chrome_.SolidBrush(); b->SetColor(Design::Tone(1, 15 / 255.f));
-        if (!NativeUI::EdgeByWindows()) t->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(px / 2, px / 2, Wide() - px / 2, h - px / 2), Layout::radius, Layout::radius), b, px);
+        if (!NativeUI::EdgeByWindows()) t->DrawRoundedRectangle(NativeUI::Rounded(D2D1::RectF(px / 2, px / 2, Wide() - px / 2, h - px / 2), NativeUI::PopupRadius(Layout::radius), NativeUI::PopupRadius(Layout::radius)), b, px);
         if (t->EndDraw() == D2DERR_RECREATE_TARGET) chrome_.RecreateTarget();
     }
     // ---- UI Automation: a named group (the window), its drawn buttons; the EDITs are named through `label`.

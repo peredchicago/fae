@@ -67,7 +67,7 @@ enum Hit : int {
     ExtAutoUpdate = 7200, ExtCheckNow = 7201,   // the store's extensions kept up to date
     FaeAutoUpdate = 7202, FaeCheckNow = 7203, FaeRestartHit = 7204,   // Fae itself
     ExtStoreHit = 77, ExtUnpackedHit = 78, ExtCrxHit = 79, ThemeHit = 99, ThemeResetHit = 808, ThemeFileHit = 809, DirectionHit = 810, ColorThemeHit = 815, ExtensionRowBase = 2100, ScriptRowBase = 2200,
-    HermesBridgeHit = 812,
+    HermesBridgeHit = 812, AddressWidthHit = 813,
     // The sections, the rows of the shortcuts, the options of the choices (16 each).
     SectionBase = 7300, ShortcutBase = 8000, OptionBase = 20000,
 };
@@ -215,7 +215,7 @@ inline int Opener(View v) {
 inline const wchar_t* PresetLabel(BrowserSettings::Performance p) { return p == BrowserSettings::Performance::Plume ? TR(settings_plume) : p == BrowserSettings::Performance::Smooth ? TR(perf_smooth) : TR(perf_balanced); }
 
 // ---- Choices among a few: a segmented control (Kit), or the colours' tiles ----
-constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit};
+constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit, AddressWidthHit};
 constexpr int OptionsEach = 16;
 inline int ChoiceNumber(int choice) { for (int i = 0; i < static_cast<int>(std::size(ChoiceHits)); ++i) if (ChoiceHits[i] == choice) return i; return -1; }
 inline int OptionHit(int choice, int k) { return OptionBase + ChoiceNumber(choice) * OptionsEach + k; }
@@ -236,6 +236,7 @@ inline std::vector<std::wstring> ChoiceOptions(int choice) {
     case ColorThemeHit: all(ColorThemeCount, [](int i) { return std::wstring(ColorThemeInfo(i).label); }); break;
     case Sleep: all(SleepCount, [](int i) { return SleepShort(SleepChoices[i]); }); break;
     case TabPositionHit: v = {TR(settings_tab_end), TR(settings_tab_next)}; break;
+    case AddressWidthHit: v = {TR(settings_address_centered), TR(settings_address_full)}; break;
     case AutoplayHit: all(AutoplayCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Autoplay>(i)).label); }); break;
     case Tracking: all(TrackingCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Tracking>(i)).label); }); break;
     case AdBlockerHit: all(AdBlockerCount, [](int i) { return std::wstring(Info(static_cast<AdBlocker>(i)).label); }); break;
@@ -262,7 +263,8 @@ inline int ChoiceIndex(int choice, const BrowserSettings::State& s) {
     case Zoom: return at(BrowserSettings::ZoomChoices, s.zoomPercent); case DirectionHit: return LayoutOf(s);
     case ColorThemeHit: return s.colorTheme; case Sleep: return at(BrowserSettings::SleepChoices, s.sleepMinutes);
     case TabPositionHit: return static_cast<int>(s.tabPosition); case AutoplayHit: return static_cast<int>(s.autoplay); case Tracking: return static_cast<int>(s.tracking);
-    case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s)); default: return -1;
+    case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s));
+    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; default: return -1;
     }
 }
 // What the one chosen does, said under the control where its name is not enough.
@@ -277,7 +279,7 @@ inline const wchar_t* ChoiceTitle(int choice) {
     case CatEngine: return TR(settings_engine); case HomePageHit: return TR(settings_homepage); case BookmarksBarHit: return TR(settings_bookmarks_bar); case Zoom: return TR(settings_page_size);
     case DirectionHit: return TR(settings_direction); case ColorThemeHit: return TR(settings_color); case Sleep: return TR(settings_sleep_after);
     case TabPositionHit: return TR(settings_new_tabs_open); case AutoplayHit: return TR(settings_autoplay_videos); case Tracking: return TR(settings_tracking);
-    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); default: return L"";
+    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); case AddressWidthHit: return TR(settings_address_width); default: return L"";
     }
 }
 
@@ -479,6 +481,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         toggle(FocusModeHit, TR(settings_focus_mode));
         toggle(ReduceMotion, TR(settings_reduce_motion));
         more([&] {
+            choice(AddressWidthHit);
             if (in.appearance) {   // the Chrome theme and the personalisation file (fae-theme.json)
                 add(Kind::Value, ThemeHit, row, TR(settings_theme), in.themeName.empty() ? std::wstring(TR(theme_night)) : in.themeName);
                 if (!in.themeName.empty()) add(Kind::Nav, ThemeResetHit, row, TR(settings_theme_reset));
@@ -720,6 +723,7 @@ inline const Searchable SearchIndex[] = {
     {BookmarksBarHit, {I::settings_bookmarks_bar}, {I::settings_display}, View::Display, {I::search_kw_bookmarks_bar}},
     {Zoom, {I::settings_page_size}, {I::settings_display}, View::Display, {I::search_kw_zoom}},
     {DirectionHit, {I::settings_direction}, {I::settings_display}, View::Display, {I::search_kw_direction}},
+    {AddressWidthHit, {I::settings_address_width}, {I::settings_display}, View::Display, {I::search_kw_address_width}},
     {HomePageHit, {I::settings_homepage}, {I::settings_display}, View::Display, {I::search_kw_homepage}},
     {FocusModeHit, {I::settings_focus_mode}, {I::settings_display}, View::Display, {I::search_kw_focus_mode}},
     {ReduceMotion, {I::settings_reduce_motion}, {I::settings_display}, View::Display, {I::search_kw_reduce_motion}},
@@ -1123,7 +1127,7 @@ private:
     }
     void Fill(Design::Box b, float radius, float r, float g, float bl, float a) {
         auto* brush = pc_->SolidBrush(); brush->SetColor(r == g && g == bl ? Design::Tone(r, a) : Design::Rgba{r, g, bl, a});   // a neutral level goes on the night ramp
-        pc_->RenderTarget()->FillRoundedRectangle(D2D1::RoundedRect({b.left, b.top, b.right, b.bottom}, radius, radius), brush);
+        pc_->RenderTarget()->FillRoundedRectangle(NativeUI::Rounded({b.left, b.top, b.right, b.bottom}, radius, radius), brush);
     }
     void White(Design::Box b, float radius, float a) { if (a > .001f) Fill(b, radius, 1, 1, 1, a); }
     static D2D1_RECT_F R(Design::Box b) { return {b.left, b.top, b.right, b.bottom}; }
@@ -1844,6 +1848,7 @@ private:
         case Zoom: state_->zoomPercent = ZoomChoices[k]; changed(Change::Zoom); break;
         case DirectionHit: SetLayout(*state_, k); changed(Change::UiDirection); break;
         case ColorThemeHit: state_->colorTheme = k; changed(Change::ColorTheme); break;
+        case AddressWidthHit: state_->addressFullWidth = k == 1; changed(Change::AddressWidth); break;
         case Sleep: state_->sleepMinutes = SleepChoices[k]; changed(Change::Sleep); break;
         case TabPositionHit: state_->tabPosition = static_cast<BrowserSettings::TabPosition>(k); changed(Change::TabPosition); break;
         case AutoplayHit: state_->autoplay = static_cast<BrowserSettings::Autoplay>(k); changed(Change::Autoplay); break;

@@ -45,9 +45,14 @@ inline constexpr float controlGap=xs, groupGap=md, tabGap=4;
 // 10 controls and rows, 14 fields and thumbnails, 14 floating surfaces, 10 the open tab and the page. Under 7 (key caps,
 // checks) the four corners are the same; a circle stays a circle.
 // Control / field / panel / popup can be changed at run time by fae-theme.json (« radius »).
-namespace Radius { inline float control=10, field=14, panel=12, popup=12; inline constexpr float inset=4, button=10;
-inline constexpr float r4=4, r8=10, r12=12, surface=14, tab=10, page=10, join=8, leafFrom=7;
-inline constexpr float Sharp(float round){return round;} }   // the four corners are the same
+namespace Radius { inline float control=10, field=14, panel=12, popup=12; inline constexpr float inset=4;
+// The other names follow the theme's four: a reference, never a copy.
+inline float &button=control, &r8=control, &tab=control, &page=control, &r12=panel, &surface=field;
+inline constexpr float r4=4, join=8, leafFrom=7;
+inline constexpr float Sharp(float round){return round;}   // the four corners are the same
+// A radius written as a number: never rounder than a theme that sharpened its corners (all four at 0: square). A circle
+// (`w`, `h` given) stays a circle. Nuit violette's own 14 caps nothing.
+inline float Cap(float r,float w=0,float h=0){if(w>0&&std::fabs(w-h)<1&&r>=h/2-1)return r;const float m=std::max({control,field,panel,popup});return m>=14?r:std::min(r,m);} }
 namespace Size {
 inline constexpr float control=32, compact=24, icon=16, windowIcon=10;
 inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.h): the bars and menus, the buttons
@@ -245,13 +250,13 @@ static_assert(Size::focusStroke==1,"focus stroke is the user-chosen 1 DIP");
 struct Box { float left, top, right, bottom; };
 // The page in the top bar's layout: it continues the piece down to 8 DIP from the window's edges, square at the top (the
 // bookmarks run into it), 10 at the two bottom corners. In fullscreen it covers the window.
-namespace Page { inline constexpr float inset=8, bottomLeft=Radius::page, bottomRight=Radius::page; }
+namespace Page { inline constexpr float inset=8; inline float &bottomLeft=Radius::page, &bottomRight=Radius::page; }
 namespace Viewport {
 inline constexpr float inset=Page::inset;
 inline Box Bounds(float width,float height,bool band=false){return {inset,Vertical::ContentTop(band),std::max(inset,width-inset),std::max(Vertical::ContentTop(band),height-inset)};}
 }
 // The piece: the open tab, the address row and the bookmarks drawn as one shape on the frame.
-namespace Piece { inline constexpr float left=Page::inset, radius=Radius::tab, join=Radius::join; }
+namespace Piece { inline constexpr float left=Page::inset, join=Radius::join; inline float &radius=Radius::tab; }
 // The navigation buttons: three ghosts, 32 DIP, 2 apart, on the row's surface (no plate, no separator).
 namespace Toolbar {
 inline float backLeft=16; inline constexpr float gap=2, toolWidth=34, toolsRight=11;   // the tools: 34 DIP, 2 apart, their last glyph 18 DIP from the edge
@@ -387,7 +392,7 @@ inline constexpr float tabMarkSize=19;   // on a home tab: its wings are as wide
 // ink. Plate = ink at 10 % rest, 16 % hover (120 ms), 22 % pressed or menu open (+ scale .96);
 // keyboard focus keeps 10 % and adds the 1 DIP white 50 % ring. Private windows keep the flower.
 namespace ProfileButton {
-inline constexpr float size=Size::control, radius=Radius::r8, glyph=Size::icon;
+inline constexpr float size=Size::control, glyph=Size::icon; inline float &radius=Radius::r8;
 inline constexpr float rest=.10f, hover=.16f, pressed=.22f, pressScale=.96f;
 inline Box Plate(){return Brand::Plate();}
 }
@@ -396,7 +401,7 @@ inline Box Plate(){return Brand::Plate();}
 // eye-slash bold 16 white, « Privée » Inter Display Medium 14/18 white. The label width is measured
 // (DirectWrite), never a constant; the chip is not interactive.
 namespace PrivateChip {
-inline constexpr float height=28, pad=10, iconGap=6, radius=Radius::r8;
+inline constexpr float height=28, pad=10, iconGap=6; inline float &radius=Radius::r8;
 inline constexpr float tintR=0xC9/255.f, tintG=0xB6/255.f, tintB=1, tintA=.16f;   // Nuit violette: the lavender (was the reference blue)
 inline const wchar_t* label() { return TR(chrome_private_chip); }   // « Privée » / « Private »
 inline constexpr const char* eyeSlash="fae:prive";

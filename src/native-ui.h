@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <vector>
+#include <d2d1.h>
 #include <string>
 #include <dwmapi.h>
 #include <commctrl.h>
@@ -421,6 +422,10 @@ inline void ConfigureFullClientFrame(HWND window){DWMNCRENDERINGPOLICY policy=DW
 // Windows 11 rounds a window itself: 8 DIP, antialiased, with its soft shadow. The browser window (no edge colour) and
 // every floating surface of ours (ConfigurePopup below) use it, so all of them share one corner.
 inline constexpr float windowCornerRadius=8,nativeCornerRadius=windowCornerRadius;
+// D2D1::RoundedRect under the theme's radii (Design::Radius::Cap).
+inline D2D1_ROUNDED_RECT Rounded(D2D1_RECT_F r,float rx,float ry){const float w=r.right-r.left,h=r.bottom-r.top;return D2D1::RoundedRect(r,NativeChrome::Design::Radius::Cap(rx,w,h),NativeChrome::Design::Radius::Cap(ry,w,h));}
+// A floating window's own corner and outline: never rounder than « radius.popup ».
+inline float PopupRadius(float r){return std::min(r,NativeChrome::Design::Radius::popup);}
 inline void RoundNatively(HWND window){if(!window)return;SetWindowRgn(window,nullptr,FALSE);const int round=2/*DWMWCP_ROUND*/;DwmSetWindowAttribute(window,33,&round,sizeof(round));const COLORREF none=0xFFFFFFFE;DwmSetWindowAttribute(window,34,&none,sizeof(none));}
 // Docked drawers (Réglages, Historique, Favoris, Téléchargements) slide without moving or re-cutting their window.
 // Moving a window and changing its region both reach the screen a composition after the frame presented with them
@@ -554,6 +559,7 @@ inline LRESULT CALLBACK Proc(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR
 inline void ConfigurePopup(HWND window,float radius=keepRegion){
     if(!window||!IsWindow(window))return;
     ShadowDetail::StripClass(window);ShadowDetail::StripFrame(window);
+    if(radius>0)radius=PopupRadius(radius);
     const bool native=ShadowDetail::Attributes(window,radius>0);if(native)ShadowDetail::edgeByWindows=true;
     auto* state=static_cast<ShadowDetail::State*>(GetPropW(window,ShadowDetail::stateProp));
     if(!state){
@@ -584,7 +590,7 @@ public:
     void Hide(){if(hwnd_&&IsWindow(hwnd_))DestroyWindow(hwnd_);hwnd_=nullptr;}
 };
 // Whether Windows draws the floating surfaces' edge: they then paint no hairline of their own.
-inline bool EdgeByWindows(){return ShadowDetail::edgeByWindows;}
+inline bool EdgeByWindows(){return ShadowDetail::edgeByWindows&&NativeChrome::Design::Radius::popup>0;}
 // Verification (tests/QA): rounded by Windows, and by nothing else (no region under it, no class shadow, no frame).
 inline bool RoundedByWindows(HWND window){
     if(!window||!IsWindow(window))return false;int corner=0;RECT box{};

@@ -432,7 +432,7 @@ private:
         if (FAILED(t->CreateBitmapBrush(bitmap, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), &brush)) || !brush) return;
         const auto size = bitmap->GetSize();
         brush->SetTransform(D2D1::Matrix3x2F::Scale((s.right - s.left) / std::max(1.f, size.width), (s.bottom - s.top) / std::max(1.f, size.height)) * D2D1::Matrix3x2F::Translation(s.left, s.top));
-        t->FillRoundedRectangle(D2D1::RoundedRect(s, radius, radius), brush); brush->Release();
+        t->FillRoundedRectangle(NativeUI::Rounded(s, radius, radius), brush); brush->Release();
     }
     // ---- paint helpers -------------------------------------------------------------------------------------
     bool Focused(int hit) const { return keyboard_ && focus_ == hit && (offscreenDpi_ || headless_ || GetFocus() == hwnd_); }
@@ -478,11 +478,11 @@ private:
                 const D2D1_RECT_F cb{r.right - Board::thumbBoxInset - Board::thumbBox, r.top + Board::thumbBoxInset, r.right - Board::thumbBoxInset, r.top + Board::thumbBoxInset + Board::thumbBox};
                 if (yes) { kit_.Fill(cb, Board::thumbBoxRadius, Design::Lavender()); kit_.DrawGlyph(Glyph::check, cb, Board::thumbGlyph, DialogKit::Rgb(Design::Palette::onLavender)); }
                 else { kit_.Fill(cb, Board::thumbBoxRadius, DialogKit::White(1)); auto* br = pc_->SolidBrush(); br->SetColor(D2D1::ColorF(0, 0, 0, 0x66 / 255.f)); const float h = Board::thumbBoxRing / 2;
-                       t->DrawRoundedRectangle(D2D1::RoundedRect({cb.left + h, cb.top + h, cb.right - h, cb.bottom - h}, Board::thumbBoxRadius - h, Board::thumbBoxRadius - h), br, Board::thumbBoxRing); }
+                       t->DrawRoundedRectangle(NativeUI::Rounded({cb.left + h, cb.top + h, cb.right - h, cb.bottom - h}, Board::thumbBoxRadius - h, Board::thumbBoxRadius - h), br, Board::thumbBoxRing); }
             });
             if (yes) {   // outline 2 px accent, 2 px away (CSS outline follows the radius: 2 + 2 + 2 outside)
                 auto* br = pc_->SolidBrush(); br->SetColor(Design::Lavender()); const float o = Board::thumbOffset + Board::thumbOutline / 2;
-                t->DrawRoundedRectangle(D2D1::RoundedRect({r.left - o, r.top - o, r.right + o, r.bottom + o}, Board::sheetRadius + o, Board::sheetRadius + o), br, Board::thumbOutline);
+                t->DrawRoundedRectangle(NativeUI::Rounded({r.left - o, r.top - o, r.right + o, r.bottom + o}, Board::sheetRadius + o, Board::sheetRadius + o), br, Board::thumbOutline);
             }
             if (Focused(GridStop) && page == gridFocus_) kit_.FocusFrame({r.left - Board::thumbOffset - Board::thumbOutline, r.top - Board::thumbOffset - Board::thumbOutline, r.right + Board::thumbOffset + Board::thumbOutline, r.bottom + Board::thumbOffset + Board::thumbOutline}, Design::Radius::control);   // not on the board
             Centred(std::to_wstring(page + 1), Board::thumbNumberStyle, (r.left + r.right) / 2, r.bottom + Board::thumbNumberGap, DialogKit::White(yes ? 1 : Board::label));

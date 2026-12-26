@@ -326,6 +326,7 @@ struct Input {
     float reserve = 0;            // an open drawer's column: the page stops `inset` before it
     bool reserveLeft = true;      // #143 (owner 2026-11-25): the drawer docks on the panel's side, against the column: the page starts `inset` after it
     float dockAt = -1;            // #143: the host's dock (DIP) when DrawerLayout::Side's other choices move it off the column's edge; -1 none
+    bool addressFullWidth = false;  // the compact bar's field takes the room up to the window buttons
     float panel = Complete::width; // the complete column's width (Resize: 220 .. 360)
     std::vector<int> groups;      // per tab, its split view group (0 = none): the top bar's Chrome::tabGroups
     bool hidden = false;          // Mode Focus: the column hides, the page takes the window (FocusSide)
@@ -590,7 +591,7 @@ inline Layout Compute(const Input& in) {
         L.reload = {L.forward.right + K::navGap, top, L.forward.right + K::navGap + Nav::button, top + Nav::button};
         L.navPlates = false;
         L.addressInColumn = false; L.addressPlate = false; L.addressFont = K::addressFont; L.addressGlyph = K::addressGlyph;
-        const float al = L.reload.right + K::navGap + K::addressLead, ar = std::max(al, std::min(al + K::addressW, L.minimize.left - Zone::buttonGap));
+        const float al = L.reload.right + K::navGap + K::addressLead, ar = std::max(al, std::min(in.addressFullWidth ? W : al + K::addressW, L.minimize.left - Zone::buttonGap));
         L.address = Centered((al + ar) / 2, L.bar / 2, ar - al, K::addressH);
         const float acy = L.bar / 2, g = K::addressGlyph;
         L.lock = Centered(al + K::addressPad + g / 2, acy, g, g);
