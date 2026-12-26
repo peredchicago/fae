@@ -315,7 +315,7 @@ struct ClosedTab { std::wstring uri,title; int index; unsigned long long closedA
 std::vector<ClosedTab> closedTabs; bool sessionReady=false;
 // Tab groups (src/groups-integration.h). `Tab::label` is the tab's group (0: none); not the split view's `group`.
 std::map<int,TabGroups::Info> tabGroups; int nextTabGroup=1;
-int nextTabLabel=-1;   // the next created tab's group (-1: from its neighbours, 0: none)
+int nextTabLabel=-1;   // the next created tab's group (-1 or 0: none)
 // Containers (src/containers.h, src/containers-integration.h). `Tab::container`: its cookie jar (0: the profile's own).
 int nextTabContainer=-1;   // the next created tab's container (-1: the tab on screen's, so what it opens stays in it)
 int ActiveContainer();unsigned ContainerRgb(int id);void ContainersAdBlockChanged();
@@ -4456,7 +4456,7 @@ HRESULT NewWindowRequested(const std::shared_ptr<Tab>& opener,ICoreWebView2NewWi
         Log(L"POPUP document made by the opener's own site (blob): admitted");}
     if(!opener||opener->closed||!environment.p)return S_OK;
     // The debug sandbox (an internal page) never gets a linked web window: its previous behaviour, an unlinked tab.
-    if(opener->sandbox||IsSandboxUri(opener->uri)){if(uri!=L"about:blank")NewTab(uri);Log(L"POPUP from the debug sandbox: unlinked tab");return S_OK;}
+    if(opener->sandbox||IsSandboxUri(opener->uri)){if(uri!=L"about:blank"){nextTabLabel=opener->label;NewTab(uri);nextTabLabel=-1;}Log(L"POPUP from the debug sandbox: unlinked tab");return S_OK;}
     if(userKnown&&!user&&!PopupsAreAllowed(OriginOf(opener->uri))){TabOpenRefused(opener,uri);return S_OK;}   // logged there (the first, then a count)
     if(pages.size()>=128){if(WorkspaceParked())Log(L"TABS limit reached in a hidden profile");else ShowTabLimitToast(uri);return S_OK;}
     ICoreWebView2Deferral* deferral=nullptr;if(FAILED(a->GetDeferral(&deferral))||!deferral){Log(L"POPUP refused: no deferral");return S_OK;}
@@ -4496,11 +4496,9 @@ void CreateTab(std::wstring uri,int index,std::wstring title,const PopupHost::Re
     if(popup){t->home=false;t->blankIsHome=false;t->popupSetup=true;t->sizedPopup=popup->sized;t->sandboxPending=false;popup->target=t->serial;Workspace* owner=static_cast<Workspace*>(const_cast<void*>(popup->owner));const unsigned serial=t->serial;
         popup->dropTarget=[owner,serial]{if(halted||WorkspaceDead(owner))return;WorkspaceScope scope(owner);Defer([serial]{DropPopupTarget(serial);});};}
    if(hermes){t->hermesSpace=hermes;pages.push_back(t);HermesTabOpened(t);if(behind){if(!parked){chrome.animateTabLayout=true;Layout();}}else Select((int)pages.size()-1);StartTabEngine(t,uri,popup);return;}
-   if(index<0)index=OwnCount();index=std::clamp(index,PinnedCount(),OwnCount());   /* never among the pinned tabs *//* Opening a tab (« + », Ctrl+T, a link or window.open to a new tab) blurs the page on screen out and the new tab in (tab timing); a switch between existing tabs stays immediate. Not inside a profile switch or a session restore (their own transition, keepContentTransition). */{const int left=index>0?pages[index-1]->label:0,right=index<(int)pages.size()?pages[index]->label:0;
+   if(index<0)index=OwnCount();index=std::clamp(index,PinnedCount(),OwnCount());   /* never among the pinned tabs *//* Opening a tab (« + », Ctrl+T, a link or window.open to a new tab) blurs the page on screen out and the new tab in (tab timing); a switch between existing tabs stays immediate. Not inside a profile switch or a session restore (their own transition, keepContentTransition). */{
      if(popup&&from&&tabGroups.count(from->label)){t->label=from->label;for(int i=0;i<OwnCount();++i)if(pages[i]->label==from->label)index=i+1;}
-     else if(nextTabLabel>=0)t->label=nextTabLabel;
-     else if(left&&left==right)t->label=left;
-     else if(current>=0&&current<(int)pages.size()&&index==current+1)t->label=pages[current]->label;
+     else if(nextTabLabel>=0)t->label=nextTabLabel;   // only an opener that says so joins a group: a bookmark, history or a new tab never does
      nextTabLabel=-1;if(tabGroups.count(t->label))tabGroups[t->label].collapsed=false;}
     const bool openTransition=!parked&&!keepContentTransition&&current>=0&&current<(int)pages.size()&&pages[current]&&!pages[current]->closed&&pages[current]->controller.p;if(openTransition)BeginContentTransition(ContentTransition::Kind::Tab); /* the outgoing page, captured before it is hidden */CancelTabDrag();pages.insert(pages.begin()+index,t);{KeepContentTransition keep;Select(index);}if(openTransition)RevealContentTransition();
     // « Mode Plume »: a restored tab other than the one shown keeps only its address, title and icon; its
@@ -5442,7 +5440,7 @@ void ShowPageMenu(){
     // Keyboard focus goes back to the page the menu came from.
     if(auto tab=pending->tab.lock();tab&&!tab->closed&&tab->controller.p&&tab==Active())tab->controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     // Our entries run once the engine has closed its menu (it got -1 for them).
-    if(auto tab=pending->tab.lock();tab&&!tab->closed){if(linkWindow){if(privateWindow)OpenPrivateWindow(pending->link);else OpenWindowWith({pending->link});}else if(choice==PageLinkTabItem){if(pages.size()>=128)ShowTabLimitToast(pending->link);else{const int previous=current;NewTab(pending->link,current+1);if(previous>=0&&previous<(int)pages.size())Select(previous);}}else if(choice==PagePrintItem)PrintPage(tab);else if(choice==PagePdfItem)SavePageAsPdf(tab);else if(choice==PageCaptureItem)CapturePage(tab);else if(choice==ToolCopyLink){if(CopyToClipboard(SharedLink(pending->link)))AnnounceCopied();}else if(RunLinkContainerMenu(choice,pending->link)){}else if(choice>=ToolTranslate)RunTool(choice);}
+    if(auto tab=pending->tab.lock();tab&&!tab->closed){if(linkWindow){if(privateWindow)OpenPrivateWindow(pending->link);else OpenWindowWith({pending->link});}else if(choice==PageLinkTabItem){if(pages.size()>=128)ShowTabLimitToast(pending->link);else{const int previous=current;nextTabLabel=tab->label;NewTab(pending->link,current+1);nextTabLabel=-1;if(previous>=0&&previous<(int)pages.size())Select(previous);}}else if(choice==PagePrintItem)PrintPage(tab);else if(choice==PagePdfItem)SavePageAsPdf(tab);else if(choice==PageCaptureItem)CapturePage(tab);else if(choice==ToolCopyLink){if(CopyToClipboard(SharedLink(pending->link)))AnnounceCopied();}else if(RunLinkContainerMenu(choice,pending->link)){}else if(choice>=ToolTranslate)RunTool(choice);}
 }
 
 // ---- Bookmarks ----------------------------------------------------------------
@@ -5830,7 +5828,7 @@ void OpenBookmarkUrl(const std::wstring& url,int mode){ // 0 here, 1 background 
     auto t=Active();
     if(mode==0&&t&&t->view.p){Navigate(t,url);FocusPage();return;}
     if(pages.size()>=128)return;
-    const int previous=current;NewTab(url,current+1);if(mode==1&&previous>=0&&previous<(int)pages.size())Select(previous);
+    const int previous=current;NewTab(url);if(mode==1&&previous>=0&&previous<(int)pages.size())Select(previous);
 }
 void OpenUrls(const std::vector<std::wstring>& urls);
 void OpenAllIn(BM::Id folder){
@@ -5840,7 +5838,7 @@ void OpenAllIn(BM::Id folder){
     OpenUrls(urls);
 }
 void OpenUrls(const std::vector<std::wstring>& urls){
-    const int previous=current;int at=current;for(auto& u:urls){if(pages.size()>=128)break;NewTab(u,++at);}
+    const int previous=current;for(auto& u:urls){if(pages.size()>=128)break;NewTab(u);}
     if(previous>=0&&previous<(int)pages.size())Select(previous);
     AnnounceBookmark(TRP(bookmark_opened_in_tabs,urls.size()));
 }
