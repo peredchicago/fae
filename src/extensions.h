@@ -138,9 +138,11 @@ void ShowExtensionToast(const std::wstring& message,const std::wstring& detail,b
 // ---- The popup (action.default_popup) -------------------------------------------------------------------------------
 struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};};
 ExtensionPopup extensionPopup;
+std::map<std::wstring,SIZE> extensionPopupSizes;   // a popup reopens at its last size, shown at once
+void ShowExtensionPopup(){auto& p=extensionPopup;if(!p.hwnd||IsWindowVisible(p.hwnd))return;ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);if(p.controller.p)p.controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}
 void CloseExtensionPopup(){
     auto& p=extensionPopup;++p.job;if(p.controller.p){p.controller->Close();p.controller.set(nullptr);}
-    if(p.hwnd){HWND h=p.hwnd;p.hwnd=nullptr;DestroyWindow(h);}p.wasActive=false;
+    if(p.hwnd){HWND h=p.hwnd;p.hwnd=nullptr;ShowWindow(h,SW_HIDE);DestroyWindow(h);}p.wasActive=false;
 }
 LRESULT CALLBACK ExtensionPopupProc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
@@ -167,12 +169,12 @@ void MeasureExtensionPopup(unsigned job){
     auto& p=extensionPopup;if(job!=p.job||!p.controller.p)return;Com<ICoreWebView2> view;if(FAILED(p.controller->get_CoreWebView2(&view.p))||!view.p)return;
     auto read=Callback<ICoreWebView2ExecuteScriptCompletedHandler,HRESULT,LPCWSTR>([job](HRESULT r,LPCWSTR json)->HRESULT{
         auto& p=extensionPopup;if(job!=p.job)return S_OK;int w=0,h=0;
-        if(SUCCEEDED(r)&&json&&swscanf(json,L"[%d,%d]",&w,&h)==2&&w>0&&h>0)PlaceExtensionPopup(w,h);
+        if(SUCCEEDED(r)&&json&&swscanf(json,L"[%d,%d]",&w,&h)==2&&w>0&&h>0){PlaceExtensionPopup(w,h);extensionPopupSizes[p.id]={w,h};ShowExtensionPopup();}
         if(++p.polls<12)DeferAfter(250,[job]{MeasureExtensionPopup(job);});return S_OK;});
     view->ExecuteScript(L"(()=>{const d=document.documentElement,b=document.body||d,s=d.style.width;d.style.width='max-content';const w=Math.max(d.getBoundingClientRect().width,b.scrollWidth);d.style.width=s;return [Math.ceil(w),Math.ceil(Math.max(d.scrollHeight,b.scrollHeight,b.offsetHeight))]})()",read);read->Release();
 }
 std::wstring PopupTabsShim(const std::wstring& pageUrl){
-    return L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
+    return L"" FAE_WINDOW_GUARD L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
            L"const pick=async q=>{const url=globalThis.__faeTab;if(!url||!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);"
            L"const me=chrome.windows?(await chrome.windows.getCurrent()).id:-1,r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;"
            L"const all=(await own(r)).filter(t=>t.windowId!==me),hit=all.filter(t=>t.url===url||t.pendingUrl===url);"
@@ -213,7 +215,8 @@ void OpenExtensionPopup(const UserExtension& e,RECT anchor){
         auto added=Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([job,url](HRESULT,LPCWSTR)->HRESULT{
             auto& p=extensionPopup;Com<ICoreWebView2> v;if(job==p.job&&p.controller.p&&SUCCEEDED(p.controller->get_CoreWebView2(&v.p))&&v.p)v->Navigate(url.c_str());return S_OK;});
         if(FAILED(view->AddScriptToExecuteOnDocumentCreated(PopupTabsShim(target).c_str(),added)))view->Navigate(url.c_str());added->Release();
-        ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);   // the page keeps the engine's focus until a click: « the last focused window's tab » stays the page's
+        if(const auto known=extensionPopupSizes.find(p.id);known!=extensionPopupSizes.end()){PlaceExtensionPopup(known->second.cx,known->second.cy);ShowExtensionPopup();}
+        else DeferAfter(600,[job=p.job]{if(job==extensionPopup.job)ShowExtensionPopup();});   // the page keeps the engine's focus until a click: « the last focused window's tab » stays the page's
         return S_OK;});
     if(FAILED(environment->CreateCoreWebView2Controller(p.hwnd,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
     Log(L"EXTENSIONS popup "+e.id);

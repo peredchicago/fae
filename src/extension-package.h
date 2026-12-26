@@ -224,7 +224,12 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
 // WebView2 gives every tab an engine window of its own: in a service worker, « the active tab of the current window » is
 // the first tab ever opened (measured, engine 159). The worker is started through a file of ours that points that query
 // at the tab last shown. Any doubt: the package stays as it came.
-inline constexpr const char* WorkerTabs=R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T),mine='chrome-extension://'+chrome.runtime.id+'/';
+// An extension that closes a window holding a web tab takes the whole engine down (engine 159): only windows of its
+// own pages may be removed.
+#define FAE_WINDOW_GUARD "(()=>{const W=globalThis.chrome&&chrome.windows;if(!W||!W.remove)return;const rm=W.remove.bind(W),mine='chrome-extension://'+chrome.runtime.id+'/';" \
+    "W.remove=(id,cb)=>{const p=W.get(id,{populate:true}).then(w=>(w.tabs||[]).every(t=>(t.url||t.pendingUrl||'').startsWith(mine))?rm(id):undefined);" \
+    "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p}})();\n"
+inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T),mine='chrome-extension://'+chrome.runtime.id+'/';
 const pick=async q=>{if(!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);
 const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;
 const all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
