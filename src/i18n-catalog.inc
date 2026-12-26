@@ -170,6 +170,7 @@ I18N(settings_address_width, L"Largeur de la barre d'adresse", L"Address bar wid
 I18N(settings_address_centered, L"Centrée", L"Centered")
 I18N(settings_address_full, L"Toute la largeur", L"Full width")
 I18N(settings_bookmarks_row, L"Favoris en rangée avec les onglets sur le côté", L"Bookmarks in a row with side tabs")
+I18N(settings_side_toolbar, L"Barre d’outils en rangée avec les onglets sur le côté", L"Toolbar in a row with side tabs")
 I18N(bookmark_separator, L"Séparateur", L"Separator")
 I18N(bookmark_add_separator, L"Ajouter un séparateur", L"Add separator")
 I18N(bookmark_separator_added, L"Séparateur ajouté", L"Separator added")

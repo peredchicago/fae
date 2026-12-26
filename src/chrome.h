@@ -135,8 +135,8 @@ public:
     // down to the chrome's lower edge (the page covers what lies below).
     D2D1_RECT_F RegionRect(int id)const{for(auto& r:regions)if(r.id==id)return r.rect;return {};}
     // The arrow's own box in the downloads button (the top bar's grows with « 66 % »).
-    D2D1_RECT_F DownloadGlyph(D2D1_RECT_F b)const{if(!sidebar)b.right=b.left+Design::Toolbar::toolWidth;return b;}
-    D2D1_RECT_F DownloadIconDirty()const{const auto b=DownloadGlyph(RegionRect('D'));const float cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2,r=DownloadIcon::Ripple::reach*Design::Size::glyphSmall/256+1;return {cx-r,cy-r,cx+r,sidebar?cy+r:std::min(cy+r,ContentTop())};}
+    D2D1_RECT_F DownloadGlyph(D2D1_RECT_F b)const{if(InBar())b.right=b.left+Design::Toolbar::toolWidth;return b;}
+    D2D1_RECT_F DownloadIconDirty()const{const auto b=DownloadGlyph(RegionRect('D'));const float cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2,r=DownloadIcon::Ripple::reach*Design::Size::glyphSmall/256+1;return {cx-r,cy-r,cx+r,InBar()?std::min(cy+r,ContentTop()):cy+r};}
     // Audio button (left of History, only while a site has made sound): icon-only frames.
     bool audioShown=false;   // tooltip resolved at use (TR(chrome_tip_audio)): `chrome` is a global built before the language is pinned
     Audio::IconModel audioIcon;
@@ -325,9 +325,9 @@ public:
         if(style.focus)FocusRing(box,style.radius);
         const float size=style.iconSize*Motion::PressScale(state.press,motion&&motion->ReducedMotion(),!state.disabled);
         const float white=style.iconOpacity;const auto rest=Design::Hex(Design::Palette::IconInk());   // the toolbar's one ink, like its neighbours
-        const D2D1_COLOR_F ink=D2D1::ColorF(rest.r+(accent.r-rest.r)*music,rest.g+(accent.g-rest.g)*music,rest.b+(accent.b-rest.b)*music,(white+(1-white)*music)*(sidebar?pose.presence:1.f));
+        const D2D1_COLOR_F ink=D2D1::ColorF(rest.r+(accent.r-rest.r)*music,rest.g+(accent.g-rest.g)*music,rest.b+(accent.b-rest.b)*music,(white+(1-white)*music)*(!InBar()?pose.presence:1.f));
         if(pose.frame>=0&&DrawAudioFrame(pose.frame,box,size*.9f,ink))return;
-        Icon(L"son",box,size,sidebar?pose.presence:style.iconOpacity);
+        Icon(L"son",box,size,!InBar()?pose.presence:style.iconOpacity);
     }
     // The audio button alone, for a paint asked for nothing else (its meter: 14 frames a second as long as music plays). The
     // whole chrome was laid out and drawn again for each of them: 6 to 16 % of a core, measured. Only where one
@@ -337,7 +337,7 @@ public:
            ||(sidebar&&(sidebarOverlay||sideHidden||sideMorphing||sidebarPopover||!sidePopLeaving.box.Empty()))||downloadIcon.At(now).ripple>=0)return false;
         const auto box=RegionRect('V'),area=AudioIconDirty();const float px=96.f/dpi;
         if(box.right<=box.left||dirty.left<area.left-px||dirty.top<area.top-px||dirty.right>area.right+px||dirty.bottom>area.bottom+px)return false;
-        auto v=motion?motion->Visual('V',now):Motion::InteractionVisual{hover=='V'?1.f:0.f,0};if(!sidebar&&latched=='V')v.hover=1;
+        auto v=motion?motion->Visual('V',now):Motion::InteractionVisual{hover=='V'?1.f:0.f,0};if(InBar()&&latched=='V')v.hover=1;
         target->BeginDraw();target->PushAxisAlignedClip(dirty,D2D1_ANTIALIAS_MODE_ALIASED);target->Clear(Design::Tone(sidebar?Design::Surface::canvas:Design::BarSurface()));
         DrawAudioButton(box,{v.hover,v.press,false,focus=='V'},now);
         target->PopAxisAlignedClip();if(target->EndDraw()==D2DERR_RECREATE_TARGET)RecreateTarget();return true;
@@ -1141,6 +1141,10 @@ public:
     // Side tabs with the « row » setting: the bar lies above the page as in the top layout, the column has no grid.
     bool bandRow=false;
     bool RowWanted()const{return sidebar&&bandRow&&bandShown;}
+    // Side tabs with « side-toolbar »: the top bar's own buttons and field in the window bar (not in Mode Focus).
+    bool sideToolbar=false;
+    bool ToolbarRow()const{return sidebar&&sideToolbar&&!sideHidden&&!contentOnly;}
+    bool InBar()const{return !sidebar||ToolbarRow();}
     float SideRow()const{return RowWanted()&&!sideHidden&&!contentOnly?Design::Vertical::bandExtra:0.f;}
     bool BandInRow()const{return !sidebar||SideRow()>0;}
     float BandLeft()const{return SideRow()>0?SidebarZoneLeft():0.f;}
@@ -1750,7 +1754,7 @@ public:
     Sidebar::Input SideInput(Sidebar::Mode m,int count,float zoneLeft=-1,bool compactZone=false)const{Sidebar::Input in;in.mode=m;in.zoneLeft=zoneLeft;in.width=width;in.height=height;
         if(compactZone){in.zoneSet=true;in.zoneMode=Sidebar::Mode::Compact;}
         if(!labels.empty()){in.groupFirst.assign(std::max(0,count),0);in.groupHidden.assign(std::max(0,count),0);for(int i=0;i<count;++i){in.groupFirst[i]=GroupFirst(i);in.groupHidden[i]=GroupFolded(i);}}
-        in.grid=bandShown&&SideRow()<=0;in.row=SideRow();in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.pinned=std::min(pinnedTabs,count);in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;in.addressFullWidth=addressFullWidth;return in;}
+        in.grid=bandShown&&SideRow()<=0;in.row=SideRow();in.toolbar=sideToolbar;in.bookmarks=(int)bandItems.size();in.gridOpen=sidebarGridOpen;in.gridScroll=sidebarGridScroll;in.tabs=count;in.pinned=std::min(pinnedTabs,count);in.tools=(int)std::max<size_t>(1,sideTools.size());in.scroll=sidebarScroll;in.foldRows=sideFoldRows;in.band=annotationBand;in.reserve=sidebarReserve;in.dockAt=sidebarDockAt;in.hidden=sideHidden;in.top=sideHidden?std::max(0.f,annotationBand):0.f;in.panel=sidebarWidth;in.groups=tabGroups;in.addressFullWidth=addressFullWidth;return in;}
     // Visible bookmark tiles of the column (index i = bandItems[i]): complete, the grid's at its scroll; compact, the first
     // four (five when they all fit).
     int SideBookmarkTiles(const Sidebar::Layout& L)const{if(L.emptyGrid)return 0;if(L.mode==Sidebar::Mode::Complete)return (int)L.grid.tiles.size();return L.more?(int)L.tiles.size()-1:(int)L.tiles.size();}
@@ -1779,10 +1783,11 @@ public:
         // Column (the one over the page first: it wins the hit test where it covers the compact column).
         brandTip=profileButton.shown?(profileButton.privateWindow?std::wstring(TR(chrome_tip_private_window)):TRF(chrome_tip_profile,profileButton.name)):TRF(chrome_tip_tab_list,std::to_wstring(count));
         regions.push_back({900,R(C.profile),brandTip.c_str()});
-        if(full){regions.push_back({'B',R(C.back),TR(chrome_tip_back)});regions.push_back({'F',R(C.forward),TR(chrome_tip_forward)});regions.push_back({'R',R(C.reload),navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload)});}
+        if(full&&!ToolbarRow()){regions.push_back({'B',R(C.back),TR(chrome_tip_back)});regions.push_back({'F',R(C.forward),TR(chrome_tip_forward)});regions.push_back({'R',R(C.reload),navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload)});}
         regions.push_back({SidebarToggleId,R(C.toggle),sidebarMode==SB::Mode::Complete&&!sidebarOverlay?TR(sidebar_tip_collapse):TR(sidebar_tip_expand)});
         const auto& A=C.addressInColumn?C:side;   // the field: in the column (complete or over the page), else the window bar
-        if(!C.addressInColumn){regions.push_back({'B',R(side.back),TR(chrome_tip_back)});regions.push_back({'F',R(side.forward),TR(chrome_tip_forward)});regions.push_back({'R',R(side.reload),navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload)});}
+        if(ToolbarRow()){BuildToolbarRow(selected);}
+        else{if(!C.addressInColumn){regions.push_back({'B',R(side.back),TR(chrome_tip_back)});regions.push_back({'F',R(side.forward),TR(chrome_tip_forward)});regions.push_back({'R',R(side.reload),navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload)});}
         UseAddress(A);
         indicator=IndicatorBox();if(indicator.right>indicator.left)regions.push_back({'I',indicator,address.tip(),false});
         request=RequestBox();if(request.right>request.left&&requestLive)regions.push_back({'Q',request,requestTip.c_str()});   // QA Fenêtres 24: a Tab stop
@@ -1793,6 +1798,7 @@ public:
             const float split=(A.copy.right+A.star.left)/2;
             regions.push_back({'C',{split-Design::Size::compact,cy-h,split,cy+h},TR(chrome_tip_copy_link)});
             regions.push_back({'K',{split,cy-h,split+Design::Size::compact,cy+h},starred?TR(chrome_tip_edit_bookmark):TR(chrome_tip_add_bookmark)});}
+        }
         // Pinned tiles, above the bookmarks (and before them for the keyboard).
         for(int i=0;i<C.pinned;++i)regions.push_back({TabBase+i,R(C.tabs[i]),tips[i].c_str()});
         // Bookmarks grid B (the band's items, ids and tips; BandRect reads the tiles): the complete grid's tiles clipped to its
@@ -2049,9 +2055,9 @@ public:
         // Top: profile, fold button (+ Back / Forward / Reload in the complete column).
         {const auto plate=overlay?R(L.profile):Morph(900,L.profile,now);profileRest=L.profilePlate?Design::ProfileButton::rest:0;DrawProfileButton(hover,focus,now,&plate);profileRest=Design::ProfileButton::rest;}
         {const auto tg=overlay?R(L.toggle):Morph(SidebarToggleId,L.toggle,now);const float hv=Hovered(SidebarToggleId,hover,now);if(hv>0)White(tg,Design::Radius::control,K::toolHover*hv);if(focus==SidebarToggleId)FocusRing(tg,Design::Radius::control);SideGlyph(SB::Glyph::fold,tg,Design::Size::icon,K::foldGlyph);}   /* #6: 50 % like Back / Forward / Reload */
-        if(full)for(int id:{'B','F','R'}){const auto& b=id=='B'?L.back:id=='F'?L.forward:L.reload;PaintSideButton(id,overlay?R(b):Morph(id,b,now),hover,focus,now);}
+        if(full&&L.addressInColumn)for(int id:{'B','F','R'}){const auto& b=id=='B'?L.back:id=='F'?L.forward:L.reload;PaintSideButton(id,overlay?R(b):Morph(id,b,now),hover,focus,now);}
         // Address in the column.
-        if(full)PaintSideAddress(L,editing,hover,focus,now,labels);
+        if(full&&L.addressInColumn)PaintSideAddress(L,editing,hover,focus,now,labels);
         PaintEssentials(L,selected,hover,focus,now);
         // Grid B.
         PaintSideGrid(L,hover,focus,now,labels);
@@ -2331,7 +2337,8 @@ public:
         if(sideHidden){DrawSplitBars(hover,focus,now);if(sideShown)PaintSideColumn(side,titles,selected,editing,hover,focus,now,true);
             PaintSidePopover(hover,focus,now);DrawChatFrame();DrawSplit();return;}   // Mode Focus (src/sidebar.h FocusSide)
         // Window bar: compact navigation + address (02), window buttons.
-        if(!side.addressInColumn){for(int id:{'B','F','R'}){const auto& b=id=='B'?side.back:id=='F'?side.forward:side.reload;PaintSideButton(id,Morph(id,b,now),sidebarOverlay?0:hover,sidebarOverlay?0:focus,now,1,side.navPlates);}PaintSideAddress(side,editing&&!sidebarOverlay,hover,focus,now,1);}
+        if(ToolbarRow())PaintToolbarRow(editing,hover,focus,now);
+        else if(!side.addressInColumn){for(int id:{'B','F','R'}){const auto& b=id=='B'?side.back:id=='F'?side.forward:side.reload;PaintSideButton(id,Morph(id,b,now),sidebarOverlay?0:hover,sidebarOverlay?0:focus,now,1,side.navPlates);}PaintSideAddress(side,editing&&!sidebarOverlay,hover,focus,now,1);}
         if(glideButtons<0)for(int id:{'m','M','X'})DrawWindowGlyph(id,id=='m'?R(side.minimize):id=='M'?R(side.maximize):R(side.close),hover,focus,now);
         // Under the page windows: the canvas around the page's rounded corners is the window's own. The docked column's paint
         // stops at the page's edge (Sidebar::Complete::minimumLayout): laid out wider than shown (it folds / unfolds) or its
@@ -2358,19 +2365,51 @@ public:
     float ToolsRight()const{return Design::kUiDirection==Design::UiDirection::Frameless?width-WindowButtons-Design::Space::md:width-Design::Toolbar::toolsRight;}
     // The field, always centred on the window: as wide as both sides allow, 760 at most. In a very narrow window it takes
     // what is left between the navigation and the tools.
-    D2D1_RECT_F AddressBox()const{namespace T=Design::Toolbar;namespace V=Design::Vertical;const float l=T::AddressLeft(),r=toolsLeft-Design::Space::groupGap;
+    D2D1_RECT_F AddressBox()const{namespace V=Design::Vertical;return AddressBoxAt(Design::Toolbar::AddressLeft(),V::fieldTop,V::fieldBottom,Design::kUiDirection==Design::UiDirection::Frameless);}
+    D2D1_RECT_F AddressBoxAt(float l,float top,float bottom,bool oneRow)const{namespace T=Design::Toolbar;const float r=toolsLeft-Design::Space::groupGap;
         // Full width; the single row (Frameless) keeps its own: its tabs need the room.
-        if(addressFullWidth&&Design::kUiDirection!=Design::UiDirection::Frameless)return {l,V::fieldTop,std::max(l+120,r),V::fieldBottom};
-        if(Design::kUiDirection==Design::UiDirection::Frameless)return {l,V::fieldTop,l+std::clamp(std::round(width*.3f),180.f,width<1440?360.f:640.f),V::fieldBottom};
+        if(addressFullWidth&&!oneRow)return {l,top,std::max(l+120,r),bottom};
+        if(oneRow)return {l,top,l+std::clamp(std::round(width*.3f),180.f,width<1440?360.f:640.f),bottom};
         const float c=width/2,half=std::min(T::addressMax/2,std::min(c-l,r-c));
-        if(half>=140)return {std::ceil(c-half),V::fieldTop,std::floor(c+half),V::fieldBottom};
-        return {l,V::fieldTop,std::max(l+120,r),V::fieldBottom};}
+        if(half>=140)return {std::ceil(c-half),top,std::floor(c+half),bottom};
+        return {l,top,std::max(l+120,r),bottom};}
+    // The top bar's controls from `left`: navigation, the field, the tools (the side layouts' toolbar row too).
+    void BuildBar(int selected,float left,float y,D2D1_RECT_F field,bool oneRow){namespace T=Design::Toolbar;constexpr float B=Design::Size::control;const float pill=HermesPillWidth();
+        {float x=left;auto nav=[&](int id,const wchar_t* tip){regions.push_back({id,{x,y,x+B,y+B},tip});x+=B+T::gap;};nav('B',TR(chrome_tip_back));nav('F',TR(chrome_tip_forward));nav('R',navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload));}
+        bar=field;const bool copyFits=bar.right-bar.left>=220;const float copyRoom=copyFits?34.f:8.f;   // a very narrow field keeps its room for the site (Copy stays in its menu)
+        edit={bar.left+Design::Address::textInset,bar.top,bar.right-copyRoom,bar.bottom};addressTab=selected;
+        // The field's one action, Copy, at its right end; the star is a tool. The zoom of the site before it.
+        float fieldRight=bar.right-copyRoom;const float fieldMid=AddressCenter();
+        if(!zoomText.empty()&&!addressEditing){using P=ZoomPillLayout;const float w=std::ceil(TextWidth(zoomText,P::textSize,false,true))+2*P::pad;
+            const D2D1_RECT_F pill{fieldRight-w,fieldMid-12,fieldRight,fieldMid+12};regions.push_back({ZoomPillId,pill,TR(chrome_tip_zoom_reset)});fieldRight=pill.left-P::gap;}
+        addressTextRight=fieldRight-4;addressShift=0;request=RequestBox();
+        if(!addressEditing&&!oneRow){   // the glyph and the text, as one, in the middle
+            const float first=bar.left+addressSlotInset+(addressSlotSize-addressGlyph)/2,end=AddressTextStart()+AddressTextWidth();
+            addressShift=std::max(0.f,std::round(std::min((bar.left+bar.right-first-end)/2,addressTextRight-end-1)));}
+        indicator=IndicatorBox();if(indicator.right>indicator.left)regions.push_back({'I',indicator,address.tip(),false});
+        // B03 (vault, review §5), #121 C: the key pill right after the padlock, only when the host says so.
+        {const auto pill=VaultPillBox();if(pill.right>pill.left)regions.push_back({VaultKeyId,pill,TR(chrome_tip_fill_password)});}
+        request=RequestBox();if(request.right>request.left&&requestLive)regions.push_back({'Q',request,requestTip.c_str()});
+        regions.push_back({'L',{bar.left,bar.top,fieldRight,bar.bottom},TR(chrome_tip_address)});
+        if(copyFits)regions.push_back({'C',{bar.right-30,fieldMid-12,bar.right-6,fieldMid+12},TR(chrome_tip_copy_link)});
+        {float tx=toolsLeft;if(pill>0){regions.push_back({HermesPillId,{tx,y,tx+pill,y+B},TR(chrome_tip_hermes)});tx+=pill+Design::Space::groupGap;}for(int id:Tools()){const float w=ToolWidth(id);regions.push_back({id,{tx,y,tx+w,y+B},ToolTip(id)});tx+=w+T::gap;}}
+    }
+    void ResetBarAddress(){addressHostOnly=false;addressGlyphOpacity=Design::Text::label;addressFont=Design::Type::address.size;addressGlyph=Design::Size::icon;addressTextInset=Design::Address::textInset;addressSlotInset=Design::Address::slotInset;addressSlotSize=Design::Address::slot;}
+    // « side-toolbar »: the same controls in the window bar, from the column's edge to the window buttons.
+    size_t barFirst=0,barLast=0;
+    void BuildToolbarRow(int selected){constexpr float B=Design::Size::control,field=32;ResetBarAddress();sideChip=false;
+        if(addressFadeSurface!=Design::Surface::piece){addressFadeSurface=Design::Surface::piece;DropAddressFade();}
+        const float pill=HermesPillWidth(),left=side.zone.left+Design::Space::groupGap,top=(side.bar-field)/2;
+        toolsLeft=side.minimize.left-Design::Space::groupGap-ToolsWidth()-(pill>0?pill+Design::Space::groupGap:0);
+        const float after=left+3*B+2*Design::Toolbar::gap+Design::Space::groupGap;
+        barFirst=regions.size();BuildBar(selected,left,(side.bar-B)/2,AddressBoxAt(after,top,top+field,false),false);barLast=regions.size();
+    }
     void Build(int count,int selected,const std::vector<std::wstring>* titles=nullptr,Motion::Time now=Motion::Now()){regions.clear();tips.clear();if(contentOnly)return;
         if(!sidebar){sideChip=false;addressTextRight=1e9f;}
         if(!sidebar&&addressFadeSurface!=Design::FieldSurface()){addressFadeSurface=Design::FieldSurface();DropAddressFade();}   // the top bar's field
         if(sidebar){BuildSidebar(count,selected,titles,now);PushSplitBars();return;}
         PlaceBand();
-        addressHostOnly=false;addressGlyphOpacity=Design::Text::label;addressFont=Design::Type::address.size;addressGlyph=Design::Size::icon;addressTextInset=Design::Address::textInset;addressSlotInset=Design::Address::slotInset;addressSlotSize=Design::Address::slot;
+        ResetBarAddress();
         namespace TS=Design::TabStrip;
         // Private window or another profile: reserve the chip and its gap before any tab computation (capacity,
         // scroll, drag, hit tests and focus all go through TS::Left()).
@@ -2407,25 +2446,7 @@ public:
         namespace V=Design::Vertical;namespace T=Design::Toolbar;constexpr float B=Design::Size::control;
         {const float x=viewRight+Design::Space::controlGap,y=(TS::top+TS::bottom)/2-B/2;regions.push_back({'T',{x,y,x+B,y+B},TR(chrome_tip_new_tab)});}
         regions.push_back({'m',WindowButton(0,width),TR(chrome_tip_minimize)});regions.push_back({'M',WindowButton(1,width),TR(chrome_tip_maximize)});regions.push_back({'X',WindowButton(2,width),TR(chrome_tip_close_window)});
-        const float y=V::controlTop;
-        regions.push_back({'B',{T::backLeft,y,T::BackRight(),y+B},TR(chrome_tip_back)});regions.push_back({'F',{T::ForwardLeft(),y,T::ForwardRight(),y+B},TR(chrome_tip_forward)});regions.push_back({'R',{T::ReloadLeft(),y,T::ReloadRight(),y+B},navigationLoading?TR(chrome_tip_stop):TR(chrome_tip_reload)});
-        bar=AddressBox();const bool copyFits=bar.right-bar.left>=220;const float copyRoom=copyFits?34.f:8.f;   // a very narrow field keeps its room for the site (Copy stays in its menu)
-        edit={bar.left+Design::Address::textInset,bar.top,bar.right-copyRoom,bar.bottom};addressTab=selected;
-        // The field's one action, Copy, at its right end; the star is a tool. The zoom of the site before it.
-        float fieldRight=bar.right-copyRoom;const float fieldMid=AddressCenter();
-        if(!zoomText.empty()&&!addressEditing){using P=ZoomPillLayout;const float w=std::ceil(TextWidth(zoomText,P::textSize,false,true))+2*P::pad;
-            const D2D1_RECT_F pill{fieldRight-w,fieldMid-12,fieldRight,fieldMid+12};regions.push_back({ZoomPillId,pill,TR(chrome_tip_zoom_reset)});fieldRight=pill.left-P::gap;}
-        addressTextRight=fieldRight-4;addressShift=0;request=RequestBox();
-        if(!addressEditing&&Design::kUiDirection!=Design::UiDirection::Frameless){   // the glyph and the text, as one, in the middle
-            const float first=bar.left+addressSlotInset+(addressSlotSize-addressGlyph)/2,end=AddressTextStart()+AddressTextWidth();
-            addressShift=std::max(0.f,std::round(std::min((bar.left+bar.right-first-end)/2,addressTextRight-end-1)));}
-        indicator=IndicatorBox();if(indicator.right>indicator.left)regions.push_back({'I',indicator,address.tip(),false});
-        // B03 (vault, review §5), #121 C: the key pill right after the padlock, only when the host says so.
-        {const auto pill=VaultPillBox();if(pill.right>pill.left)regions.push_back({VaultKeyId,pill,TR(chrome_tip_fill_password)});}
-        request=RequestBox();if(request.right>request.left&&requestLive)regions.push_back({'Q',request,requestTip.c_str()});
-        regions.push_back({'L',{bar.left,bar.top,fieldRight,bar.bottom},TR(chrome_tip_address)});
-        if(copyFits)regions.push_back({'C',{bar.right-30,fieldMid-12,bar.right-6,fieldMid+12},TR(chrome_tip_copy_link)});
-        {float tx=toolsLeft;if(pill>0){regions.push_back({HermesPillId,{tx,y,tx+pill,y+B},TR(chrome_tip_hermes)});tx+=pill+Design::Space::groupGap;}for(int id:Tools()){const float w=ToolWidth(id);regions.push_back({id,{tx,y,tx+w,y+B},ToolTip(id)});tx+=w+T::gap;}}
+        BuildBar(selected,Design::Toolbar::backLeft,V::controlTop,AddressBox(),Design::kUiDirection==Design::UiDirection::Frameless);
         BuildBand();PushSplitBars();
     }
     std::vector<int> FocusOrder()const{std::set<int> closes;for(auto& region:regions)if(IsClose(region.id))closes.insert(region.id);std::vector<int> order;for(auto& region:regions){if(IsClose(region.id)||!region.focusable)continue;if(IsBookmark(region.id)||region.id=='O'){if(region.id!=BandStop())continue;}if(Enabled(region.id))order.push_back(region.id);if(IsTab(region.id)){int close=CloseBase+TabIndex(region.id);if(closes.count(close)&&Enabled(close))order.push_back(close);}}return order;}
@@ -2665,30 +2686,21 @@ public:
     }
     // The tab row, the toolbar and the band in chrome-local DIP (`dirty` too). `lowerEdge`: the normal chrome's hairline
     // and split canvas under it (the floating panel has neither: DrawSplit runs on the canvas before the panel).
-    void DrawChrome(const std::vector<std::wstring>& titles,int selected,bool editing,int hover,int focus,const D2D1_RECT_F* dirty,Motion::Time now,bool lowerEdge){
-        // Classic: the address and the bookmarks are one piece with the open tab (a Chrome theme's picture shows a little through it).
-        if(Design::BarSurface()!=Design::Surface::canvas){brush->SetColor(Design::Tone(Design::BarSurface(),themeFrameImage.empty()||!lowerEdge?1.f:.92f));
-            FillPiece(width-Design::Piece::left,lowerEdge?ContentTop():Design::Vertical::ContentTop(bandShown),!lowerEdge);}
-        Round(bar,Design::Radius::field,Design::FieldSurface());DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
-        if(!editing)DrawAddress(editing,hover=='I');   // under the key, the zoom and Copy
-        // Skip controls wholly outside the dirty rectangle (4 DIP margin covers focus rings).
-        auto visible=[&](D2D1_RECT_F b){return !dirty||(b.right+4>dirty->left&&b.left-4<dirty->right&&b.bottom+4>dirty->top&&b.top-4<dirty->bottom);};
-        DrawTabs(titles,selected,hover,focus,visible,now);
-        for(auto& r:regions){int id=r.id;auto box=r.rect;if(IsClose(id)||IsTab(id)||!visible(box))continue;
-            if(glideButtons>=0&&(id=='m'||id=='M'||id=='X'))continue;   // « Onglets » 20: they glide (DrawGlideButtons)
-            if(id==PrivateChipId){if(privateChip)DrawPrivateChip();else DrawProfileButton(hover,focus,now,&box,PrivateChipId);continue;}
-            if(id==HermesPillId){DrawHermesPill(box,motion?motion->Visual(id,now).hover:(hover==id?1.f:0.f),focus==id);continue;}
-            if(id==VaultKeyId){DrawVaultKey(box,motion?motion->Visual(id,now).hover:(hover==id?1.f:0.f),focus==VaultKeyId);continue;}
-            if(id==ZoomPillId){DrawZoomPill(box,motion?motion->Visual(id,now).hover:(hover==id?1.f:0.f),focus==ZoomPillId);continue;}
-            if(id==900){DrawBrand(hover,focus,now);continue;}if(id=='L'||id=='I'||id=='Q')continue;
+    void DrawBarRegion(int id,D2D1_RECT_F box,int hover,int focus,Motion::Time now){
+            if(glideButtons>=0&&(id=='m'||id=='M'||id=='X'))return;   // « Onglets » 20: they glide (DrawGlideButtons)
+            if(id==PrivateChipId){if(privateChip)DrawPrivateChip();else DrawProfileButton(hover,focus,now,&box,PrivateChipId);return;}
+            if(id==HermesPillId){DrawHermesPill(box,motion?motion->Visual(id,now).hover:(hover==id?1.f:0.f),focus==id);return;}
+            if(id==VaultKeyId){DrawVaultKey(box,motion?motion->Visual(id,now).hover:(hover==id?1.f:0.f),focus==VaultKeyId);return;}
+            if(id==ZoomPillId){DrawZoomPill(box,motion?motion->Visual(id,now).hover:(hover==id?1.f:0.f),focus==ZoomPillId);return;}
+            if(id==900){DrawBrand(hover,focus,now);return;}if(id=='L'||id=='I'||id=='Q')return;
             auto interaction=motion?motion->Visual(id,now):Motion::InteractionVisual{hover==id?1.f:0.f,0};if(id==latched)interaction.hover=1;
-            if(id=='V'){DrawAudioButton(box,{interaction.hover,interaction.press,false,focus==id},now);continue;}
-            if(id==ExtensionsMenuId||IsExtensionButton(id)){DrawExtensionButton(id,box,{interaction.hover,interaction.press,false,focus==id});continue;}
-            if(id==PlumeButtonId){DrawPlumeButton(box,{interaction.hover,interaction.press,false,focus==id},now);continue;}
-            if(id=='N'){if(paintAnnotate)paintAnnotate(target,factory,brush,box,interaction,focus==id);continue;}
+            if(id=='V'){DrawAudioButton(box,{interaction.hover,interaction.press,false,focus==id},now);return;}
+            if(id==ExtensionsMenuId||IsExtensionButton(id)){DrawExtensionButton(id,box,{interaction.hover,interaction.press,false,focus==id});return;}
+            if(id==PlumeButtonId){DrawPlumeButton(box,{interaction.hover,interaction.press,false,focus==id},now);return;}
+            if(id=='N'){if(paintAnnotate)paintAnnotate(target,factory,brush,box,interaction,focus==id);return;}
             const wchar_t* icon=nullptr;switch(id){case 'T':icon=L"plus";break;case 'm':icon=L"minimize";break;case 'M':icon=L"maximize";break;case 'X':icon=L"close";break;case 'B':icon=L"back";break;case 'F':icon=L"forward";break;case 'R':icon=navigationLoading?L"tab-close":L"reload";break;case 'C':icon=L"copy";break;case 'K':icon=starred?L"star-fill":L"star";break;case 'Y':icon=L"history";break;case 'D':icon=L"downloads";break;case 'P':icon=L"private";break;case 'S':icon=L"settings";break;}
             // At rest the field shows the site alone: Copy comes with the pointer or the focus on the field.
-            float shown=1;if(id=='C'&&!lottie.CopyActive(now)){auto lit=[&](int k){return motion?motion->Visual(k,now).hover:(hover==k?1.f:0.f);};shown=focus=='L'||focus=='C'?1.f:std::max({lit('L'),lit('C'),lit('I'),motion?motion->copy.Visual(now).opacity:0.f});if(shown<=.01f)continue;}
+            float shown=1;if(id=='C'&&!lottie.CopyActive(now)){auto lit=[&](int k){return motion?motion->Visual(k,now).hover:(hover==k?1.f:0.f);};shown=focus=='L'||focus=='C'?1.f:std::max({lit('L'),lit('C'),lit('I'),motion?motion->copy.Visual(now).opacity:0.f});if(shown<=.01f)return;}
             if(icon){auto variant=VariantFor(id);Design::ButtonState state{interaction.hover,interaction.press,!Enabled(id),focus==id};
                 if((id=='C'||id=='R')&&motion){
                     auto style=Design::Resolve(variant,state,Under(id));if(style.fill){Round(box,style.radius,style.surface);if(variant==Design::ButtonVariant::Embedded)DrawLoading(box);}if(style.focus)FocusRing(box,style.radius);
@@ -2720,8 +2732,24 @@ public:
                 else if(id=='K'&&starred&&!state.disabled){auto style=Design::Resolve(variant,state,Under(id));if(style.fill)Round(box,style.radius,style.surface);if(style.focus)FocusRing(box,style.radius);TintedIcon(icon,box,style.iconSize*Motion::PressScale(state.press,motion&&motion->ReducedMotion(),true),Design::Lavender());}   // bookmarked: the filled star, lavender
                 else DrawButton(icon,box,variant,state,Under(id));
                 }
-
-        }
+    }
+    // « side-toolbar »: the field, then the buttons BuildToolbarRow placed.
+    void PaintToolbarRow(bool editing,int hover,int focus,Motion::Time now){
+        Round(bar,Design::Radius::field,Design::Surface::piece);DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
+        if(!editing)DrawAddress(editing,hover=='I');
+        for(size_t i=barFirst;i<barLast&&i<regions.size();++i)DrawBarRegion(regions[i].id,regions[i].rect,hover,focus,now);
+        if(editing)DrawAddress(editing,hover=='I');
+    }
+    void DrawChrome(const std::vector<std::wstring>& titles,int selected,bool editing,int hover,int focus,const D2D1_RECT_F* dirty,Motion::Time now,bool lowerEdge){
+        // Classic: the address and the bookmarks are one piece with the open tab (a Chrome theme's picture shows a little through it).
+        if(Design::BarSurface()!=Design::Surface::canvas){brush->SetColor(Design::Tone(Design::BarSurface(),themeFrameImage.empty()||!lowerEdge?1.f:.92f));
+            FillPiece(width-Design::Piece::left,lowerEdge?ContentTop():Design::Vertical::ContentTop(bandShown),!lowerEdge);}
+        Round(bar,Design::Radius::field,Design::FieldSurface());DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
+        if(!editing)DrawAddress(editing,hover=='I');   // under the key, the zoom and Copy
+        // Skip controls wholly outside the dirty rectangle (4 DIP margin covers focus rings).
+        auto visible=[&](D2D1_RECT_F b){return !dirty||(b.right+4>dirty->left&&b.left-4<dirty->right&&b.bottom+4>dirty->top&&b.top-4<dirty->bottom);};
+        DrawTabs(titles,selected,hover,focus,visible,now);
+        for(auto& r:regions){if(IsClose(r.id)||IsTab(r.id)||!visible(r.rect))continue;DrawBarRegion(r.id,r.rect,hover,focus,now);}
         // Fades follow the presented strip (scroll/visible width may be gliding).
         if(tabFrame.scroll>.5f)DrawFade(strip.ViewLeft(),strip.ViewLeft()+Design::TabStrip::fade);
         if(tabFrame.scroll<tabFrame.content-tabFrame.view-.5f)DrawFade(ShownViewRight(),ShownViewRight()-Design::TabStrip::fade);

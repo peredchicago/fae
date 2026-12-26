@@ -434,7 +434,7 @@ void ApplyLook(){
     namespace Dz=NativeChrome::Design;
     const auto look=ChromeTheme::Build(themeActive?&activeTheme:nullptr,userLookActive?&userLook:nullptr,AverageImage);
     Dz::Palette::Current()=look.live;chrome.themeFrameImage=look.frameImage;
-    Dz::Radius::control=look.radius[0];Dz::Radius::field=look.radius[1];Dz::Radius::panel=look.radius[2];Dz::Radius::popup=look.radius[3];
+    Dz::Radius::control=look.radius[0];Dz::Radius::field=look.radius[1];Dz::Radius::panel=look.radius[2];Dz::Radius::popup=look.radius[3];Dz::Size::PinSize(look.pinned);
     if(Dz::FontFamily()!=look.fontFamily||Dz::FontScale()!=look.fontScale){Dz::FontFamily()=look.fontFamily;Dz::FontScale()=look.fontScale;++Dz::FontGeneration();}
     if(look.live.peach>=0){Dz::Accent::Set((unsigned long)look.live.peach);Dz::Accent::SetInk((unsigned long)look.live.peach);lookAccent=true;}
     else if(lookAccent){Dz::Accent::Set(settings.accent);Dz::Accent::SetInk(settings.accent);lookAccent=false;}

@@ -5573,7 +5573,7 @@ std::wstring FolderSummary(BM::Id id){const auto* n=bookmarks.Find(id);size_t it
 // The star, the band and the chrome height follow the store and the active page.
 // Returns true when the band appeared or disappeared (the page moves: Layout()).
 bool SyncBookmarkChrome(){
-    const bool shown=BandShown(),changed=shown!=chrome.bandShown;chrome.bandShown=shown;chrome.bandRow=settings.bookmarksBarRow;
+    const bool shown=BandShown(),changed=shown!=chrome.bandShown;chrome.bandShown=shown;chrome.bandRow=settings.bookmarksBarRow;chrome.sideToolbar=settings.sideToolbar;
     chrome.bandItems.clear();
     for(BM::Id id:bookmarks.Root(BM::BarRoot).children){const auto* n=bookmarks.Find(id);if(!n)continue;
         NativeChrome::Chrome::BandItem item;item.id=id;item.folder=n->kind==BM::Kind::Folder;item.title=BM::DisplayTitle(*n);
@@ -5660,14 +5660,15 @@ std::vector<std::tuple<unsigned,int,std::wstring>> FolderChoices(BM::Id exclude)
 RECT ClientScreen(){RECT r{};GetClientRect(window,&r);MapWindowPoints(window,nullptr,(POINT*)&r,2);return r;}
 // A popover from a column tool (#127): its bottom-left corner in screen pixels. Complete column: above the tools row,
 // on the footer line's left; compact: at the column's right, level with the button's bottom. False in the top bar.
-bool ColumnPopoverAt(int id,float gap,POINT& at){if(!chrome.sidebar||!window)return false;const RECT b=RegionScreen(id);if(IsRectEmpty(&b))return false;
+bool ColumnPopoverAt(int id,float gap,POINT& at){if(!chrome.sidebar||chrome.ToolbarRow()||!window)return false;const RECT b=RegionScreen(id);if(IsRectEmpty(&b))return false;
     const auto& L=chrome.SideColumn();POINT o{0,0};ClientToScreen(window,&o);
     if(L.mode==NativeChrome::Sidebar::Mode::Complete)at={o.x+S(L.footerLine.left),b.top-S(gap)};else at={o.x+S(L.column+gap),b.bottom};return true;}
 RECT RegionScreen(int id){FocusAnchor(L"region"); /* Mode Focus: whatever opens at a chrome region opens under the panel at rest */for(auto& r:chrome.regions)if(r.id==id){RECT p=ChromePx(r.rect);MapWindowPoints(window,nullptr,(POINT*)&p,2);return p;}return {};}
 // Where a panel or a menu of the bar hangs (screen): under the whole bar, the bookmarks included, so that it never covers
 // them; from a tool, up to the piece's right edge. The side layouts and Frameless without bookmarks: the region itself.
 RECT BarAnchor(int id){
-    RECT r=RegionScreen(id);if(chrome.sidebar||r.right<=r.left)return r;
+    RECT r=RegionScreen(id);if(r.right<=r.left)return r;
+    if(chrome.sidebar){for(size_t i=chrome.barFirst;chrome.ToolbarRow()&&i<chrome.barLast&&i<chrome.regions.size();++i)if(chrome.regions[i].id==id){POINT o{0,0};ClientToScreen(window,&o);r.bottom=o.y+S(chrome.ContentTop());break;}return r;} // side toolbar: under the bookmarks' row too
     for(auto& x:chrome.regions)if(x.id==id){const auto place=PlaceMenu(x.rect,chrome.ClientWidth(),96);const RECT foot=ChromePx(D2D1::RectF((float)place.control.left,(float)place.control.top,(float)place.control.right,(float)place.control.bottom));
         POINT p{foot.right,foot.bottom};ClientToScreen(window,&p);r.right=p.x;r.bottom=p.y;break;}
     return r;}
@@ -6420,7 +6421,7 @@ case 'I':FocusAddress();break; // the security indicator opens the address
 case 'Q':RequestChipActivated();break;
 case NativeChrome::Chrome::ZoomPillId:ResetSiteZoom();break; // the address field's zoom pill: this site back to the default zoom
 case NativeChrome::Chrome::VaultKeyId:VaultKeyActivated();break; // B03 native fill control (armed, guarded; review §5) // B01 chip: back to its open popover, never a new request
-case 900:if(chrome.sidebar)ProfileMenuOpen(keyboardModality);else MainMenuOpen(keyboardModality);break;   // the logo
+case 900:if(chrome.sidebar&&!chrome.ToolbarRow())ProfileMenuOpen(keyboardModality);else MainMenuOpen(keyboardModality);break;   // the logo
 case ProfileMenuCommand:ProfileMenuOpen(keyboardModality);break;
 case 'Y':if(historyDismissClick){historyDismissClick=false;break;}ToggleHistory(KeyboardAnchor()!=0||keyboardModality);break;
 case PrintActive:if(t&&!t->home)PrintPage(t);break; // like the tab menu: nothing to print on a home tab
@@ -6484,7 +6485,7 @@ AccessibleLabel AccessibleButton(int id){
         return {TRF(tab_group_a11y,TabGroupName(g)),L"",tabGroups.count(g)&&tabGroups[g].collapsed?TR(tab_group_a11y_closed):TR(tab_group_a11y_open),ids[i%128].c_str()};}
     switch(id){
     // i18n-exempt-begin: the 4th field of each label is the UIA automation id (stable identifier)
-    case 900:if(!chrome.sidebar)return {TR(chrome_tip_menu),L"",TRP(a11y_open_tabs,pages.size()),L"MainMenu"};
+    case 900:if(!chrome.sidebar||chrome.ToolbarRow())return {TR(chrome_tip_menu),L"",TRP(a11y_open_tabs,pages.size()),L"MainMenu"};
         if(chrome.profileButton.shown&&chrome.profileButton.privateWindow)return {TR(a11y_private_window),TR(key_ctrl_shift_m),TRF(a11y_private_window_help,TRP(a11y_open_tabs,pages.size())),L"ProfileButton"};
         if(chrome.profileButton.shown)return {TRF(a11y_profile,chrome.profileButton.name),TR(key_ctrl_shift_m),TRF(a11y_profile_menu_help,TRP(a11y_open_tabs,pages.size())),L"ProfileButton"};
         return {TR(a11y_tab_list),L"",TRP(a11y_open_tabs,pages.size()),L"TabList"};
@@ -6783,7 +6784,7 @@ void SidebarPrepare(){
     {const bool hidden=SideFocusWanted();if(hidden!=chrome.sideHidden){chrome.sideHidden=hidden;SideFocusReset();}}   // Mode Focus: the column hides
     // Drawers start under the window bar: 40 in the complete layout, 25 in the compact one; in Focus at the
     // page's top (4, under the annotation banner when it is there).
-    V::DrawerTopValue()=!chrome.sidebar?V::ContentTop(chrome.bandShown):chrome.sideHidden?std::max(chrome.annotationBand,SBar::Zone::inset):(SidebarEffective()==SBar::Mode::Compact?SBar::Zone::compactDrawerTop:SBar::Zone::drawerTop)+chrome.SideRow();
+    V::DrawerTopValue()=!chrome.sidebar?V::ContentTop(chrome.bandShown):chrome.sideHidden?std::max(chrome.annotationBand,SBar::Zone::inset):(SidebarEffective()==SBar::Mode::Compact&&!chrome.ToolbarRow()?SBar::Zone::compactDrawerTop:SBar::Zone::drawerTop)+chrome.SideRow();
     if(!chrome.sidebar){chrome.sidebarResizable=false;chrome.sidebarEdge=0;LayoutGlideApply();LogLayout();return;}const double now=SidebarNowMs();const auto mode=SidebarEffective();
     // The complete width: the profile's « side-width », or the edge being dragged.
     if(!SidebarEdgeDragging()){const auto mnow=NativeChrome::Motion::Now();const float saved=SBar::Resize::Clamp((float)settings.sideWidth);
@@ -7092,7 +7093,7 @@ void SideFocusCommand(int cmd){
 bool SideFocusEscape(){if(!chrome.sideHidden||!sideReveal.open)return false;if(DrawerReserveDip()>0){CloseDockedDrawers();return true;} /* #143: the drawer docked against the column first; the column then goes as usual */sideReveal.Close();sideDrawerHold=false;SideRevealChanged();return true;}
 // Window dragging: the bar right of the column, and the column's top above the field (complete) / the fold button (compact).
 bool SidebarCaption(float x,float y){if(!chrome.sidebar)return false;const auto& L=chrome.SideColumn();const float col=chrome.sidebarOverlay?L.column:chrome.side.column;
-    if(x>=col)return y<chrome.side.bar;return y<(L.mode==SBar::Mode::Complete?L.address.top:L.toggle.bottom);}
+    if(x>=col)return y<chrome.side.bar;return y<(L.mode==SBar::Mode::Complete&&L.addressInColumn?L.address.top:L.toggle.bottom);}
 // Wheel over the tab list scrolls it (answer 4).
 // #143 · Infobulle B (src/side-tip.h): what a tab row or a favourite tile says. A tab: its title (« Nouvel onglet » for the
 // new-tab page), its site's icon and bare address. A bookmark: its title (its address when it has none), its icon and

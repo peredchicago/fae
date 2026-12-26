@@ -59,6 +59,22 @@ int wmain(int argc,wchar_t** argv){
     auto mid=[&](int i){const auto& b=chrome.SideColumn().tabs[i];return MAKELPARAM((int)((b.left+b.right)/2*dpi/96),(int)((b.top+b.bottom)/2*dpi/96));};
     {const LPARAM from=mid(0),to=mid(2);WndProc(window,WM_LBUTTONDOWN,MK_LBUTTON,from);WndProc(window,WM_MOUSEMOVE,MK_LBUTTON,to);CHECK(chrome.sidebarDrag==0&&chrome.sidebarInsert==2);
         WndProc(window,WM_LBUTTONUP,0,to);CHECK(pages[0]==t[1]&&pages[1]==t[2]&&pages[2]==t[0]&&pages[3]==t[3]);}
+    // ---- « side-toolbar »: one row right of the column holds nav, field and tools; the column keeps none of them.
+    {userExtensions.clear();for(const wchar_t* n:{L"a",L"b"}){UserExtension e;e.id=n;e.name=n;e.folder=std::wstring(L"C:\\x\\")+n;e.pinned=true;userExtensions.push_back(e);}
+        chrome.extensionButtons.assign(2,{});chrome.extensionsButton=true;chrome.sideToolbar=true;chrome.width=1180;chrome.Build(5,current);
+        const int first=NativeChrome::ExtensionButtonBase;
+        for(int id:{(int)'B',(int)'F',(int)'R',(int)'L',(int)'K',(int)'Y',(int)'D',(int)'m',(int)'X',first,first+1,NativeChrome::ExtensionsMenuId}){int seen=0;
+            for(const auto& r:chrome.regions)if(r.id==id){++seen;CHECK(r.rect.left>=chrome.side.column&&r.rect.bottom<=chrome.side.bar);}CHECK(seen==1);}
+        CHECK(chrome.SideColumn().tools.empty()&&!chrome.SideColumn().addressInColumn&&chrome.ContentTop()==chrome.side.bar);
+        chrome.addressFullWidth=true;chrome.Build(5,current);const float full=chrome.bar.right-chrome.bar.left;
+        chrome.addressFullWidth=false;chrome.Build(5,current);CHECK(full>=chrome.bar.right-chrome.bar.left);
+        chrome.bandShown=true;chrome.bandRow=true;chrome.Build(5,current);
+        CHECK(chrome.BandInRow()&&chrome.ContentTop()==chrome.side.bar+chrome.SideRow()&&chrome.SideRow()>0&&chrome.SideColumn().gridBlock.Empty());
+        chrome.sideToolbar=false;chrome.bandShown=false;chrome.Build(5,current);CHECK(!chrome.ToolbarRow()&&chrome.SideColumn().addressInColumn);}
+    // ---- fae-theme.json « size.pinned ».
+    {NativeChrome::Design::Size::PinSize(32);CHECK(Ts::Layout(1180,5,4,0,0,3).W(0)==32);
+        Sb::Input in;in.mode=Sb::Mode::Compact;in.width=1180;in.height=700;in.tabs=4;in.pinned=2;CHECK(Sb::Compute(in).tabs[0].Width()==32);
+        NativeChrome::Design::Size::PinSize(0);CHECK(Ts::Layout(1180,5,4,0,0,3).W(0)==46&&Sb::Compute(in).tabs[0].Width()==40&&NativeChrome::Design::Size::pinIcon==20);}
     pages.clear();DestroyWindow(window);window=nullptr;
     std::printf("%s: pinned extensions drag order, pinned tab tiles\n",failed?"FAIL":"PASS");
     return failed?1:0;

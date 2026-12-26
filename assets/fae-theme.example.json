@@ -37,6 +37,9 @@
     // "panel": 12,                 // panels and menus
     // "popup": 12,                 // popups
   },
+  "size": {
+    // "pinned": 32,                // a pinned tab's tile, 28 to 64 (absent: 46 on top, 48 or more in the side column; the compact column stops at 40)
+  },
   "images": {
     // "frame": "C:/Users/me/Pictures/bar.png",   // an image tiled under the top bar (like a Chrome theme's theme_frame)
   },

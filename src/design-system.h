@@ -58,7 +58,10 @@ inline constexpr float control=32, compact=24, icon=16, windowIcon=10;
 inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.h): the bars and menus, the buttons
 // `tab` is the natural (widest) tab of a normal window, `tabWide` of a large one (>= `large`); crowded strips shrink tabs
 // down to `tabMin`, a favicon-only tab, which is also a pinned tab's width.
-inline constexpr float pinTile=46, pinSep=12, pinIcon=20;   // a pinned tab: a tile, apart from the others
+inline constexpr float pinSep=12;
+inline float pinTile=46, pinSquare=48, pinIcon=20;   // a pinned tab: a tile, apart from the others (the strip's, the column's)
+// fae-theme.json « size.pinned » (0: the design's).
+inline void PinSize(float s){pinTile=s>0?s:46;pinSquare=s>0?s:48;pinIcon=s>0?std::clamp(std::round(s*20/46),12.f,28.f):20;}
 inline constexpr float large=1500, tab=180, tabWide=215, tabPitch=tab+Space::tabGap, closeSlot=24;
 inline constexpr float Tab(float width){return width>=large?tabWide:tab;}
 // The active tab keeps this much while the others shrink: its title stays read.
@@ -314,7 +317,7 @@ struct Strip {
     float Lead(int i)const{return i>=0&&i<(int)lead.size()?lead[i]:0.f;}
     float GroupShift(int i)const{float s=Lead(i);for(int j=0;j<i&&(j<(int)lead.size()||j<(int)hidden.size());++j)s+=Lead(j)-(Hidden(j)?Pitch():0.f);return s;}
     float Pitch()const{return tab+Space::tabGap;}
-    static constexpr float PinPitch(){return Size::pinTile+Space::tabGap;}
+    static float PinPitch(){return Size::pinTile+Space::tabGap;}
     // Room for the separator line between the pinned tiles and the other tabs.
     float Sep()const{return pinned>0&&pinned<count?Size::pinSep:0.f;}
     bool Pinned(int i)const{return i>=0&&i<pinned;}
