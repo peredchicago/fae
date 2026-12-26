@@ -34,6 +34,17 @@ int main(){
      std::stringstream old;old<<"browser-session-2\n1\n3\n"<<std::quoted(std::string("https://a.test/"))<<'\n'<<std::quoted(huge)<<'\n'<<std::quoted(std::string("https://c.test/"))<<"\n0\n";
      auto kept=Read(old);assert(kept.urls==std::vector<std::string>({"https://a.test/","","https://c.test/"})&&kept.active==1);
      const std::string edge(MaxUrlBytes,'b');State exact{{edge},0,{}};std::stringstream e;Write(e,exact);assert(Read(e).urls==exact.urls);}   // exactly 1 MB: kept
+    // Tab groups: colour, collapsed, name and members survive, beside split views and pins.
+    {State s{{"a","b","c","d"},0,{{0,{2,3},{1,1}}},1,{{3,true,"Travail \"été\"",{1,2}},{1,false,"",{3}}}};std::stringstream f;Write(f,s);auto r=Read(f);
+     assert(r.pinned==1&&r.groups.size()==1&&r.tabGroups.size()==2&&r.tabGroups[0].colour==3&&r.tabGroups[0].collapsed&&r.tabGroups[0].name==s.tabGroups[0].name&&r.tabGroups[0].members==std::vector<int>({1,2}));
+     assert(r.tabGroups[1].name.empty()&&r.tabGroups[1].members==std::vector<int>({3}));
+     // No pins: the group record follows the split views directly. A damaged one is dropped, the tabs kept.
+     std::istringstream bad("browser-session-2\n0\n2\n\"a\"\n\"b\"\n0\ntabgroup 1 0 \"x\" 2 0 7\n");auto k=Read(bad);assert(k.urls.size()==2&&k.tabGroups.empty());}
+    // Containers: per tab, beside pins and groups; a damaged record is dropped, the tabs kept.
+    {State s{{"a","b","c"},0,{},1,{{2,false,"g",{1}}},{0,3,1}};std::stringstream f;Write(f,s);auto r=Read(f);
+     assert(r.containers==s.containers&&r.pinned==1&&r.tabGroups.size()==1);
+     State none{{"a","b"},0,{},0,{},{0,0}};std::stringstream f2;Write(f2,none);assert(f2.str().find("containers")==std::string::npos&&Read(f2).containers.empty());
+     std::istringstream bad("browser-session-2\n0\n1\n\"a\"\n0\ncontainers 1 4 2\n");auto k=Read(bad);assert(k.urls.size()==1&&k.containers.empty());}
     // SEC-21: a saved address the engine refuses is restored as a new tab (RestoreSession's filter), not replayed into
     // Navigate at every start; the other tabs and the tab count (so the split groups) are kept.
     {State saved{{"http://","https://ok.test/","https://a b/","https://1.2.3.4.5/",""},1,{}};std::stringstream file;Write(file,saved);auto back=Read(file);

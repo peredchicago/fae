@@ -111,6 +111,8 @@ Constante `kUiDirection`, réglée dans **Réglages › Apparence › Dispositio
 | Barre d'outils | `chrome.h` | Les icônes d'extensions épinglées se réordonnent au glisser-déposer (ou par leur menu : gauche, droite) ; Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; le téléchargement en cours montre son pourcentage |
 | Champ d'adresse | `chrome.h`, `address-popup.h` | Creusé dans la pièce, centré ; suggestions accrochées au pied de la barre, un trait entre pages et recherches |
 | Vue partagée | `split-view.h`, `chrome.h` | 8 entre deux pages ; au-dessus de chacune un bandeau de 32 : icône, site, « remettre en onglet » au survol, croix. Celui de la page active est au ton « choisi ». Rien en plein écran ni en Mode Focus : les cadres au survol (`split-frames.h`) y prennent le relais |
+| Groupes d’onglets | `tab-groups.h`, `groups-integration.h` | Une pastille de la couleur du groupe (encre sombre) avant son premier onglet, un filet de 2 sous chacun ; sur le côté, à gauche de la ligne. Huit couleurs, ni beige ni jaune pâle |
+| Conteneurs | `containers.h`, `containers-integration.h` | Un filet de 3 de sa couleur en haut de l’onglet ; sur le côté, au bord droit de la ligne. Cookies et stockage à part |
 | Barre de favoris | `bookmarks-bar.h` | Geist 13 ; vraie icône de dossier ; tous là, l'icône seule quand la place manque |
 | Menus | `context-menu.h` | Lignes de 34, icône de 18, raccourci en petit texte ; positions de vue partagée et contenus de dossier en tuiles |
 | Étoile | `bookmark-popover.h` | L'image de la page, le nom, l'adresse, le dossier, Retirer et Terminé |

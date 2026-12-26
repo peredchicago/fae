@@ -421,7 +421,8 @@ HRESULT PermissionRequested(const std::shared_ptr<Tab>& t,ICoreWebView2Permissio
     ComRef<ICoreWebView2PermissionRequestedEventArgs> args(a);
     // Default UI never shows: whatever ends this request writes an explicit state.
     {Com<ICoreWebView2PermissionRequestedEventArgs2> a2;if(SUCCEEDED(a->QueryInterface(IID_ICoreWebView2PermissionRequestedEventArgs2,(void**)&a2.p))&&a2.p)a2->put_Handled(TRUE);}
-    auto deny=[args](bool remember){args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+    const bool jailed=t&&t->container;   // a container keeps no permission: Réglages lists and resets the profile's own only
+    auto deny=[args,jailed](bool remember){if(jailed)remember=false;args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
         Com<ICoreWebView2PermissionRequestedEventArgs3> a3;if(SUCCEEDED(args->QueryInterface(IID_ICoreWebView2PermissionRequestedEventArgs3,(void**)&a3.p))&&a3.p)a3->put_SavesInProfile(remember?TRUE:FALSE);};
     if(halted||!t||t->closed){deny(false);return S_OK;}
     if(HermesDrives(t)){deny(false);HermesNote(t,"la page demandait une autorisation (position, caméra, notifications…) : refusé, sans la retenir");return S_OK;}
@@ -453,7 +454,8 @@ HRESULT PermissionRequested(const std::shared_ptr<Tab>& t,ICoreWebView2Permissio
         }
     }
     std::weak_ptr<Tab> weakTab=t;
-    AskPrompt(std::move(spec),t,[args,deferral,deny,kind,weakTab,key](OP::Result& r){
+    AskPrompt(std::move(spec),t,[args,deferral,deny,kind,weakTab,key,jailed](OP::Result& r){
+        if(jailed)r.remember=false;
         Com<ICoreWebView2PermissionRequestedEventArgs3> a3;const bool has3=SUCCEEDED(args->QueryInterface(IID_ICoreWebView2PermissionRequestedEventArgs3,(void**)&a3.p))&&a3.p;
         // The bar keeps what was actually written into the engine's answer (never Dismiss).
         if(r.action==OP::Action::Allow||r.action==OP::Action::AllowOnce||r.action==OP::Action::Block)
@@ -1184,16 +1186,10 @@ void StartClearSelected(const std::vector<bool>& c,int period,std::function<void
     if(on(3))kinds|=COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY;
     if(on(4))kinds|=COREWEBVIEW2_BROWSING_DATA_KINDS_SETTINGS;
     Log(L"SETTINGS clear selected kinds="+std::to_wstring(kinds)+L" period="+std::to_wstring(period));
-    Com<ICoreWebView2Profile2> profile;
-    // Engine categories selected but no profile to clear them (no live tab, older runtime): a real
-    // failure for those categories, never « effacé » (the local part may have succeeded).
     if(!kinds){if(done)done(S_OK);return;}
-    if(!LiveProfile(IID_ICoreWebView2Profile2,(void**)&profile.p)){Log(L"SETTINGS clear data: no ICoreWebView2Profile2: engine data NOT cleared");if(done)done(E_NOINTERFACE);return;}
-    auto handler=Callback<ICoreWebView2ClearBrowsingDataCompletedHandler,HRESULT>([done](HRESULT hr)->HRESULT{
-        if(SUCCEEDED(hr))Log(L"SETTINGS browsing data cleared");else Log(L"SETTINGS clear data failed "+HrText(hr));if(done)done(hr);return S_OK;});
     const double end=NativeChrome::DownloadsUI::UnixNowMs()/1000.0+60,start=since<=0?0.0:since/1000.0;
-    HRESULT hr=profile->ClearBrowsingDataInTimeRange((COREWEBVIEW2_BROWSING_DATA_KINDS)kinds,start,end,handler);handler->Release();
-    if(FAILED(hr)){Log(L"SETTINGS ClearBrowsingDataInTimeRange failed "+HrText(hr));if(done)done(hr);}
+    // The profile and every container, open or not (src/containers-integration.h): one failure is the answer.
+    ClearProfiles(kinds,start,end,[done](HRESULT hr){if(SUCCEEDED(hr))Log(L"SETTINGS browsing data cleared");else Log(L"SETTINGS clear data failed "+HrText(hr));if(done)done(hr);});
 }
 // QA Fenêtres 7: the A5 failure line says why and what to do, never a code (the code stays in the log line above).
 std::wstring ClearDataFailureText(HRESULT hr){
@@ -1261,11 +1257,11 @@ bool CloseWindowAllowed(bool demo,std::function<void(bool)> result){
 }
 // A7: « Nouvelle fenêtre » really opens a normal window with the page that did not fit (D4: a
 // failed launch is shown with Réessayer and its URLs are kept).
-void OpenWindowWith(const std::vector<std::wstring>& urls);void RetryWindowLaunch(const std::wstring& id);
+void OpenWindowWith(const std::vector<std::wstring>& urls,std::vector<int> containers);void RetryWindowLaunch(const std::wstring& id);
 void ShowTabLimitToast(const std::wstring& url){
     NativeChrome::ContextToast::Spec spec=NativeChrome::ContextToast::TabLimitSpec(128);
     if(privateWindow)spec.action.clear(); // no handover from a private window: no inert action
-    contextToast.Show(spec,PageScreenRect(),[url](bool acted){if(acted)OpenWindowWith({url});});Log(L"TABS limit toast");
+    contextToast.Show(spec,PageScreenRect(),[url,container=ActiveContainer()](bool acted){if(acted)OpenWindowWith({url},{container});});Log(L"TABS limit toast");
 }
 // Once in a profile's life, when the person's own new tab leaves less than a title's width to the others.
 void OfferSideTabs(){
@@ -1275,9 +1271,9 @@ void OfferSideTabs(){
         NativeChrome::ContextToast::Spec s;s.automationId=L"SideTabsToast";s.kind=NativeChrome::ContextToast::Kind::Card;s.icon=NativeChrome::ContextToast::Icon::Info;s.durationMs=8000;s.message=TR(side_tabs_offer);s.detail=TR(side_tabs_offer_detail);s.action=TR(side_tabs_offer_action);
         contextToast.Show(s,PageScreenRect(),[](bool acted){if(acted&&!halted)Defer([]{SetTabsPosition(BrowserSettings::TabsPosition::Side);});});Log(L"TABS side tabs offered");});
 }
-void ShowPartialRestoreToast(const std::vector<std::wstring>& urls){
+void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers){
     auto spec=NativeChrome::ContextToast::PartialRestoreSpec((int)urls.size(),128);
-    contextToast.Show(spec,PageScreenRect(),[urls](bool acted){if(acted)OpenWindowWith(urls);});Log(L"TABS partial restore: "+std::to_wstring(urls.size())+L" not opened");
+    contextToast.Show(spec,PageScreenRect(),[urls,containers](bool acted){if(acted)OpenWindowWith(urls,containers);});Log(L"TABS partial restore: "+std::to_wstring(urls.size())+L" not opened");
 }
 // « Impossible d'ouvrir la fenêtre » says why in its one line, and always offers « Réessayer » (QA Fenêtres 9): the tabs
 // are never lost. Busy: another window held the profile; Disk: their session could not be written; Refused: Windows did
@@ -1296,8 +1292,8 @@ void ShowWindowLaunchFailed(const std::wstring& id){
     contextToast.Show(WindowLaunchFailedSpec(WindowLaunchFailure::Refused),PageScreenRect(),[id](bool acted){if(acted)RetryWindowLaunch(id);});Log(L"WINDOW launch failed toast");
 }
 // The tabs could not be written for the new window: they live in the toast, « Réessayer » hands them over again.
-void ShowWindowHandoverFailed(const std::vector<std::wstring>& urls,bool busy){
-    contextToast.Show(WindowLaunchFailedSpec(busy?WindowLaunchFailure::Busy:WindowLaunchFailure::Disk),PageScreenRect(),[urls](bool acted){if(acted&&!halted)OpenWindowWith(urls);});
+void ShowWindowHandoverFailed(const std::vector<std::wstring>& urls,const std::vector<int>& containers,bool busy){
+    contextToast.Show(WindowLaunchFailedSpec(busy?WindowLaunchFailure::Busy:WindowLaunchFailure::Disk),PageScreenRect(),[urls,containers](bool acted){if(acted&&!halted)OpenWindowWith(urls,containers);});
     Log(std::wstring(L"WINDOW handover not written")+(busy?L" (profile busy)":L""));
 }
 // Fae's version and commit (identity-stamped builds; « dev » and nothing otherwise).

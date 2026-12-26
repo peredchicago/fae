@@ -332,6 +332,7 @@ struct Input {
     bool addressFullWidth = false;  // the compact bar's field takes the room up to the window buttons
     float panel = Complete::width; // the complete column's width (Resize: 220 .. 360)
     std::vector<int> groups;      // per tab, its split view group (0 = none): the top bar's Chrome::tabGroups
+    std::vector<char> groupFirst, groupHidden;   // tab groups: per tab, a head above it / its row folded away
     bool hidden = false;          // Mode Focus: the column hides, the page takes the window (FocusSide)
     float top = 0;                // hidden: where the column starts when it comes back (under the annotation banner)
 };
@@ -375,7 +376,20 @@ inline Grid MakeGrid(float left, float top, float w, int n, int visibleRows, flo
     }
     return g;
 }
+// Tab groups: adds each head's room and takes each folded row's out of `shift` (as SplitShift's, one entry past the
+// tabs); PlaceHeads then puts the heads above their rows and flattens the folded ones.
+inline void GroupShift(const Input& in, std::vector<float>& shift, float row, float gap, float head) {
+    float d = 0;
+    for (size_t i = 0; i < shift.size(); ++i) {
+        if (i < in.groupFirst.size() && in.groupFirst[i]) d += head + gap;
+        shift[i] += d;
+        if (i < in.groupHidden.size() && in.groupHidden[i]) d -= row + gap;
+    }
+}
+struct Layout;
+inline void PlaceHeads(Layout& L, const Input& in, float gap, float head);
 struct Layout {
+    std::vector<Box> heads;       // tab groups: per tab, the head above it (empty: none)
     Mode mode = Mode::Complete;
     float column = 0;             // the column's width
     float bar = Zone::bar;        // the window bar's height
@@ -471,6 +485,14 @@ inline float PlaceEssentials(Layout& L, float l, float r, float y, float want, f
     L.essentials = {l, y, r, y + height()};
     return height();
 }
+inline void PlaceHeads(Layout& L, const Input& in, float gap, float head) {
+    L.heads.assign(L.tabs.size(), Box{});
+    for (size_t i = 0; i < L.tabs.size(); ++i) {
+        Box& r = L.tabs[i];
+        if (i < in.groupFirst.size() && in.groupFirst[i]) L.heads[i] = {r.left, r.top - gap - head, r.right, r.top - gap};
+        if (i < in.groupHidden.size() && in.groupHidden[i]) r.bottom = r.top;
+    }
+}
 inline Layout ComputeHidden(const Input& in);
 inline Layout Compute(const Input& in) {
     if (in.hidden) return ComputeHidden(in);
@@ -557,7 +579,8 @@ inline Layout Compute(const Input& in) {
         if (line) { L.line = {l + C::lineInset, y, r - C::lineInset, y + 1}; L.tabsView = {l, y + 1 + C::lineAfter, r, std::max(y + 1 + C::lineAfter, footer - C::gap)}; }
         else L.tabsView = {l, y - C::tabGap, r, std::max(y - C::tabGap, footer - C::gap)};   // the first row where the line was: its 11 DIP to the tabs
         const float pitch = C::tabRow + C::tabGap, lead = C::tabGap;
-        L.split = SplitRows(in.groups, in.tabs); const auto shift = SplitShift(L.split, C::tabGap);   // split view blocks
+        L.split = SplitRows(in.groups, in.tabs); auto shift = SplitShift(L.split, C::tabGap);   // split view blocks
+        GroupShift(in, shift, C::tabRow, C::tabGap, 24);
         L.content = lead + (in.tabs - L.pinned + 1) * pitch - C::tabGap + shift.back();
         L.maxScroll = std::max(0.f, L.content - L.tabsView.Height());
         L.scroll = std::clamp(in.scroll, 0.f, L.maxScroll);
@@ -566,6 +589,7 @@ inline Layout Compute(const Input& in) {
             const Box row{l + x, t, r - x, t + C::tabRow};
             if (i < in.tabs) L.tabs.push_back(row); else L.newTab = row;
         }
+        PlaceHeads(L, in, C::tabGap, 24);
         PlaceSplit(L);
     } else {
         namespace K = Compact;
@@ -593,6 +617,7 @@ inline Layout Compute(const Input& in) {
         L.split = SplitRows(in.groups, in.tabs); auto shift = SplitShift(L.split, K::tabGap);   // split view blocks
         // Compact members are 36 x 34 inside their 40-wide block (Designer, 24 nov.): each member row is 2 shorter.
         { float trim = 0; for (int i = 0; i <= in.tabs; ++i) { shift[i] += trim; if (i < in.tabs && L.split[i].Member()) trim -= K::tabRow - Split::compactMember; } }
+        GroupShift(in, shift, K::tabRow, K::tabGap, 10);
         L.content = lead + (in.tabs - L.pinned + 1) * pitch - K::tabGap + shift.back();
         L.maxScroll = std::max(0.f, L.content - L.tabsView.Height());
         L.scroll = std::clamp(in.scroll, 0.f, L.maxScroll);
@@ -602,6 +627,7 @@ inline Layout Compute(const Input& in) {
             const Box row{l + x, t, r - x, t + (member ? Split::compactMember : K::tabRow)};
             if (i < in.tabs) L.tabs.push_back(row); else L.newTab = row;
         }
+        PlaceHeads(L, in, K::tabGap, 10);
         PlaceSplit(L);
     }
     if (zoneMode == Mode::Compact && !full) {
