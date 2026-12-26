@@ -325,6 +325,7 @@ struct Input {
     int tools = 4;                // footer buttons
     float scroll = 0;             // tab list scroll (clamped)
     float band = 0;               // annotation band at the top of the page zone (answer 6)
+    bool toolbar = false;         // « side-toolbar »: the window bar holds the toolbar, the column has no nav, address or tools
     float row = 0;                // the bookmarks' row between the window bar and the page (0: none)
     float reserve = 0;            // an open drawer's column: the page stops `inset` before it
     bool reserveLeft = true;      // #143 (owner 2026-11-25): the drawer docks on the panel's side, against the column: the page starts `inset` after it
@@ -506,7 +507,7 @@ inline Layout Compute(const Input& in) {
     // column is laid out there (a rubber band at 195 gave a layout at 220 under a page at 195), or at its own width while
     // the fold animates it narrower, never under `minimumLayout` (Complete::minimumLayout).
     if (full && !in.zoneSet && in.zoneLeft >= 0) L.column = std::max(Complete::minimumLayout, zoneLeft >= in.panel - 1 ? zoneLeft : in.panel);
-    L.bar = zoneMode == Mode::Complete ? Zone::bar : Zone::compactBar;
+    L.bar = zoneMode == Mode::Complete || in.toolbar ? Zone::bar : Zone::compactBar;
     // Page zone: window buttons right-aligned in the bar, the page under it (and under the annotation band).
     {
         namespace Z = Zone;
@@ -521,7 +522,7 @@ inline Layout Compute(const Input& in) {
         const float pageBottom = std::max(L.bar, H - Z::inset), under = L.bar + in.row;
         L.band = in.band > 0 ? Box{pageLeft, under, pageRight, under + in.band} : Box{};
         L.page = {pageLeft, under + in.band, pageRight, std::max(under + in.band, pageBottom)};
-        L.drawerTop = zoneMode == Mode::Complete ? Z::drawerTop : Z::compactDrawerTop;
+        L.drawerTop = zoneMode == Mode::Complete || in.toolbar ? Z::drawerTop : Z::compactDrawerTop;
     }
     auto pairAt = [&](float x, float top) {
         L.back = {x, top, x + Nav::button, top + Nav::button};
@@ -533,24 +534,26 @@ inline Layout Compute(const Input& in) {
         namespace C = Complete;
         const float l = C::pad, r = L.column - C::pad; float y = C::pad;
         L.profile = {l, y, l + C::row, y + C::row};
-        pairAt(L.profile.right + C::rowGap, y);
-        L.reload = {L.forward.right + C::rowGap, y, L.forward.right + C::rowGap + Nav::button, y + Nav::button};
+        if (!in.toolbar) { pairAt(L.profile.right + C::rowGap, y); L.reload = {L.forward.right + C::rowGap, y, L.forward.right + C::rowGap + Nav::button, y + Nav::button}; }
         L.toggle = Centered(r - C::toggle / 2, y + C::row / 2, C::toggle, C::toggle);
         y += C::row + C::gap;
-        L.addressInColumn = true; L.addressFont = C::addressFont; L.addressGlyph = C::addressGlyph;
-        L.address = {l, y, r, y + C::address};
-        const float cy = y + C::address / 2, g = C::addressGlyph;
-        L.lock = Centered(l + C::addressPad + g / 2, cy, g, g);
-        L.star = Centered(r - C::addressPad - g / 2, cy, g, g);
-        L.copy = Centered(L.star.left - C::addressGap - g / 2, cy, g, g);
-        L.text = {L.lock.right + C::addressGap, y, L.copy.left - C::addressGap, y + C::address};
-        y += C::address + C::gap;
-        const int tools = std::max(1, in.tools);
-        const float footer = H - C::pad - (C::toolsLead + C::tool);
-        L.footerLine = {l, footer, r, footer + 1};
+        if (in.toolbar) L.addressInColumn = false;
+        else {
+            L.addressInColumn = true; L.addressFont = C::addressFont; L.addressGlyph = C::addressGlyph;
+            L.address = {l, y, r, y + C::address};
+            const float cy = y + C::address / 2, g = C::addressGlyph;
+            L.lock = Centered(l + C::addressPad + g / 2, cy, g, g);
+            L.star = Centered(r - C::addressPad - g / 2, cy, g, g);
+            L.copy = Centered(L.star.left - C::addressGap - g / 2, cy, g, g);
+            L.text = {L.lock.right + C::addressGap, y, L.copy.left - C::addressGap, y + C::address};
+            y += C::address + C::gap;
+        }
+        const int tools = in.toolbar ? 0 : std::max(1, in.tools);
+        const float footer = in.toolbar ? H - C::pad : H - C::pad - (C::toolsLead + C::tool);
+        if (tools) L.footerLine = {l, footer, r, footer + 1};
         const float tw = (r - l - C::toolGap * (tools - 1)) / tools;
         for (int i = 0; i < tools; ++i) { const float x = l + i * (tw + C::toolGap); L.tools.push_back({x, footer + C::toolsLead, x + tw, footer + C::toolsLead + C::tool}); }
-        if (L.pinned > 0) y += PlaceEssentials(L, l, r, y, C::essential, C::essentialGap, (footer - y) / 2) + C::gap;
+        if (L.pinned > 0) y += PlaceEssentials(L, l, r, y, Design::Size::pinSquare, C::essentialGap, (footer - y) / 2) + C::gap;
         // Grid B: two rows folded; unfolded up to five then scrolling; the toggle row only when it does not all fit.
         // « Onglets » 18: fewer folded rows in a short window (FoldRows); none: no line above the tabs.
         bool line = true;
@@ -599,7 +602,7 @@ inline Layout Compute(const Input& in) {
         y += K::profileH + K::topGap;
         L.toggle = Centered(cx, y + K::toggle / 2, K::toggle, K::toggle);
         y += K::toggle + K::gap;
-        if (L.pinned > 0) y += PlaceEssentials(L, l, r, y, K::item, K::tileGap, (H - y) / 2) + K::gap;
+        if (L.pinned > 0) { const float side = std::min(K::item, Design::Size::pinSquare); y += PlaceEssentials(L, cx - side / 2, cx + side / 2, y, side, K::tileGap, (H - y) / 2) + K::gap; }
         if (in.grid) {
             const int n = in.bookmarks; L.emptyGrid = n <= 0; L.more = n > K::tiles;
             const int count = L.emptyGrid ? 1 : std::min(n, K::tiles);
@@ -607,9 +610,10 @@ inline Layout Compute(const Input& in) {
             L.gridBlock = {l, y, r, L.tiles.back().bottom};
             y = L.gridBlock.bottom + K::gap;
         }
-        const int tools = std::max(1, in.tools);
-        const float toolsH = K::toolsLead + tools * K::tool + (tools - 1) * K::toolGap, footer = H - K::pad - toolsH;
-        L.footerLine = {l, footer, r, footer + 1};
+        const int tools = in.toolbar ? 0 : std::max(1, in.tools);
+        const float toolsH = tools ? K::toolsLead + tools * K::tool + (tools - 1) * K::toolGap : 0.f, footer = H - K::pad - toolsH;
+        if (tools) L.footerLine = {l, footer, r, footer + 1};
+        if (in.toolbar) L.addressInColumn = false;
         for (int i = 0; i < tools; ++i) { const float t = footer + K::toolsLead + i * (K::tool + K::toolGap); L.tools.push_back({l, t, r, t + K::tool}); }
         L.line = {l, y, r, y + 1};
         L.tabsView = {l, y + 1, r, std::max(y + 1, footer - K::gap)};
@@ -630,7 +634,7 @@ inline Layout Compute(const Input& in) {
         PlaceHeads(L, in, K::tabGap, 10);
         PlaceSplit(L);
     }
-    if (zoneMode == Mode::Compact && !full) {
+    if (zoneMode == Mode::Compact && !full && !in.toolbar) {
         // Window bar: the pair, Reload and the address after the zone's 4 DIP padding, 6 apart, no plates.
         namespace K = Compact;
         const float top = (L.bar - Nav::button) / 2;
@@ -677,7 +681,7 @@ inline void ShiftColumn(Layout& L, float dy) {
 // The column laid out from `in.top` to the window's bottom (where it comes back), the page zone as above.
 inline Layout ComputeHidden(const Input& in) {
     namespace Z = Zone;
-    Input c = in; c.hidden = false; c.top = 0; c.zoneLeft = -1; c.zoneSet = false; c.height = std::max(1.f, in.height - in.top);
+    Input c = in; c.toolbar = false; /* Focus: the column comes back with its own controls */ c.hidden = false; c.top = 0; c.zoneLeft = -1; c.zoneSet = false; c.height = std::max(1.f, in.height - in.top);
     Layout L = Compute(c); ShiftColumn(L, in.top);
     L.hidden = true; L.top = in.top;
     const float W = std::max(in.width, 1.f), H = std::max(in.height, 1.f);

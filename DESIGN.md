@@ -79,6 +79,7 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 | Rangée d'onglets / adresse / favoris | 44 / 40 / 30 |
 | Onglet | 180 (215 dès 1500 de large) ; 88 au moins, puis la rangée défile (un onglet épinglé est une tuile de 46) ; l'ouvert 168, puis 130 dès que les autres passent sous 100 ; 4 d'écart |
 | Onglet épinglé | Une tuile à fond et bord, icône de 20, l'ouverte cerclée de l'accent, au rayon du thème. En haut : 46 de large, puis un trait (12). Sur le côté : grille de carrés (48 au moins, 6 d'écart) sous l'adresse ; en icônes seules, carrés de 40. `DrawPinTile`, `chrome.h` |
+| Barre d'outils en rangée | Réglage `side-toolbar` (éteint), onglets sur le côté : navigation, adresse et outils dans la barre de fenêtre (40), au-dessus des favoris ; la colonne ne garde que profil (menu principal), épinglés et onglets. `size.pinned` (28 à 64) de `fae-theme.json` règle les tuiles |
 | Logo | de x 0 à 44, dans la rangée d'onglets ; ailes de 24 de large |
 | Bouton d'outil | 34, icône 18, 2 d'écart |
 | Adresse | 760 au plus, centrée sur la fenêtre ; réglage « Toute la largeur » : de la navigation aux outils (pas en Cadre effacé) |

@@ -31,6 +31,10 @@ int main() {
         CT::User neon; Check(CT::ReadUser("{ \"colors\": { \"neon\": \"#FF2D7A\", \"success\": \"#39FF88\", \"line\": \"#2A2A3F\" } }", neon, why), "the state inks and the line are known keys");
         const auto lit = CT::Build(nullptr, &neon, [](const std::wstring&) { return std::optional<CT::Rgb>(); });
         Check(lit.live.neon == 0xFF2D7A && lit.live.success == 0x39FF88 && lit.live.warning == -1, "state inks reach the look; an absent one stays off");
+        CT::User z; Check(CT::ReadUser("{ \"size\": { \"pinned\": 32 } }", z, why) && z.pinned == 32, "size.pinned is read");
+        Check(CT::ReadUser("{ \"size\": { \"pinned\": 4 } }", z, why) && z.pinned == 28, "size.pinned is clamped up");
+        Check(CT::ReadUser("{ \"size\": { \"pinned\": 900 } }", z, why) && z.pinned == 64, "size.pinned is clamped down");
+        Check(!CT::ReadUser("{ \"size\": { \"tab\": 32 } }", bad, why), "an unknown size is an error");
         CT::User empty; Check(CT::ReadUser("{ \"colors\": { \"_note\": \"x\" } }", empty, why), "« _ » keys are notes");
     }
     // ---- HSL shift (Chrome's semantics) -------------------------------------------------------------------------

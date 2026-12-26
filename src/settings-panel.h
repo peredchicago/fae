@@ -48,7 +48,7 @@ enum Hit : int {
     ConfirmClose = 38, CloseWithLastTab = 39, AdBlock = 60, HttpsOnly = 61, ThirdPartyCookies = 62, MemorySaver = 63, MuteBackground = 64, GrayscaleText = 65,
     ClearData = 40, ResetAll = 42, ResetSite = 43, ManagePasswords = 44, ImportData = 46, ImportPasswords = 74, DefaultMake = 48,
     AboutVersion = 49,   // « À propos de Fae »
-    Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57, BookmarksRowHit = 45,
+    Tracking = 50, Sleep = 51, Zoom = 52, Permissions = 53, HomePageHit = 54, TabPositionHit = 55, AutoplayHit = 56, BookmarksBarHit = 57, BookmarksRowHit = 45, SideToolbarHit = 47,
     CustomSearchField = 70, HomepageField = 71, SearchField = 72, SearchDismiss = 73,
     CatEngine = 80, CatProfiles = 85, ProfileDelete = 86, ProfileEditorHit = 87, ProfileClearData = 88, ProfileRowBase = 700,   // the engine's choice; Général › Profils
     LanguageHit = 66,      // « Langue »: browser-wide interface language, applied at next start
@@ -67,7 +67,7 @@ enum Hit : int {
     ExtAutoUpdate = 7200, ExtCheckNow = 7201,   // the store's extensions kept up to date
     FaeAutoUpdate = 7202, FaeCheckNow = 7203, FaeRestartHit = 7204,   // Fae itself
     ExtStoreHit = 77, ExtUnpackedHit = 78, ExtCrxHit = 79, ThemeHit = 99, ThemeResetHit = 808, ThemeFileHit = 809, DirectionHit = 810, ColorThemeHit = 815, ExtensionRowBase = 2100, ScriptRowBase = 2200,
-    HermesBridgeHit = 812, AddressWidthHit = 813,
+    HermesBridgeHit = 812, AddressWidthHit = 813, PinSizeHit = 814,
     BookmarkFoldersHit = 7410, ImportHtmlHit = 7411, ExportBookmarksHit = 7412,   // Réglages › Favoris
     // Conteneurs (the section): a row per container, « Nouveau conteneur », then the rows of one container's page.
     ContainerRowBase = 2300, ContainerAdd = 7400, ContainerNameHit = 7401, ContainerColourHit = 7402, ContainerClear = 7403, ContainerDelete = 7404,
@@ -97,8 +97,8 @@ inline bool IsContainerRow(int hit) { return hit >= ContainerRowBase && hit < Co
 inline bool IsExtensionRow(int hit) { return hit >= ExtensionRowBase && hit < ExtensionRowBase + 64; }
 constexpr int SwitchHits[] = {RestoreTabs, AskWhere, ReduceMotion, Suggestions, Passwords, Autofill, ClearOnExit,
                               ConfirmClose, CloseWithLastTab, AdBlock, YouTubeCap, HttpsOnly, ThirdPartyCookies, MemorySaver, MuteBackground,
-                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit, BookmarksRowHit};
-constexpr int SwitchCount = 21;
+                              GrayscaleText, FocusModeHit, ExtAutoUpdate, FaeAutoUpdate, HermesBridgeHit, BookmarksRowHit, SideToolbarHit};
+constexpr int SwitchCount = 22;
 static_assert(sizeof(SwitchHits) / sizeof(SwitchHits[0]) == SwitchCount, "one animated switch per entry");
 inline int SwitchIndex(int hit) { for (int i = 0; i < SwitchCount; ++i) if (SwitchHits[i] == hit) return i; return -1; }
 
@@ -222,7 +222,7 @@ inline int Opener(View v) {
 inline const wchar_t* PresetLabel(BrowserSettings::Performance p) { return p == BrowserSettings::Performance::Plume ? TR(settings_plume) : p == BrowserSettings::Performance::Smooth ? TR(perf_smooth) : TR(perf_balanced); }
 
 // ---- Choices among a few: a segmented control (Kit), or the colours' tiles ----
-constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit, AddressWidthHit, BookmarkFoldersHit};
+constexpr int ChoiceHits[] = {CatEngine, HomePageHit, BookmarksBarHit, Zoom, DirectionHit, ColorThemeHit, Sleep, TabPositionHit, AutoplayHit, Tracking, AdBlockerHit, PresetHit, AddressWidthHit, BookmarkFoldersHit, PinSizeHit};
 constexpr int OptionsEach = 16;
 inline int ChoiceNumber(int choice) { for (int i = 0; i < static_cast<int>(std::size(ChoiceHits)); ++i) if (ChoiceHits[i] == choice) return i; return -1; }
 inline int OptionHit(int choice, int k) { return OptionBase + ChoiceNumber(choice) * OptionsEach + k; }
@@ -245,6 +245,7 @@ inline std::vector<std::wstring> ChoiceOptions(int choice) {
     case TabPositionHit: v = {TR(settings_tab_end), TR(settings_tab_next)}; break;
     case AddressWidthHit: v = {TR(settings_address_centered), TR(settings_address_full)}; break;
     case BookmarkFoldersHit: v = {TR(settings_folders_list), TR(settings_folders_grid)}; break;
+    case PinSizeHit: v = {TR(settings_pin_small), TR(settings_pin_medium), TR(settings_pin_large)}; break;
     case AutoplayHit: all(AutoplayCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Autoplay>(i)).label); }); break;
     case Tracking: all(TrackingCount, [](int i) { return std::wstring(Info(static_cast<BrowserSettings::Tracking>(i)).label); }); break;
     case AdBlockerHit: all(AdBlockerCount, [](int i) { return std::wstring(Info(static_cast<AdBlocker>(i)).label); }); break;
@@ -272,7 +273,7 @@ inline int ChoiceIndex(int choice, const BrowserSettings::State& s) {
     case ColorThemeHit: return s.colorTheme; case Sleep: return at(BrowserSettings::SleepChoices, s.sleepMinutes);
     case TabPositionHit: return static_cast<int>(s.tabPosition); case AutoplayHit: return static_cast<int>(s.autoplay); case Tracking: return static_cast<int>(s.tracking);
     case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s));
-    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; case BookmarkFoldersHit: return s.bookmarkGrid ? 1 : 0; default: return -1;
+    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; case BookmarkFoldersHit: return s.bookmarkGrid ? 1 : 0; case PinSizeHit: return s.pinnedSize == 32 ? 0 : s.pinnedSize == 58 ? 2 : 1; default: return -1;
     }
 }
 // What the one chosen does, said under the control where its name is not enough.
@@ -287,7 +288,7 @@ inline const wchar_t* ChoiceTitle(int choice) {
     case CatEngine: return TR(settings_engine); case HomePageHit: return TR(settings_homepage); case BookmarksBarHit: return TR(settings_bookmarks_bar); case Zoom: return TR(settings_page_size);
     case DirectionHit: return TR(settings_direction); case ColorThemeHit: return TR(settings_color); case Sleep: return TR(settings_sleep_after);
     case TabPositionHit: return TR(settings_new_tabs_open); case AutoplayHit: return TR(settings_autoplay_videos); case Tracking: return TR(settings_tracking);
-    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); case AddressWidthHit: return TR(settings_address_width); case BookmarkFoldersHit: return TR(settings_bookmark_folders); default: return L"";
+    case AdBlockerHit: return TR(settings_ad_blocker_choice); case PresetHit: return TR(settings_perf_choice); case AddressWidthHit: return TR(settings_address_width); case BookmarkFoldersHit: return TR(settings_bookmark_folders); case PinSizeHit: return TR(settings_pin_size); default: return L"";
     }
 }
 
@@ -494,6 +495,8 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         toggle(ReduceMotion, TR(settings_reduce_motion));
         more([&] {
             choice(AddressWidthHit);
+            choice(PinSizeHit);
+            toggle(SideToolbarHit, TR(settings_side_toolbar));
             if (in.appearance) {   // the Chrome theme and the personalisation file (fae-theme.json)
                 add(Kind::Value, ThemeHit, row, TR(settings_theme), in.themeName.empty() ? std::wstring(TR(theme_night)) : in.themeName);
                 if (!in.themeName.empty()) add(Kind::Nav, ThemeResetHit, row, TR(settings_theme_reset));
@@ -754,9 +757,11 @@ inline const Searchable SearchIndex[] = {
     {BookmarkFoldersHit, {I::settings_bookmark_folders}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
     {ImportHtmlHit, {I::settings_import_html}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_import_data}},
     {ExportBookmarksHit, {I::settings_export_bookmarks}, {I::bookmarks_title}, View::Bookmarks, {I::search_kw_bookmarks_bar}},
+    {SideToolbarHit, {I::settings_side_toolbar}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {Zoom, {I::settings_page_size}, {I::settings_display}, View::Display, {I::search_kw_zoom}},
     {DirectionHit, {I::settings_direction}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {AddressWidthHit, {I::settings_address_width}, {I::settings_display}, View::Display, {I::search_kw_address_width}},
+    {PinSizeHit, {I::settings_pin_size}, {I::settings_display}, View::Display, {I::search_kw_direction}},
     {HomePageHit, {I::settings_homepage}, {I::settings_display}, View::Display, {I::search_kw_homepage}},
     {FocusModeHit, {I::settings_focus_mode}, {I::settings_display}, View::Display, {I::search_kw_focus_mode}},
     {ReduceMotion, {I::settings_reduce_motion}, {I::settings_display}, View::Display, {I::search_kw_reduce_motion}},
@@ -1086,7 +1091,7 @@ private:
         case ClearOnExit: return &state_->clearOnExit; case ConfirmClose: return &state_->confirmCloseTabs; case CloseWithLastTab: return &state_->closeWithLastTab;
         case AdBlock: return &state_->adBlock; case HttpsOnly: return &state_->httpsOnly; case ThirdPartyCookies: return &state_->blockThirdPartyCookies;
         case MemorySaver: return &state_->memorySaver; case MuteBackground: return &state_->muteBackground; case YouTubeCap: return &state_->youtubeCap; case ExtAutoUpdate: return &state_->extensionUpdates; case FaeAutoUpdate: return &state_->faeUpdates;
-        case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case BookmarksRowHit: return &state_->bookmarksBarRow; case HermesBridgeHit: return &state_->hermesBridge; default: return nullptr;
+        case GrayscaleText: return &state_->grayscaleText; case FocusModeHit: return &state_->focusMode; case BookmarksRowHit: return &state_->bookmarksBarRow; case HermesBridgeHit: return &state_->hermesBridge; case SideToolbarHit: return &state_->sideToolbar; default: return nullptr;
         }
     }
     static BrowserSettings::Change SwitchChange(int hit) {
@@ -1097,7 +1102,7 @@ private:
         case ConfirmClose: return C::ConfirmCloseTabs; case CloseWithLastTab: return C::CloseWithLastTab; case AdBlock: return C::AdBlock;
         case HttpsOnly: return C::HttpsOnly; case ThirdPartyCookies: return C::ThirdPartyCookies; case MemorySaver: return C::MemorySaver;
         case MuteBackground: return C::MuteBackground; case YouTubeCap: return C::YouTubeCap; case ExtAutoUpdate: return C::ExtensionUpdates; case FaeAutoUpdate: return C::FaeUpdates; case GrayscaleText: return C::GrayscaleText;
-        case FocusModeHit: return C::FocusMode; case BookmarksRowHit: return C::BookmarksBar; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
+        case FocusModeHit: return C::FocusMode; case BookmarksRowHit: case SideToolbarHit: return C::BookmarksBar; case HermesBridgeHit: return C::HermesBridge; default: return C::ClearOnExit;
         }
     }
     bool SwitchValue(int hit) const { auto* f = SwitchField(hit); return f && *f; }
@@ -1913,6 +1918,7 @@ private:
         case DirectionHit: SetLayout(*state_, k); changed(Change::UiDirection); break;
         case ColorThemeHit: state_->colorTheme = k; changed(Change::ColorTheme); break;
         case AddressWidthHit: state_->addressFullWidth = k == 1; changed(Change::AddressWidth); break;
+        case PinSizeHit: state_->pinnedSize = k == 0 ? 32 : k == 2 ? 58 : 0; changed(Change::AddressWidth); break;   // same effect: the chrome is laid out again
         case Sleep: state_->sleepMinutes = SleepChoices[k]; changed(Change::Sleep); break;
         case TabPositionHit: state_->tabPosition = static_cast<BrowserSettings::TabPosition>(k); changed(Change::TabPosition); break;
         case AutoplayHit: state_->autoplay = static_cast<BrowserSettings::Autoplay>(k); changed(Change::Autoplay); break;
