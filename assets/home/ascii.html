@@ -90,10 +90,12 @@ const H_FIELD = 0, N_FIELD = 8;   // lavande -> pêche
 const H_WING = 8,  N_WING = 7;    // cœur pêche clair -> bord rosé
 const H_NAME = 15, N_NAME = 7;    // cœur blanc lavande -> bord lavande
 const H_HI = 22;                  // étincelle
-for (let i = 0; i < N_FIELD; i++) HUES.push(mix(hex("#A994E6"), hex("#F5BFA2"), i / (N_FIELD - 1)));
-for (let i = 0; i < N_WING; i++)  HUES.push(mix(hex("#FFCDB0"), hex("#EA8A86"), i / (N_WING - 1)));
-for (let i = 0; i < N_NAME; i++)  HUES.push(mix(hex("#F7F2FD"), hex("#B8A1FF"), i / (N_NAME - 1)));
-HUES.push(hex("#FFF4EC"));
+/* The inks: the drawing's own, or what Fae derives from the person's theme (CFG.pal, HomeAsciiInks). */
+const INKS = CFG.pal || ["#A994E6", "#F5BFA2", "#FFCDB0", "#EA8A86", "#F7F2FD", "#B8A1FF", "#FFF4EC"];
+for (let i = 0; i < N_FIELD; i++) HUES.push(mix(hex(INKS[0]), hex(INKS[1]), i / (N_FIELD - 1)));
+for (let i = 0; i < N_WING; i++)  HUES.push(mix(hex(INKS[2]), hex(INKS[3]), i / (N_WING - 1)));
+for (let i = 0; i < N_NAME; i++)  HUES.push(mix(hex(INKS[4]), hex(INKS[5]), i / (N_NAME - 1)));
+HUES.push(hex(INKS[6]));
 const BG = "{{PIECE}}";
 
 /* ---------- glyphes ---------- */

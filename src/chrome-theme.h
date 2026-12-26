@@ -105,6 +105,8 @@ inline constexpr Key Keys[] = {
     {"icon", -1}, {"accent", -1}, {"folder", -1},
     {"line", 27}, {"selected", 58},
     {"neon", -1}, {"success", -1}, {"warning", -1}, {"info", -1},   // state inks; absent: nothing changes
+    {"home_field_from", -1}, {"home_field_to", -1}, {"home_wing_from", -1}, {"home_wing_to", -1},   // the ASCII home page's drawing
+    {"home_name_from", -1}, {"home_name_to", -1}, {"home_spark", -1},
 };
 inline bool ReadUser(std::string_view text, User& u, std::string& error) {
     u = {}; StrictJson::Value v;

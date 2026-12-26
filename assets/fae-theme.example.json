@@ -32,6 +32,15 @@
     // "success": "#39FF88",        // a switch that is on, the success mark
     // "warning": "#FFD93D",        // "not secure" in the address field
     // "info": "#00E5FF",           // the information mark
+
+    // --- The ASCII home page's drawing (absent: derived from the theme's text, accent and folder) --------------
+    // "home_field_from": "#A994E6", // the wind, at one end
+    // "home_field_to": "#F5BFA2",   // the wind, at the other
+    // "home_wing_from": "#FFCDB0",  // the wings' heart
+    // "home_wing_to": "#EA8A86",    // the wings' edge
+    // "home_name_from": "#F7F2FD",  // the name's heart
+    // "home_name_to": "#B8A1FF",    // the name's edge
+    // "home_spark": "#FFF4EC",      // sparks and highlights
   },
   "font": {
     // "family": "Segoe UI",        // any font installed on Windows; empty or absent: Geist (bundled)
