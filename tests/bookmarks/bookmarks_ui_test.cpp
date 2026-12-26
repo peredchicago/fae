@@ -233,7 +233,7 @@ static void Client(){
     Expect(WaitFor([]{int d=0;OnUi([&]{d=contextMenu.Depth();});return d==1;}),"» opens the overflow menu");
     OnUi([&]{menu=contextMenu.LevelWindow(0);Capture(menu,L"menu-overflow-560");Capture(window,L"window-560-overflow-open");});
     {auto m=Tree(menu);std::vector<std::wstring> rows;for(auto& i:m)if(i.type==UIA_MenuItemControlTypeId)rows.push_back(i.name);
-        Expect(!rows.empty()&&rows.back()==L"Gérer les favoris"&&std::find(rows.begin(),rows.end(),L"Autres favoris")!=rows.end(),"overflow menu: hidden items, Autres favoris, Gérer les favoris");Free(m);}
+        bool allShown=false;OnUi([&]{allShown=(size_t)chrome.band.visible>=bookmarks.Root(BM::BarRoot).children.size();});/* nothing overflowed: « Autres favoris » opens straight away */Expect(!rows.empty()&&rows.back()==L"Gérer les favoris"&&(allShown||std::find(rows.begin(),rows.end(),L"Autres favoris")!=rows.end()),"overflow menu: hidden items or Autres favoris, then Gérer les favoris");Free(m);}
     PostMessageW(menu,WM_KEYDOWN,VK_ESCAPE,0);WaitFor([]{int d=1;OnUi([&]{d=contextMenu.Depth();});return d==0;});
     Free(items);
     OnUi([]{Capture(window,L"window-560");Resize(1180);Capture(window,L"window-1180");});

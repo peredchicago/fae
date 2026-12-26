@@ -103,7 +103,7 @@ int wmain(int argc, wchar_t** argv) {
         for (const auto [w, h] : {std::pair<float, float>{1164, 586}, {1904, 966}, {744, 446}}) {
             SettingsUI::Drawer dr; Check(dr.Create(hi, owner, root, &st, hooks()), "page created"); dr.SizeForTest(w, h); dr.Show(); dr.SettleForTest();
             const std::wstring size = std::to_wstring(static_cast<int>(w)); int n = 0; bool lines = true, tall = true, inside = true, apart = true, more = true;
-            Check(dr.HeadForTest().size() == 11, "head: the eleven sections"); const auto search = dr.SearchForTest();
+            Check(dr.HeadForTest().size() == 12, "head: the twelve sections"); const auto search = dr.SearchForTest();
             for (size_t i = 0; i < dr.HeadForTest().size(); ++i) { const auto b = dr.HeadForTest()[i].box; inside = inside && b.left >= 0 && b.right <= w && !(b.right > search.left && b.top < search.bottom); }
             Check(inside, "head: every section inside the page, beside the search");
             for (const View v : sections) {
