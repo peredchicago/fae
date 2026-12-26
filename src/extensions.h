@@ -140,7 +140,7 @@ void ShowExtensionToast(const std::wstring& message,const std::wstring& detail,b
     s.message=message;s.detail=detail;s.durationMs=error?8000:4000;contextToast.Show(s,PageScreenRect(),[](bool){});
 }
 // ---- The popup (action.default_popup) -------------------------------------------------------------------------------
-struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};};
+struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};bool privateJar=false;};
 ExtensionPopup extensionPopup;
 std::map<std::wstring,SIZE> extensionPopupSizes;   // a popup reopens at its last size, shown at once
 void ShowExtensionPopup(){auto& p=extensionPopup;if(!p.hwnd||IsWindowVisible(p.hwnd))return;ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);if(p.controller.p)p.controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}
@@ -231,7 +231,8 @@ void OpenExtensionPopup(const UserExtension& e,RECT anchor){
         if(const auto known=extensionPopupSizes.find(p.id);known!=extensionPopupSizes.end()){PlaceExtensionPopup(known->second.cx,known->second.cy);ShowExtensionPopup();}
         else DeferAfter(600,[job=p.job]{if(job==extensionPopup.job)ShowExtensionPopup();});   // the page keeps the engine's focus until a click: « the last focused window's tab » stays the page's
         return S_OK;});
-    if(FAILED(environment->CreateCoreWebView2Controller(p.hwnd,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
+    p.privateJar=!privateWindow&&InPrivateJar(Active());
+    if(FAILED(PageController(p.hwnd,p.privateJar,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
     Log(L"EXTENSIONS popup "+e.id);
 }
 void OpenExtensionOptions(const UserExtension& e){if(e.options.empty())return;NewTab(L"chrome-extension://"+e.id+L"/"+e.options);Select(OwnCount()-1);Log(L"EXTENSIONS options "+e.id);}

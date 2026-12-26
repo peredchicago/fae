@@ -81,12 +81,12 @@ void ContainerBlocker(ICoreWebView2Profile* profile,int id,int b,std::function<v
     auto after=[base,id,b,then]{ContainerBlocker(base->p,id,b+1,then);};
     if(!AdBlockNeedsSource(b)&&GetFileAttributesW(ContainerMarkerFile(id,b).c_str())==INVALID_FILE_ATTRIBUTES){after();return;}
     if(!AdBlockSourceReady(b)){AdBlockSourceStart(b);DeferAfter(50,[base,id,b,then]{if(!halted)ContainerBlocker(base->p,id,b,then);});return;}
-    const std::wstring file=ContainerMarkerFile(id,b);
+    const std::wstring file=id==Containers::PrivateId?std::wstring():ContainerMarkerFile(id,b);   // « Privé »: nothing written
     auto add=[held,id,b,file,after]{
         if(!AdBlockWanted(b)){after();return;}
         auto added=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([b,file,after](HRESULT r,ICoreWebView2BrowserExtension* ext)->HRESULT{
             LPWSTR extId=nullptr;if(FAILED(r)||!ext||FAILED(ext->get_Id(&extId))||!extId)Log(L"CONTAINER adblock install failed "+HrText(r));
-            else{std::ofstream f(std::filesystem::path(file),std::ios::binary|std::ios::trunc);f<<AdBlockMarker(b,extId);CoTaskMemFree(extId);}
+            else if(file.empty())CoTaskMemFree(extId);else{std::ofstream f(std::filesystem::path(file),std::ios::binary|std::ios::trunc);f<<AdBlockMarker(b,extId);CoTaskMemFree(extId);}
             after();return S_OK;});
         const HRESULT asked=held->p->AddBrowserExtension(AdBlockSource(b).c_str(),added);added->Release();if(FAILED(asked))after();};
     auto listed=Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler,HRESULT,ICoreWebView2BrowserExtensionList*>([b,file,add,after](HRESULT hr,ICoreWebView2BrowserExtensionList* list)->HRESULT{
@@ -105,7 +105,7 @@ void ContainerBlocker(ICoreWebView2Profile* profile,int id,int b,std::function<v
 }
 // « Bloqueur de publicités » changed: the containers already open follow.
 void ContainersAdBlockChanged(){
-    containerBlocked.clear();std::set<int> ids;for(auto& t:pages)if(t&&t->container&&!InPrivateJar(t))ids.insert(t->container);
+    containerBlocked.clear();std::set<int> ids;for(auto& t:pages)if(t&&t->container&&!(privateWindow&&InPrivateJar(t)))ids.insert(t->container);
     for(int id:ids)WithProfile(id,[id](ICoreWebView2Profile* profile,std::function<void()> release){
         auto held=std::make_shared<Com<ICoreWebView2Profile>>();if(profile)held->set(profile);
         ContainerBlocker(held->p,id,0,[held,id,release]{containerBlocked[ContainerKey(id)]=ContainerWanted();release();});});

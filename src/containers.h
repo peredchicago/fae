@@ -10,7 +10,7 @@
 #include "profile-store.h"
 
 namespace Containers {
-// The built-in « Privé » jar: never in the list file (nothing to delete or rename); an InPrivate engine profile.
+// The built-in « Privé » jar: never in the list file (nothing to delete or rename); a throwaway engine profile (src/private-jar.h).
 constexpr int PrivateId=0x7fffffff;
 struct Container { int id=0; std::string name; /* UTF-8 */ int colour=0; bool wipe=false; /* a full clear still owed */ };
 struct List {

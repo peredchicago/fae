@@ -392,7 +392,7 @@ void ElementsTabChanged(); void ElementsTabClosed(const std::shared_ptr<Tab>& t)
 void ElementsDangerousDownload(int id,const std::wstring& path,const std::wstring& uri,COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason);
 void DownloadNavigationAsked(const std::shared_ptr<Tab>& t,const std::wstring& uri);
 void SyncRequestChip(); void ElementsNavigationStarting(const std::shared_ptr<Tab>& t); void VaultNavigationStarting(const std::shared_ptr<Tab>& t,std::uint64_t navigationId,const std::wstring& uri); void VaultNavigationCompleted(const std::shared_ptr<Tab>& t,std::uint64_t navigationId,bool ok); extern int vaultKeyPress; bool VaultKeyArmed(); extern ULONGLONG vaultKeyShownAt; void RequestChipActivated(); bool RequestChipOpen(); void ElementsNavigationCompleted(const std::shared_ptr<Tab>& t,bool ok);
-void OpenSandbox(std::shared_ptr<Tab> in=nullptr); void OpenFindBar(); bool InFullscreen(); void ToggleBrowserFullscreen(); void ShowTabLimitToast(const std::wstring& url=L""); int RestoreContainer(int id);void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options);void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers); void Defer(std::function<void()> job); void ShowImportDialog(bool keyboard,bool html=false); void ExportBookmarks(bool keyboard); void ImportPasswordsCsv(bool keyboard);
+void OpenSandbox(std::shared_ptr<Tab> in=nullptr); void OpenFindBar(); bool InFullscreen(); void ToggleBrowserFullscreen(); void ShowTabLimitToast(const std::wstring& url=L""); int RestoreContainer(int id);void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options);void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers); std::wstring PrivateJarName();bool PrivateJarHold(const std::shared_ptr<Tab>& t,const std::wstring& uri);void PrivateJarReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);void PrivateJarClosed();void PrivateJarsQuit();void PrivateJarsAfterEngine();void PrivateJarSweepSoon(std::wstring engineDir,int tries);void AddUserExtension(std::wstring folder,std::wstring expected,std::wstring label,bool owned); HRESULT PageController(HWND parent,bool jar,ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* done); void Defer(std::function<void()> job); void ShowImportDialog(bool keyboard,bool html=false); void ExportBookmarks(bool keyboard); void ImportPasswordsCsv(bool keyboard);
 void AskClearBrowsingData(bool demo=false,std::function<void(bool)> result=nullptr); bool CloseWindowAllowed(bool demo=false,std::function<void(bool)> result=nullptr);
 void ShowAboutDialog(); void ShowPrivateDialog(bool future=false); bool ElementSurfaceKey(UINT key,bool ctrl,bool alt,bool shift,int& cmd);
 void ElementsFrame(NativeChrome::Motion::Time now); NativeChrome::Motion::Wake ElementsNextWake(NativeChrome::Motion::Time now);
@@ -1447,7 +1447,7 @@ NativeChrome::Design::Rgb PieceRgb(){return NativeChrome::Design::ToneRgb(Native
 std::wstring PieceHex(){const auto c=PieceRgb();wchar_t t[8];swprintf(t,8,L"#%02X%02X%02X",(int)std::lround(c.r*255),(int)std::lround(c.g*255),(int)std::lround(c.b*255));return t;}
 bool OwnDocumentUri(const std::wstring& u){return u.empty()||u==L"about:blank"||u.rfind(L"data:",0)==0;}
 void PageBaseColor(const std::shared_ptr<Tab>& t,bool night){Com<ICoreWebView2Controller2> c2;if(t&&t->controller.p&&SUCCEEDED(t->controller->QueryInterface(IID_ICoreWebView2Controller2,(void**)&c2.p))&&c2.p){const auto c=PieceRgb();auto byte=[](float v){return (BYTE)std::lround(v*255);};c2->put_DefaultBackgroundColor(night?COREWEBVIEW2_COLOR{255,byte(c.r),byte(c.g),byte(c.b)}:COREWEBVIEW2_COLOR{255,255,255,255});}}
-void Navigate(std::shared_ptr<Tab> t,const std::wstring& uri){if(halted||SettingsTabNavigates(t,uri))return;if(!t||!t->view.p)return;t->navigationHeld=false; /* any navigation replaces a held one (AdBlockHoldStart) */t->navigateFrom=t->uri;t->navigateFromHome=t->home;t->navigateTo=uri; /* what the tab showed, in case this becomes a download */t->home=uri.empty();t->uri=uri;PageBaseColor(t,uri.empty());if(uri.empty()){t->blankIsHome=true;const auto html=HomeDocument();homeTiles.Set(*t,html!=HomeHtml());Check(t->view->NavigateToString(html.c_str()),L"NavigateToString");return;}
+void Navigate(std::shared_ptr<Tab> t,const std::wstring& uri){if(halted||SettingsTabNavigates(t,uri))return;if(!t||!t->view.p)return;t->navigationHeld=false; /* any navigation replaces a held one (AdBlockHoldStart) */if(PrivateJarHold(t,uri))return;t->navigateFrom=t->uri;t->navigateFromHome=t->home;t->navigateTo=uri; /* what the tab showed, in case this becomes a download */t->home=uri.empty();t->uri=uri;PageBaseColor(t,uri.empty());if(uri.empty()){t->blankIsHome=true;const auto html=HomeDocument();homeTiles.Set(*t,html!=HomeHtml());Check(t->view->NavigateToString(html.c_str()),L"NavigateToString");return;}
     // An address the engine refuses (E_INVALIDARG) is not the loss of the engine: the tab keeps what it showed (its home
     // page when it had nothing), so a bad link, bookmark or restored session never stops the browser.
     const HRESULT hr=t->view->Navigate(uri.c_str());if(hr==E_INVALIDARG){Log(L"NAVIGATE refused: invalid address");t->uri=t->navigateFrom;t->home=t->navigateFromHome;t->navigateTo.clear();if(t->uri.empty()||t->home)Navigate(t,L"");else if(t==Active())Update();return;}
@@ -1571,7 +1571,7 @@ void CloseAt(int index,CloseReason why=CloseReason::User){if(halted||index<0||in
     {auto closing=pages[index];if(active&&closing->group){auto m=Members(closing->group);auto it=std::find(m.begin(),m.end(),closing);std::shared_ptr<Tab> heir=it!=m.end()&&it+1!=m.end()?*(it+1):it!=m.begin()&&it!=m.end()?*(it-1):nullptr;if(heir){const int j=TabIndexOf(heir);next=j>index?j-1:j;}}}
     // The person never lands on a tab of Hermès by a close: the last of theirs used, else a new tab.
     const bool ownLeft=OwnCount()>(agents?0:1);if(agents&&active){std::uint64_t used=0;for(int i=0;i<OwnCount();++i)if(pages[i]->usedAt>=used){next=i;used=pages[i]->usedAt;}}else if(active&&ownLeft)next=std::min(next,OwnCount()-2);
-    if(!WorkspaceParked()&&!quiet){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=pages[index];if(agents)HermesTabClosed(t);if(why!=CloseReason::Placeholder&&why!=CloseReason::Agent&&!InPrivateJar(t)&&!t->home&&!t->uri.empty()){if(closedTabs.size()==25)closedTabs.erase(closedTabs.begin());closedTabs.push_back({t->uri,t->title,index,WindowSessions::Closed::NowMs(),t->label,t->container});}ElementsTabClosed(t);FormsTabClosed(t);t->closed=true;if(t->settingsPage)SettingsTabGone();ForgetPagePicture(t->serial);t->favicon.Close();if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();pages.erase(pages.begin()+index);DissolveSmallGroups();RefreshAudio();
+    if(!WorkspaceParked()&&!quiet){motion.ClearInteractions();hover=pressed=keyboardFocus=0;}auto t=pages[index];if(agents)HermesTabClosed(t);if(why!=CloseReason::Placeholder&&why!=CloseReason::Agent&&!InPrivateJar(t)&&!t->home&&!t->uri.empty()){if(closedTabs.size()==25)closedTabs.erase(closedTabs.begin());closedTabs.push_back({t->uri,t->title,index,WindowSessions::Closed::NowMs(),t->label,t->container});}ElementsTabClosed(t);FormsTabClosed(t);t->closed=true;if(t->settingsPage)SettingsTabGone();ForgetPagePicture(t->serial);t->favicon.Close();if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();pages.erase(pages.begin()+index);DissolveSmallGroups();RefreshAudio();if(InPrivateJar(t))Defer([]{PrivateJarClosed();});
     if(pages.empty()||(!ownLeft&&(active||!agents))){current=-1;NewTab(NewTabTarget());}else if(active)Select(next);else{current=next;motion.SelectTab((int)pages[current]->serial,NativeChrome::Motion::Now());ApplyPages();Update();}
 }
 enum ShortcutCommand { FocusChrome=3000, FindPage, PrintActive, FocusChromeBack, MoveTabLeft='{', MoveTabRight='}', SelectTabBase=3010, DuplicateTabCommand=3080, CapturePageCommand=3081 };
@@ -2240,6 +2240,9 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
     const bool fresh=pages.empty()&&opening.empty(); // nothing restored, no link: the start's own new tab
     if(pages.empty()){nextTabContainer=0;NewTab(opening.empty()?NewTabTarget():opening);nextTabContainer=-1;MarkHomeFocus();}else{if(pages.size()==state.urls.size()){ApplySessionGroups(state.groups);ApplySessionTabGroups(state.tabGroups);for(int i=0;i<state.pinned;++i)if(!pages[i]->group)pages[i]->pinned=true;else break;}   /* the pinned tabs (a split member never is) */Select(state.active);if(!opening.empty()){nextTabContainer=0;NewTab(opening);nextTabContainer=-1;Select(OwnCount()-1);}}
     // Test only (tests/ui/private_jar_e2e.py): a « Privé » tab at start, no input needed to open the menu.
+#ifndef BROWSER_CHANNEL_RELEASE
+    {wchar_t f[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_EXTENSION",f,512);if(n&&n<512){const std::wstring folder=f;DeferAfter(3000,[folder]{AddUserExtension(folder,L"",L"test",false);});}}
+#endif
     {wchar_t u[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_PRIVATE_JAR",u,512);if(n&&n<512)OpenInContainer(u,Containers::PrivateId,-1);}
     OpenHeldTabs(fresh); // the new tabs asked for while the engine started, after the restored ones
     LowMemoryArm();   // src/tab-memory.h
@@ -2925,7 +2928,7 @@ void KeepPrivateDownload(unsigned tab,ICoreWebView2DownloadOperation* raw,std::s
     auto d=std::make_shared<PrivateDownload>();d->tab=tab;d->op.p=raw;d->view=std::move(view);privateDownloads.push_back(d);
     auto state=Callback<ICoreWebView2StateChangedEventHandler,ICoreWebView2DownloadOperation*,IUnknown*>([](ICoreWebView2DownloadOperation* op,IUnknown*)->HRESULT{
         COREWEBVIEW2_DOWNLOAD_STATE s;if(halted||FAILED(op->get_State(&s))||s==COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS)return S_OK;
-        Defer([op]{for(auto i=privateDownloads.begin();i!=privateDownloads.end();++i)if((*i)->op.p==op){if((*i)->view&&(*i)->view->p&&(*i)->view.use_count()==1){(*i)->view->p->Close();(*i)->view->set(nullptr);}privateDownloads.erase(i);break;}});return S_OK;});
+        Defer([op]{for(auto i=privateDownloads.begin();i!=privateDownloads.end();++i)if((*i)->op.p==op){if((*i)->view&&(*i)->view->p&&(*i)->view.use_count()==1){(*i)->view->p->Close();(*i)->view->set(nullptr);}privateDownloads.erase(i);break;}PrivateJarClosed();});return S_OK;});
     EventRegistrationToken token{};raw->add_StateChanged(state,&token);state->Release();
 }
 // A closing tab with a download in progress (or waiting for « Enregistrer sous »): its WebView stays, hidden, until
@@ -4565,7 +4568,7 @@ void CreateTab(std::wstring uri,int index,std::wstring title,const PopupHost::Re
 }
 bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options){
     return env&&SUCCEEDED(env->QueryInterface(IID_ICoreWebView2Environment10,(void**)&env10.p))&&env10.p&&SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&options.p))&&options.p
-        &&SUCCEEDED(options->put_ProfileName(Containers::ProfileName(id).c_str()));
+        &&SUCCEEDED(options->put_ProfileName(id==Containers::PrivateId?PrivateJarName().c_str():Containers::ProfileName(id).c_str()));
 }
 // The tab's WebView: created, wired, then navigated to `uri` (CreateTab, and PlumeRevive for an unloaded tab).
 void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const PopupHost::RequestPtr& popup){++t->engineGen;const EngineTab weak(t);
@@ -4656,16 +4659,16 @@ void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const 
         PageBaseColor(t,!popup&&uri.empty());   // before the first document (a new tab: Fae's night; a window.open target: white)
         Layout();if(!Check(c->put_IsVisible(FALSE),L"put_IsVisible initial"))return S_OK;t->placedVisible=0;
         if(popup){settle.armed=false;popups.Step(popup,true);return S_OK;}   // the engine navigates the target itself: never Navigate/NavigateToString here
-        if(t->container&&!InPrivateJar(t))ContainerReady(t,uri);else NavigateOrHold(t,uri);ApplyPages();return S_OK;   // its place beside the window, drawing (ContentArrived); held while the ad blocker is replaced (AdBlockHoldStart)
+        if(InPrivateJar(t)&&!privateWindow)PrivateJarReady(t,uri);else if(t->container&&!InPrivateJar(t))ContainerReady(t,uri);else NavigateOrHold(t,uri);ApplyPages();return S_OK;   // its place beside the window, drawing (ContentArrived); held while the ad blocker is replaced (AdBlockHoldStart)
     });
     if(popup){unownedCallbacks=false;PopupHost::Registry::Arm(popup,1);}   // the controller setup itself
     HRESULT hr=E_FAIL;ICoreWebView2Environment* creating=popup?PopupEnvironment(popup):environment.p;
     if(!creating){done->Release();if(popup)popups.Finish(popup,false);return;}
-    if(privateWindow||InPrivateJar(t)){
+    if(privateWindow){
         // InPrivate controller on a dedicated profile name: never the live profile under a private label.
         Com<ICoreWebView2Environment10> env10;Com<ICoreWebView2ControllerOptions> options;
         if(SUCCEEDED(creating->QueryInterface(IID_ICoreWebView2Environment10,(void**)&env10.p))&&env10.p&&SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&options.p))&&options.p
-           &&SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE))&&SUCCEEDED(options->put_ProfileName(privateWindow?PrivateProfileName:L"fae-private")))
+           &&SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE))&&SUCCEEDED(options->put_ProfileName(PrivateProfileName)))
             hr=env10->CreateCoreWebView2ControllerWithOptions(window,options.p,done);
         else{if(popup)popups.Finish(popup,false);Fail(L"InPrivate controller unavailable: no private window without it",E_NOINTERFACE);done->Release();return;}
     }else if(t->container){
@@ -7429,7 +7432,7 @@ case CaptureSavedMessage:CaptureSavedArrived(l);return 0;
 // relaunch or the next start. Release also gives up this window's open marker inside the profile lock.
 case WM_ACTIVATEAPP:if(!w)contentTransition.Cancel();break; /* another application came to the foreground */
 case WM_ENDSESSION:if(w)EndSession();return 0;
-case WM_CLOSE:Log(L"WINDOW close requested, popup "+(extensionPopup.hwnd?extensionPopup.id:std::wstring(L"none")));OuterDragEnd(true);BandDragEnd(true);if(!CloseWindowAllowed())return 0;windowClosing=true;StopDownloadsOnClose();popups.CancelAll(); /* pending window.open requests: settled before the profiles close */contentTransition.Cancel();SaveSession();SaveHistoryNow();HistoryFront(true);ProfilesClosing();if(!smoke&&!privateWindow&&!windowId.empty()&&WindowSessions::Release(dataDir,windowId,closeWithoutPrompt||selfUpdateRestart||!sessionReady,windowLive,ClosedWindowText()))Log(L"WINDOW closed among others: session set aside to reopen");SaveDownloads();if(!bookmarksSaveFailed)SaveBookmarks();if(!ClearOnExitAndClose())DestroyWindow(h);return 0;
+case WM_CLOSE:Log(L"WINDOW close requested, popup "+(extensionPopup.hwnd?extensionPopup.id:std::wstring(L"none")));OuterDragEnd(true);BandDragEnd(true);if(!CloseWindowAllowed())return 0;windowClosing=true;StopDownloadsOnClose();popups.CancelAll(); /* pending window.open requests: settled before the profiles close */contentTransition.Cancel();SaveSession();SaveHistoryNow();HistoryFront(true);PrivateJarsQuit();ProfilesClosing();if(!smoke&&!privateWindow&&!windowId.empty()&&WindowSessions::Release(dataDir,windowId,closeWithoutPrompt||selfUpdateRestart||!sessionReady,windowLive,ClosedWindowText()))Log(L"WINDOW closed among others: session set aside to reopen");SaveDownloads();if(!bookmarksSaveFailed)SaveBookmarks();if(!ClearOnExitAndClose())DestroyWindow(h);return 0;
 case WM_DESTROY:HermesBridgeStop();contentTransition.Destroy();StopEngineStart();accessibility.Detach();DisposeElementSurfaces();
     KillTimer(h,MotionTimerId);motionDeadline.reset();frameClock.Stop();frameClockReady=false;popups.CancelAll();for(auto&t:pages){t->closed=true;t->favicon.Close();if(t->controller.p)t->controller->Close();}pages.clear();KeepsAtExit(); /* a « Conserver » under way: its file gets its path, nothing hidden is left */ScrollbarDestroy();PostQuitMessage(0);return 0;
 }if(msg>=0xC000&&msg==HermesSettingMessage()){HermesSettingRead();return 0;}
@@ -7557,7 +7560,7 @@ HRESULT CreateEngine(std::uint64_t generation){
         if(!engineStart)return S_OK; // window gone: nothing to restore into
         if(used){if(environment.p&&environment.p!=env)WatchEngineExit(environment.p,root,id); /* a retry replaces an earlier environment: its hold follows its exit */environment.set(env);}
         engineStart->Created(generation,hr);return S_OK;});
-    PrepareSpelling(profileDir);auto options=NewEngineOptions();HRESULT hr=engineCreate(nullptr,profileDir.c_str(),options,done);options->Release();done->Release();
+    PrivateJarSweepSoon(profileDir,10);PrepareSpelling(profileDir);auto options=NewEngineOptions();HRESULT hr=engineCreate(nullptr,profileDir.c_str(),options,done);options->Release();done->Release();
     if(FAILED(hr))EngineDropped(root,id,L"start attempt not started");
     return hr;
 }
@@ -8371,6 +8374,7 @@ void CancelContentTransitionIfMoved(){if(contentTransition.Active())contentTrans
 #include "tabs-integration.h"   // « Onglets » (quality review 16/12): src/tabs-integration.h
 #include "groups-integration.h"
 #include "containers-integration.h"
+#include "private-jar.h"
 #include "onboarding-integration.h"
 #include "hermes-space.h"   // « Pont Hermès »
 #include "main-menu.h"      // The logo's menu
@@ -8479,5 +8483,5 @@ int WINAPI wWinMain(HINSTANCE hi,HINSTANCE,LPWSTR args,int show){
     StartWorkspaces();
     if(!smoke&&DefaultBrowser::Follow(HKEY_CURRENT_USER,base,Switchover::RegistrationTexts())){DefaultBrowser::NotifyChanged();Log(L"DEFAULT BROWSER registration follows the program's new name");}
     StartEngine(); // loader, probe, environment; a failure opens the recovery dialog
-    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){if(motionLab.Window()&&IsDialogMessageW(motionLab.Window(),&msg))continue;if(msg.message==WM_KEYDOWN||msg.message==WM_SYSKEYDOWN){int cmd=Key((UINT)msg.wParam);if(cmd){keyboardModality=true;Command(cmd);SyncAccessibility();continue;}}TranslateMessage(&msg);DispatchMessageW(&msg);}HistoryArchive::Queue().Stop();KeepsAfterEngine();StopEngineStart();engineStart.reset();environment.set(nullptr);if(loader)FreeLibrary(loader);RunPendingRelaunch();suggestions.Dispose();sheet.Dispose();settingsDrawer.Dispose();FinishHistoryRemoval();bookmarkPopover.Dispose();contextMenu.Dispose();splitOverlay.Dispose();splitFrames.Dispose();statusBubble.Dispose();motionLab.Dispose();chrome.Dispose();DeleteObject(font);DeleteObject(paper);for(auto name:NativeChrome::FontFiles)RemoveFontResourceExW((base+L"\\assets\\fonts\\"+name).c_str(),FR_PRIVATE,nullptr);CoUninitialize();return halted?2:0;
+    MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){if(motionLab.Window()&&IsDialogMessageW(motionLab.Window(),&msg))continue;if(msg.message==WM_KEYDOWN||msg.message==WM_SYSKEYDOWN){int cmd=Key((UINT)msg.wParam);if(cmd){keyboardModality=true;Command(cmd);SyncAccessibility();continue;}}TranslateMessage(&msg);DispatchMessageW(&msg);}HistoryArchive::Queue().Stop();KeepsAfterEngine();StopEngineStart();engineStart.reset();environment.set(nullptr);PrivateJarsAfterEngine();if(loader)FreeLibrary(loader);RunPendingRelaunch();suggestions.Dispose();sheet.Dispose();settingsDrawer.Dispose();FinishHistoryRemoval();bookmarkPopover.Dispose();contextMenu.Dispose();splitOverlay.Dispose();splitFrames.Dispose();statusBubble.Dispose();motionLab.Dispose();chrome.Dispose();DeleteObject(font);DeleteObject(paper);for(auto name:NativeChrome::FontFiles)RemoveFontResourceExW((base+L"\\assets\\fonts\\"+name).c_str(),FR_PRIVATE,nullptr);CoUninitialize();return halted?2:0;
 }
