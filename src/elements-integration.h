@@ -2122,6 +2122,7 @@ bool CrashPageMessage(const std::shared_ptr<Tab>& t,const std::wstring& source,c
     else{Log(L"CRASH PAGE « Fermer l'onglet »");Defer([weak]{auto tab=weak.lock();if(!tab||tab->closed)return;const int i=TabIndexOf(tab);if(i>=0)CloseAt(i);});}
     return true;
 }
+bool PagePressMessage(const std::wstring& message);   // src/open-behind.h
 HRESULT PageMessage(const std::shared_ptr<Tab>& t,ICoreWebView2WebMessageReceivedEventArgs* a){
     if(halted||!t||t->closed||!a)return S_OK;
     if(!t->https.shown.empty())return InterstitialMessage(t,a);
@@ -2134,6 +2135,7 @@ HRESULT PageMessage(const std::shared_ptr<Tab>& t,ICoreWebView2WebMessageReceive
     if(HomePageMessage(t,source,message))return S_OK; // the « Calme » page's search field (main.cpp)
     if(AudioPageMessage(t,message,source))return S_OK; // per-site audio reports (audio-integration.h)
     if(ScrollbarMessageFrom(t,message))return S_OK; // overlay scrollbar metrics (viewport-scrollbar-host.h)
+    if(PagePressMessage(message))return S_OK; // the press that may open a tab behind (open-behind.h)
     if(PrintPageMessage(t,message))return S_OK; // window.print() of the top document (print-integration.h)
     if(VaultCapture(t,source,message))return S_OK;
     if(CrashPageMessage(t,source,message))return S_OK;

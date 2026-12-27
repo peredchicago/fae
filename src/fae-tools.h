@@ -177,6 +177,7 @@ void SiteNotification(const std::shared_ptr<Tab>& t,ICoreWebView2NotificationRec
 // StartTabEngine: a new WebView has none of this on.
 void ToolsTabStarted(const std::shared_ptr<Tab>& t){
     t->translation={};t->dark=false;t->pip=false;t->cleaned={};const EngineTab weak(t);Com<ICoreWebView2_24> v;EventRegistrationToken token{};
+    if(FAILED(t->view->AddScriptToExecuteOnDocumentCreated(PressScript,nullptr)))Log(L"POPUP press script not added");
     WatchUserScripts(t);if(settings.youtubeCap)AddYouTubeCap(t);
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_24,(void**)&v.p))||!v.p){Log(L"NOTIFICATION ICoreWebView2_24 unavailable: the engine's own");return;}
     auto got=Callback<ICoreWebView2NotificationReceivedEventHandler,ICoreWebView2*,ICoreWebView2NotificationReceivedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2NotificationReceivedEventArgs* a)->HRESULT{SiteNotification(weak.lock(),a);return S_OK;});

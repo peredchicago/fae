@@ -3930,6 +3930,7 @@ void ApplyMemorySaver(){
     }
 }
 void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const PopupHost::RequestPtr& popup);
+#include "open-behind.h"   // middle click, Ctrl+click: behind
 #include "tab-memory.h"   // which hidden tabs keep their page
 #include "plume.h"   // « Mode Plume »
 #include "extension-page.h"   // A script run in an extension's own page
@@ -4527,11 +4528,11 @@ HRESULT NewWindowRequested(const std::shared_ptr<Tab>& opener,ICoreWebView2NewWi
     if(pages.size()>=128){if(WorkspaceParked())Log(L"TABS limit reached in a hidden profile");else ShowTabLimitToast(uri);return S_OK;}
     ICoreWebView2Deferral* deferral=nullptr;if(FAILED(a->GetDeferral(&deferral))||!deferral){Log(L"POPUP refused: no deferral");return S_OK;}
     auto com=std::make_shared<PopupCom>();com->deferral.deferral=deferral;com->args=ComRef<ICoreWebView2NewWindowRequestedEventArgs>(a);com->env.set(environment.p);
-    auto r=std::make_shared<PopupHost::Request>();{Com<ICoreWebView2WindowFeatures> f;BOOL sized=FALSE;r->sized=SUCCEEDED(a->get_WindowFeatures(&f.p))&&f.p&&SUCCEEDED(f->get_HasSize(&sized))&&sized;}r->owner=WorkspaceNow();r->opener=opener->serial;r->userInitiated=user!=FALSE;r->blank=uri==L"about:blank";r->com=com;
+    auto r=std::make_shared<PopupHost::Request>();{Com<ICoreWebView2WindowFeatures> f;BOOL sized=FALSE;r->sized=SUCCEEDED(a->get_WindowFeatures(&f.p))&&f.p&&SUCCEEDED(f->get_HasSize(&sized))&&sized;}r->owner=WorkspaceNow();r->opener=opener->serial;r->userInitiated=user!=FALSE;r->blank=uri==L"about:blank";r->behind=opener==Active()&&!WorkspaceParked()&&OpensBehind(user!=FALSE,r->sized);r->com=com;
     r->complete=[weakCom=std::weak_ptr<PopupCom>(com)]{if(auto c=weakCom.lock())c->deferral.Complete();};
     r->ready=[weakReq=std::weak_ptr<PopupHost::Request>(r)]{if(auto q=weakReq.lock())PopupAssign(q);};
     popups.Add(r);
-    Log(std::wstring(L"POPUP request ")+(r->blank?L"blank":L"web")+L" user="+(user?L"1":L"0"));
+    Log(std::wstring(L"POPUP request ")+(r->blank?L"blank":L"web")+L" user="+(user?L"1":L"0")+(r->behind?L" behind":L""));
     CreateTab(uri,-1,TR(tab_new),r);
     return S_OK;
 }
@@ -4566,6 +4567,7 @@ void CreateTab(std::wstring uri,int index,std::wstring title,const PopupHost::Re
      if(popup&&from&&tabGroups.count(from->label)){t->label=from->label;for(int i=0;i<OwnCount();++i)if(pages[i]->label==from->label)index=i+1;}
      else if(nextTabLabel>=0)t->label=nextTabLabel;   // only an opener that says so joins a group: a bookmark, history or a new tab never does
      nextTabLabel=-1;if(tabGroups.count(t->label))tabGroups[t->label].collapsed=false;}
+    if(popup&&popup->behind){CancelTabDrag();if(index<=current)++current;pages.insert(pages.begin()+index,t);chrome.animateTabLayout=true;Layout();InvalidateChrome();TabMemorySchedule();StartTabEngine(t,uri,popup);return;}   // the page on screen stays
     const bool openTransition=!parked&&!keepContentTransition&&current>=0&&current<(int)pages.size()&&pages[current]&&!pages[current]->closed&&pages[current]->controller.p;if(openTransition)BeginContentTransition(ContentTransition::Kind::Tab); /* the outgoing page, captured before it is hidden */CancelTabDrag();pages.insert(pages.begin()+index,t);{KeepContentTransition keep;Select(index);}if(openTransition)RevealContentTransition();
     // « Mode Plume »: a restored tab other than the one shown keeps only its address, title and icon; its
     // WebView starts when it is shown (ApplyPages → PlumeRevive).
@@ -7304,7 +7306,7 @@ case WM_DPICHANGED:{contentTransition.Cancel();auto r=(RECT*)l;const RECT m=InFu
     return 0;}
 case WM_SIZE:chrome.maximized=w==SIZE_MAXIMIZED;if(fullscreenTraceAt){RECT r{};GetWindowRect(h,&r);FullscreenStep(L"window "+RectText(r)+(w==SIZE_MAXIMIZED?L" maximized":w==SIZE_MINIMIZED?L" minimized":L" normal"));}HideSuggestions();FormsHideAll();if(motionMinimized!=(w==SIZE_MINIMIZED)){motionMinimized=w==SIZE_MINIMIZED;HomeTell(); /* an open « ASCII » page stops / starts again */}contentTransition.Cancel(); /* resize / minimise / maximise */if(!motionMinimized){Layout();sheet.Reposition();settingsDrawer.Reposition();RepositionElementSurfaces();}else{CloseDownloadSurfaces(false);audioPanel.Hide(false,false);historyDrawer.Hide(false,false);bookmarksDrawer.Hide(false,false);bookmarkPopover.Hide();HideBookmarkToasts();}ScheduleMotion(NativeChrome::Motion::Now()); /* i18n-exempt: fullscreen log trace */
     return 0;
-case WM_PARENTNOTIFY:{const UINT e=LOWORD(w);if(e==WM_LBUTTONDOWN||e==WM_RBUTTONDOWN||e==WM_MBUTTONDOWN||e==WM_XBUTTONDOWN||e==0x0246 /* WM_POINTERDOWN */){ContentTransitionInput(L"click");if(chrome.sidebarPopover)SidebarPopover(false);}break;}
+case WM_PARENTNOTIFY:{const UINT e=LOWORD(w);if(e==WM_LBUTTONDOWN||e==WM_MBUTTONDOWN)PagePressed(e);if(e==WM_LBUTTONDOWN||e==WM_RBUTTONDOWN||e==WM_MBUTTONDOWN||e==WM_XBUTTONDOWN||e==0x0246 /* WM_POINTERDOWN */){ContentTransitionInput(L"click");if(chrome.sidebarPopover)SidebarPopover(false);}break;}
 case WM_MOVE:HermesFollow();contentTransition.Cancel();RepositionElementSurfaces();HideSuggestions();FormsHideAll();SyncStatusBubble();sheet.Reposition();settingsDrawer.Reposition();if(bookmarkPopover.Visible())bookmarkPopover.Hide();
     return 0;
 case WM_ERASEBKGND:return 1;
