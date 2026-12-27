@@ -5884,13 +5884,15 @@ void PopoverClosed(bool keyboard){
     if(!keyboard)return;
     if(popoverReturn){SetForegroundWindow(window);SetFocus(window);keyboardModality=true;keyboardFocus=popoverReturn;InvalidateChrome();SyncAccessibility();}else FocusPage();
 }
+// A favourite's new tab is the profile's own, not in the container on screen; from « Privé » it stays there (nothing leaks out).
+int BookmarkContainer(){return InPrivateJar(Active())?Containers::PrivateId:0;}
 void OpenBookmarkUrl(const std::wstring& url,int mode){ // 0 here, 1 background tab, 2 foreground tab
     if(halted||url.empty()||!BM::Admissible(url))return;
     Log(L"BOOKMARKS open "+url+(mode==1?L" (background tab)":mode==2?L" (new tab)":L""));
     auto t=Active();
     if(mode==0&&t&&t->view.p){Navigate(t,url);FocusPage();return;}
     if(pages.size()>=128)return;
-    const int previous=current;NewTab(url);if(mode==1&&previous>=0&&previous<(int)pages.size())Select(previous);
+    const int previous=current;if(mode)nextTabContainer=BookmarkContainer();NewTab(url);nextTabContainer=-1;if(mode==1&&previous>=0&&previous<(int)pages.size())Select(previous);
 }
 void OpenUrls(const std::vector<std::wstring>& urls);
 void OpenAllIn(BM::Id folder){
@@ -5900,7 +5902,7 @@ void OpenAllIn(BM::Id folder){
     OpenUrls(urls);
 }
 void OpenUrls(const std::vector<std::wstring>& urls){
-    const int previous=current;for(auto& u:urls){if(pages.size()>=128)break;NewTab(u);}
+    const int previous=current;nextTabContainer=BookmarkContainer();for(auto& u:urls){if(pages.size()>=128)break;NewTab(u);}nextTabContainer=-1;
     if(previous>=0&&previous<(int)pages.size())Select(previous);
     AnnounceBookmark(TRP(bookmark_opened_in_tabs,urls.size()));
 }

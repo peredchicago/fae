@@ -6,7 +6,7 @@ fill: a password manager's work (content script in every frame, a question to it
   where the worker has to know which tab is on screen.
 containers: added, off, on, new version, restart, « Privé », removed: each container follows, its data kept, one welcome.
 icons: setIcon, badge, colours and title, for all tabs and for one, on the toolbar button.
-favourites: every way to open one from a container's tab, and « Open in container »."""
+favourites: opened from a container's tab, a new tab is outside it (« Privé » stays private), and « Open in container »."""
 import base64, hashlib, http.server, json, os, shutil, sys, threading, time
 from pathlib import Path
 
@@ -240,21 +240,21 @@ def step_icons():
 
 def step_favourites():
     marks = f'browser-bookmarks 1\n10\t1\tL\t0\tFav\t{SITE}page-fav\n11\t1\tF\t0\tFolder\t\n12\t11\tL\t0\tInside\t{SITE}page-inside\nend\t3\n'
-    seed([('page-a', 0), ('page-one', 1)], False, bookmarks=marks); fae = start(1, BROWSER_TEST_PRIVATE_JAR=SITE + 'page-secret'); time.sleep(4); fae.shortcut(3011); one = until(lambda: find(fae, 'page-one')); jar = one['browserContextId']; own = None
+    seed([('page-a', 0), ('page-one', 1)], False, bookmarks=marks); fae = start(1, BROWSER_TEST_PRIVATE_JAR=SITE + 'page-secret'); time.sleep(4); fae.shortcut(3011); one = until(lambda: find(fae, 'page-one')); jar = one['browserContextId']; own = until(lambda: find(fae, 'page-a'))['browserContextId']; check(own != jar, 'the profile and the container are apart')
     def opened(what, act, page, want):
         known = {p['targetId'] for p in fae.pages()}; act(); new = until(lambda: [p for p in fae.pages() if p['targetId'] not in known and p['url'].endswith(page)], 12)
         check(bool(new) and all((p['browserContextId'] == want) for p in new), f'{what}: {["same container" if p["browserContextId"] == jar else "elsewhere" for p in new or []]}'); fae.shortcut(3011)
-    opened('middle click on the bar', lambda: press(fae, 'Fav', 'middle', prefix=True), 'page-fav', jar)
-    opened('Ctrl+click on the bar', lambda: press(fae, 'Fav', 'left', 8, prefix=True), 'page-fav', jar)
-    opened('Shift+click on the bar', lambda: press(fae, 'Fav', 'left', 4, prefix=True), 'page-fav', jar)
+    opened('middle click on the bar', lambda: press(fae, 'Fav', 'middle', prefix=True), 'page-fav', own)
+    opened('Ctrl+click on the bar', lambda: press(fae, 'Fav', 'left', 8, prefix=True), 'page-fav', own)
+    opened('Shift+click on the bar', lambda: press(fae, 'Fav', 'left', 4, prefix=True), 'page-fav', own)
     def folder(button, keys=0): press(fae, 'Folder', prefix=True); press(fae, 'Inside', button, keys, prefix=True); [u.PostMessageW(h, 0x100, 0x1B, 0) for h, c, _ in windows(fae.p.pid) if h != fae.window]; time.sleep(.5)
-    opened('middle click in a folder', lambda: folder('middle'), 'page-inside', jar)
-    opened('Ctrl+click in a folder', lambda: folder('left', 8), 'page-inside', jar)
+    opened('middle click in a folder', lambda: folder('middle'), 'page-inside', own)
+    opened('Ctrl+click in a folder', lambda: folder('left', 8), 'page-inside', own)
     def menu(row): press(fae, 'Fav', 'right', prefix=True); press(fae, row)
-    opened('« Open in new tab »', lambda: menu('Open in new tab'), 'page-fav', jar)
+    opened('« Open in new tab »', lambda: menu('Open in new tab'), 'page-fav', own)
     def sheet(): fae.shortcut(SHEET); press(fae, 'Inside', 'middle', prefix=True)
-    opened('middle click in the favourites sheet', sheet, 'page-inside', jar)
-    opened('every favourite of a folder', lambda: (press(fae, 'Folder', 'right', prefix=True), press(fae, 'Open 1 bookmark')), 'page-inside', jar)
+    opened('middle click in the favourites sheet', sheet, 'page-inside', own)
+    opened('every favourite of a folder', lambda: (press(fae, 'Folder', 'right', prefix=True), press(fae, 'Open 1 bookmark')), 'page-inside', own)
     fae.shortcut(3010 + len(fae.pages())); secret = find(fae, 'page-secret')   # « Privé », the last tab
     if secret:
         for i in range(12):
