@@ -167,7 +167,7 @@ void OpenInContainer(const std::wstring& uri,int id,int at){
 
 // Per saved tab, in the order of its addresses (« Réglages » is not kept).
 void FillSessionContainers(BrowserSession::State& state,int own){
-    for(int i=0;i<own&&i<(int)pages.size();++i)if(!Unkept(*pages[i])){if(pages[i]->muted)state.muted.push_back((int)state.containers.size());state.containers.push_back(pages[i]->container);}
+    for(int i=0;i<own&&i<(int)pages.size();++i)if(!Unkept(*pages[i])){if(pages[i]->muted)state.muted.push_back((int)state.containers.size());if(pages[i]->keepLoaded)state.kept.push_back((int)state.containers.size());state.containers.push_back(pages[i]->container);}
 }
 
 // ---- Réglages › Conteneurs (the only place they are managed) ------------------------------------------------------

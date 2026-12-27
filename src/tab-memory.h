@@ -6,7 +6,7 @@
 //    icon; shown again it loads again, at its scroll position, with its Back / Forward and its sessionStorage.
 //  - Unloaded, the tab left longest ago first: past MemoryPlan::live tabs; past a memory budget; when Windows says memory
 //    is low (every preset). The tab left last always stays, and none goes before its grace has passed.
-//  - Never unloaded: a tab in use (TabInUse), pinned, in fullscreen, still starting, the sandbox. A page holding typed
+//  - Never unloaded: a tab in use (TabInUse), pinned, « Ne pas décharger » (Tab::keepLoaded), in fullscreen, still starting, the sandbox. A page holding typed
 //    text only sleeps, as one its address alone does not bring back (TabCannotReload); one that would ask « leave this
 //    page? » (an upload, an unsaved document) or holds a call, is left alone.
 // Logs name tabs by serial, never by address. The « PLUME » of the log lines is what the benches read.
@@ -46,7 +46,7 @@ bool TabInUse(const std::shared_ptr<Tab>& t){
 }
 // Why a tab out of sight keeps its WebView. (Asleep with plumeAsleep 1, its page was asked: it can go.)
 bool TabKept(const std::shared_ptr<Tab>& t,const std::shared_ptr<Tab>& active){
-    if(!t||t==active||t->closed||t->unloaded||t->shown||!t->controller.p||!t->view.p||t->pinned)return true;
+    if(!t||t==active||t->closed||t->unloaded||t->shown||!t->controller.p||!t->view.p||t->pinned||t->keepLoaded)return true;
     if((t->sleeping&&t->plumeAsleep!=1)||t->popupSetup||t->sandbox||t->sandboxPending||t->pageFullscreen||t->navigationHeld||t->hang.probing||t->hang.reloading)return true;
     return TabInUse(t);
 }
