@@ -66,10 +66,11 @@ void ClearProfiles(int kinds,double start,double end,std::function<void(HRESULT)
 }
 
 // ---- The ad blocker in a container ---------------------------------------------------------------------------------
-// Extensions belong to a WebView2 profile: the built-in blocker is put in each container before its first page. The
-// person's own extensions are not installed there, nor are the site exceptions and « Mode Plume » lists.
-std::map<std::wstring,int> containerBlocked;   // « dataDir|id » -> the blocker wanted there when it was set up
-int ContainerWanted(){return settings.adBlock?1+(int)settings.adBlocker:0;}
+// Extensions belong to a WebView2 profile: the built-in blocker, then the person's own (src/container-extensions.h), are
+// put in each container before its first page. The site exceptions and « Mode Plume » lists are not.
+std::map<std::wstring,int> containerBlocked;   // « dataDir|id » -> what was wanted there when it was set up
+int extensionsChange=0;   // one more at each change of the person's extensions
+int ContainerWanted(){return (settings.adBlock?1+(int)settings.adBlocker:0)|extensionsChange<<4;}
 // Which install is in that container: an update of Fae brings a new folder, the old one is then replaced.
 std::wstring ContainerMarkerFile(int id,int b){return AdBlockMarkerFile(b)+L"-c"+std::to_wstring(id);}
 std::wstring ContainerKey(int id){return dataDir+L"|"+std::to_wstring(id);}
@@ -95,7 +96,8 @@ void ContainerBlocker(ICoreWebView2Profile* profile,int id,int b,std::function<v
         for(UINT i=0;i<count;++i){Com<ICoreWebView2BrowserExtension> ext;LPWSTR name=nullptr,extId=nullptr;
             if(FAILED(list->GetValueAtIndex(i,&ext.p))||!ext.p||FAILED(ext->get_Name(&name))||!name)continue;
             const bool ours=std::wstring(name)==adBlockers[b].name;CoTaskMemFree(name);if(!ours||FAILED(ext->get_Id(&extId))||!extId)continue;
-            const bool current=marker==AdBlockMarker(b,extId);CoTaskMemFree(extId);
+            if(UserExtensionKnown(extId)){CoTaskMemFree(extId);continue;}   // the person's own uBlock
+            const bool current=file.empty()||marker==AdBlockMarker(b,extId);   /* « Privé »: made in this run */CoTaskMemFree(extId);
             if(current){auto enabled=Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler,HRESULT>([after](HRESULT)->HRESULT{after();return S_OK;});
                 const HRESULT asked=ext->Enable(AdBlockWanted(b)?TRUE:FALSE,enabled);enabled->Release();if(FAILED(asked))after();return S_OK;}
             auto removed=Callback<ICoreWebView2BrowserExtensionRemoveCompletedHandler,HRESULT>([add](HRESULT)->HRESULT{add();return S_OK;});
@@ -103,14 +105,10 @@ void ContainerBlocker(ICoreWebView2Profile* profile,int id,int b,std::function<v
         add();return S_OK;});
     const HRESULT asked=held->p->GetBrowserExtensions(listed);listed->Release();if(FAILED(asked))after();
 }
+#include "container-extensions.h"
 // « Bloqueur de publicités » changed: the containers already open follow.
-void ContainersAdBlockChanged(){
-    containerBlocked.clear();std::set<int> ids;for(auto& t:pages)if(t&&t->container&&!(privateWindow&&InPrivateJar(t)))ids.insert(t->container);
-    for(int id:ids)WithProfile(id,[id](ICoreWebView2Profile* profile,std::function<void()> release){
-        auto held=std::make_shared<Com<ICoreWebView2Profile>>();if(profile)held->set(profile);
-        ContainerBlocker(held->p,id,0,[held,id,release]{containerBlocked[ContainerKey(id)]=ContainerWanted();release();});});
-}
-// A container tab's first page: once an owed wipe is done and the blocker is in its profile.
+void ContainersAdBlockChanged(){containerBlocked.clear();ContainersFollow();}
+// A container tab's first page: once an owed wipe is done, the blocker and the extensions in its profile.
 void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri){
     const int id=t->container;const std::weak_ptr<Tab> weak=t;const unsigned gen=t->engineGen;
     auto go=[weak,uri,gen]{auto tab=weak.lock();if(!tab||tab->closed||halted||tab->engineGen!=gen||!tab->view.p)return;
@@ -123,7 +121,7 @@ void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri){
     Com<ICoreWebView2_13> view13;Com<ICoreWebView2Profile> profile;
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_13,(void**)&view13.p))||!view13.p||FAILED(view13->get_Profile(&profile.p))||!profile.p){if(!wipe)NavigateOrHold(t,uri);return;}
     auto held=std::make_shared<Com<ICoreWebView2Profile>>();held->set(profile.p);
-    auto block=[held,id,wanted,go]{ContainerBlocker(held->p,id,0,[id,wanted,go]{containerBlocked[ContainerKey(id)]=wanted;go();});};
+    auto block=[held,id,go]{ContainerTurn(id,[held,id](std::function<void()> end){ContainerSetUp(held,id,end);},go);};
     if(!wipe){block();return;}
     ClearProfileData(held->p,0,0,0,[id,block](HRESULT hr){
         if(FAILED(hr)){Log(L"CONTAINER owed wipe failed: page not opened");return;}
@@ -150,13 +148,13 @@ void DeleteContainer(int id){
     ChangeContainers([id](Containers::List& l){if(auto* c=l.Find(id))c->wipe=true;});
     for(int i=(int)pages.size()-1;i>=0;--i)if(i<(int)pages.size()&&pages[i]->container==id)CloseAt(i);
     closedTabs.erase(std::remove_if(closedTabs.begin(),closedTabs.end(),[id](const ClosedTab& c){return c.container==id;}),closedTabs.end());
-    containerBlocked.erase(ContainerKey(id));
+    containerBlocked.erase(ContainerKey(id));if(extensionPopup.jar==id)CloseExtensionPopup();if(SidePanel::Jar()==id)SidePanel::Close();
     Defer([id]{WithProfile(id,[id](ICoreWebView2Profile* profile,std::function<void()> release){
         auto held=std::make_shared<Com<ICoreWebView2Profile>>();if(profile)held->set(profile);
         ClearProfileData(profile,0,0,0,[id,held,release](HRESULT hr){
             if(FAILED(hr)){release();Log(L"CONTAINER delete: data not cleared, kept in the list");return;}
             Com<ICoreWebView2Profile8> p8;if(held->p&&SUCCEEDED(held->p->QueryInterface(IID_ICoreWebView2Profile8,(void**)&p8.p))&&p8.p)p8->Delete();
-            release();ChangeContainers([id](Containers::List& l){l.items.erase(std::remove_if(l.items.begin(),l.items.end(),[id](const Containers::Container& c){return c.id==id;}),l.items.end());});
+            release();DeleteFileW(ContainerExtensionsFile(id).c_str());ChangeContainers([id](Containers::List& l){l.items.erase(std::remove_if(l.items.begin(),l.items.end(),[id](const Containers::Container& c){return c.id==id;}),l.items.end());});
             Log(L"CONTAINER deleted "+std::to_wstring(id));Update();settingsDrawer.ContainersChanged();});});});
 }
 // The address of `tab` again, in another container: a new tab beside it (cookies never move with a page).
@@ -230,6 +228,13 @@ void NewTabContainerMenu(int anchor){
 }
 CM::Item LinkContainerRow(){
     auto row=CM::With(CM::Command(ContainerLinkBase-1,TR(container_open_link_in)),L"fenetre");row.children=ContainerChoices(ContainerLinkBase,-1);return row;
+}
+// A favourite, in the container chosen: in front, as its « Ouvrir dans un nouvel onglet ».
+CM::Item BookmarkContainerRow(){auto row=LinkContainerRow();row.label=TR(container_open_in);return row;}
+bool OpenBookmarkIn(int chosen,const std::wstring& url){
+    if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+75)return false;
+    const int id=ContainerChosen(ContainerLinkBase,chosen);if(id>=0&&BM::Admissible(url)){Log(L"BOOKMARKS open in a container");OpenInContainer(url,id,-1);}
+    return true;
 }
 bool RunLinkContainerMenu(int chosen,const std::wstring& link){
     if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+75)return false;

@@ -392,7 +392,7 @@ void ElementsTabChanged(); void ElementsTabClosed(const std::shared_ptr<Tab>& t)
 void ElementsDangerousDownload(int id,const std::wstring& path,const std::wstring& uri,COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason);
 void DownloadNavigationAsked(const std::shared_ptr<Tab>& t,const std::wstring& uri);
 void SyncRequestChip(); void ElementsNavigationStarting(const std::shared_ptr<Tab>& t); void VaultNavigationStarting(const std::shared_ptr<Tab>& t,std::uint64_t navigationId,const std::wstring& uri); void VaultNavigationCompleted(const std::shared_ptr<Tab>& t,std::uint64_t navigationId,bool ok); extern int vaultKeyPress; bool VaultKeyArmed(); extern ULONGLONG vaultKeyShownAt; void RequestChipActivated(); bool RequestChipOpen(); void ElementsNavigationCompleted(const std::shared_ptr<Tab>& t,bool ok);
-void OpenSandbox(std::shared_ptr<Tab> in=nullptr); void OpenFindBar(); bool InFullscreen(); void ToggleBrowserFullscreen(); void ShowTabLimitToast(const std::wstring& url=L""); int RestoreContainer(int id);void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options);void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers); std::wstring PrivateJarName();bool PrivateJarHold(const std::shared_ptr<Tab>& t,const std::wstring& uri);void PrivateJarReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);void PrivateJarClosed();void PrivateJarsQuit();void PrivateJarsAfterEngine();void PrivateJarSweepSoon(std::wstring engineDir,int tries);void AddUserExtension(std::wstring folder,std::wstring expected,std::wstring label,bool owned); HRESULT PageController(HWND parent,bool jar,ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* done); void Defer(std::function<void()> job); void ShowImportDialog(bool keyboard,bool html=false); void ExportBookmarks(bool keyboard); void ImportPasswordsCsv(bool keyboard);
+void OpenSandbox(std::shared_ptr<Tab> in=nullptr); void OpenFindBar(); bool InFullscreen(); void ToggleBrowserFullscreen(); void ShowTabLimitToast(const std::wstring& url=L""); int RestoreContainer(int id);void ContainerReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Environment10>& env10,Com<ICoreWebView2ControllerOptions>& options);void ShowPartialRestoreToast(const std::vector<std::wstring>& urls,const std::vector<int>& containers); std::wstring PrivateJarName();bool PrivateJarHold(const std::shared_ptr<Tab>& t,const std::wstring& uri);void PrivateJarReady(const std::shared_ptr<Tab>& t,const std::wstring& uri);void PrivateJarClosed();void PrivateJarsQuit();void PrivateJarsAfterEngine();void PrivateJarSweepSoon(std::wstring engineDir,int tries);void AddUserExtension(std::wstring folder,std::wstring expected,std::wstring label,bool owned); HRESULT PageController(HWND parent,int jar,ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* done); void Defer(std::function<void()> job); void ShowImportDialog(bool keyboard,bool html=false); void ExportBookmarks(bool keyboard); void ImportPasswordsCsv(bool keyboard);
 void AskClearBrowsingData(bool demo=false,std::function<void(bool)> result=nullptr); bool CloseWindowAllowed(bool demo=false,std::function<void(bool)> result=nullptr);
 void ShowAboutDialog(); void ShowPrivateDialog(bool future=false); bool ElementSurfaceKey(UINT key,bool ctrl,bool alt,bool shift,int& cmd);
 void ElementsFrame(NativeChrome::Motion::Time now); NativeChrome::Motion::Wake ElementsNextWake(NativeChrome::Motion::Time now);
@@ -642,6 +642,7 @@ bool CrashPageOn(const std::shared_ptr<Tab>& t);   // src/elements-integration.h
 void LowMemoryArm();bool TabPast(const Tab& t,bool engineBack);bool TabAhead(const Tab& t,bool engineBack,bool engineForward);bool TabTravel(const std::shared_ptr<Tab>& t,bool back);   // src/tab-memory.h
 void OfferStoreInstall();   // src/extensions.h
 void ScriptOfferFollow();   // src/user-scripts-host.h
+void ExtensionIconsFollow();   // src/extension-icons.h
 void Update(){if(WorkspaceParked())return; /* a hidden profile's event: the window shows another profile */
     auto t=Active();if(!t)return;
     BOOL canGoBack=FALSE,canGoForward=FALSE;
@@ -655,7 +656,7 @@ void Update(){if(WorkspaceParked())return; /* a hidden profile's event: the wind
     chrome.SetEnabled('C',!t->home&&!t->uri.empty());if(!editing)SetWindowTextW(address,AddressBar::FieldText(t->addressDraft,t->home?std::wstring():t->uri).c_str()); /* QA Adresse 2: a kept draft, never rewritten by a page event */NativeUI::SetTextIfChanged(window,privateWindow?TRF(window_title_private,t->title):TRF(window_title,t->title)); /* only a new title reaches Windows: Update runs on every address, history and load event */RefreshTools(); /* builds the chrome (PERF-07: no second BuildChrome) */InvalidateRect(window,nullptr,FALSE);
     ScrollbarRefresh(NativeChrome::Motion::Now()); // home <-> page hides or restores the handle
     OfferStoreInstall();   // a Chrome Web Store page offers « Ajouter à Fae »
-    SidePanel::Follow();ScriptOfferFollow();
+    SidePanel::Follow();ScriptOfferFollow();ExtensionIconsFollow();
 }
 // Tab / profile switch transition (src/content-transition.h; functions defined before profile-workspace.h).
 ContentTransition::Overlay contentTransition; unsigned contentTransitionGeneration=0; constexpr UINT_PTR ContentTransitionTimerId=0x5051;
@@ -2233,7 +2234,7 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
     if(pages.empty()){nextTabContainer=0;NewTab(opening.empty()?NewTabTarget():opening);nextTabContainer=-1;MarkHomeFocus();}else{if(pages.size()==state.urls.size()){ApplySessionGroups(state.groups);ApplySessionTabGroups(state.tabGroups);for(int i=0;i<state.pinned;++i)if(!pages[i]->group)pages[i]->pinned=true;else break;}   /* the pinned tabs (a split member never is) */Select(state.active);if(!opening.empty()){nextTabContainer=0;NewTab(opening);nextTabContainer=-1;Select(OwnCount()-1);}}
     // Test only (tests/ui/private_jar_e2e.py): a « Privé » tab at start, no input needed to open the menu.
 #ifndef BROWSER_CHANNEL_RELEASE
-    {wchar_t f[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_EXTENSION",f,512);if(n&&n<512){const std::wstring folder=f;DeferAfter(3000,[folder]{AddUserExtension(folder,L"",L"test",false);});}}
+    {wchar_t f[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_EXTENSION",f,512);if(n&&n<512){const std::wstring folder=f;DeferAfter(3000,[folder]{AddUserExtension(folder,L"",L"test",false);});}void ExtensionTestSteps();ExtensionTestSteps();}
 #endif
     {wchar_t u[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_PRIVATE_JAR",u,512);if(n&&n<512)OpenInContainer(u,Containers::PrivateId,-1);}
     OpenHeldTabs(fresh); // the new tabs asked for while the engine started, after the restored ones
@@ -5883,13 +5884,15 @@ void PopoverClosed(bool keyboard){
     if(!keyboard)return;
     if(popoverReturn){SetForegroundWindow(window);SetFocus(window);keyboardModality=true;keyboardFocus=popoverReturn;InvalidateChrome();SyncAccessibility();}else FocusPage();
 }
+// A favourite's new tab is the profile's own, not in the container on screen; from « Privé » it stays there (nothing leaks out).
+int BookmarkContainer(){return InPrivateJar(Active())?Containers::PrivateId:0;}
 void OpenBookmarkUrl(const std::wstring& url,int mode){ // 0 here, 1 background tab, 2 foreground tab
     if(halted||url.empty()||!BM::Admissible(url))return;
     Log(L"BOOKMARKS open "+url+(mode==1?L" (background tab)":mode==2?L" (new tab)":L""));
     auto t=Active();
     if(mode==0&&t&&t->view.p){Navigate(t,url);FocusPage();return;}
     if(pages.size()>=128)return;
-    const int previous=current;NewTab(url);if(mode==1&&previous>=0&&previous<(int)pages.size())Select(previous);
+    const int previous=current;if(mode)nextTabContainer=BookmarkContainer();NewTab(url);nextTabContainer=-1;if(mode==1&&previous>=0&&previous<(int)pages.size())Select(previous);
 }
 void OpenUrls(const std::vector<std::wstring>& urls);
 void OpenAllIn(BM::Id folder){
@@ -5899,7 +5902,7 @@ void OpenAllIn(BM::Id folder){
     OpenUrls(urls);
 }
 void OpenUrls(const std::vector<std::wstring>& urls){
-    const int previous=current;for(auto& u:urls){if(pages.size()>=128)break;NewTab(u);}
+    const int previous=current;nextTabContainer=BookmarkContainer();for(auto& u:urls){if(pages.size()>=128)break;NewTab(u);}nextTabContainer=-1;
     if(previous>=0&&previous<(int)pages.size())Select(previous);
     AnnounceBookmark(TRP(bookmark_opened_in_tabs,urls.size()));
 }
@@ -6059,6 +6062,7 @@ void AddSeparator(BM::Id parent,size_t index){
     if(!id){BookmarkAddRefused();return;}
     PushUndo({{BookmarkStep::Created,id}},TR(bookmark_undo_add));SaveBookmarks();BookmarksChanged();AnnounceBookmark(TR(bookmark_separator_added));
 }
+CM::Item BookmarkContainerRow();bool OpenBookmarkIn(int chosen,const std::wstring& url);   // src/containers-integration.h
 namespace BookmarkMenu{enum{OpenTab=1,OpenAll,Edit,Duplicate,Copy,Delete,NewFolderItem,AddHere,ToggleBar,Promote,Customize,SeparatorAfter};}
 // The rows of a bookmark's own menu (tests read them: #138 « Personnaliser… » under « Renommer… », folders only).
 std::vector<CM::Item> BookmarkMenuItems(BM::Id id){
@@ -6070,7 +6074,7 @@ std::vector<CM::Item> BookmarkMenuItems(BM::Id id){
     auto toggle=CM::With(CM::Command(ToggleBar,BandToggleLabel(),TR(key_ctrl_shift_b)),L"signet");
     if(BM::IsSeparator(*n))return {del,CM::Separator(),line,move,toggle};
     if(folder){const size_t links=bookmarks.CountLinks(id);auto all=CM::With(CM::Command(OpenAll,TRP(bookmark_open_all,links),L"",links>0),L"ouvrir");items.push_back(all);}
-    else items.push_back(CM::With(CM::Command(OpenTab,TR(history_open_new_tab)),L"onglet"));
+    else{items.push_back(CM::With(CM::Command(OpenTab,TR(history_open_new_tab)),L"onglet"));if(!privateWindow)items.push_back(BookmarkContainerRow());}
     items.push_back(CM::Separator());
     items.push_back(CM::With(CM::Command(Edit,folder?TR(cmd_rename):TR(cmd_edit),L"F2"),L"crayon"));
     if(folder)items.push_back(CM::With(CM::Command(Customize,TR(cmd_customize_folder)),L"image"));   // #138: under « Renommer »
@@ -6099,6 +6103,7 @@ void BookmarkContextMenu(BM::Id id,POINT at,const RECT* anchor,bool keyboard){
     const RECT edit=region?RegionScreen(region):anchor?*anchor:RECT{at.x,at.y,at.x,at.y};
     const int surface=region?RenameBand:bookmarkMenuSurface; // a row of a native folder menu: none (popover)
     if(MenuKindOf(cmd)==MenuMoveTo){MoveBookmarkTo(id,MenuBookmark(cmd));return;}
+    if(!folder&&OpenBookmarkIn(cmd,n->url))return;
     switch(cmd){
     case OpenTab:OpenBookmarkUrl(n->url,2);break;
     case OpenAll:keyboardModality=contextMenu.LastChoiceKeyboard();OpenAllIn(id);break;
@@ -8375,6 +8380,7 @@ void CancelContentTransitionIfMoved(){if(contentTransition.Active())contentTrans
 #include "groups-integration.h"
 #include "containers-integration.h"
 #include "private-jar.h"
+#include "extension-icons.h"   // an extension's own icon, badge and title
 #include "onboarding-integration.h"
 #include "hermes-space.h"   // « Pont Hermès »
 #include "main-menu.h"      // The logo's menu

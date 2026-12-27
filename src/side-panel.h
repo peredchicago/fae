@@ -5,11 +5,11 @@
 // (PopupTabsShim). Included by fae-tools.h. One panel per window; it hides under a drawer, in fullscreen and Mode Focus.
 namespace SidePanel {
 constexpr float Width=380,Header=40;constexpr int CloseId=1,TabId=2;
-struct State{HWND hwnd=nullptr,close=nullptr,tab=nullptr;Com<ICoreWebView2Controller> controller;Com<ICoreWebView2> view;std::wstring url,title;unsigned job=0;bool open=false;std::wstring told;Workspace* owner=nullptr;HFONT font=nullptr;bool privateJar=false;} panel;
-bool PrivateOpen(){return panel.open&&panel.privateJar;}
+struct State{HWND hwnd=nullptr,close=nullptr,tab=nullptr;Com<ICoreWebView2Controller> controller;Com<ICoreWebView2> view;std::wstring url,title;unsigned job=0;bool open=false;std::wstring told;Workspace* owner=nullptr;HFONT font=nullptr;int jar=0;} panel;
+int Jar(){return panel.open?panel.jar:0;}   // the container it was opened from, whose pages it sees
 bool Wanted(){return panel.open&&panel.owner==WorkspaceNow()&&!InFullscreen()&&!chrome.floating;}
 float Reserve(){return Wanted()?Width:0;}
-std::wstring TabScript(){auto t=Active();return L"globalThis.__faeTab="+Vault::JsonString(t&&!t->home?t->uri:L"")+L";";}
+std::wstring TabScript(){auto t=Active();return L"globalThis.__faeTab="+Vault::JsonString(t&&!t->home&&ActiveContainer()==panel.jar?t->uri:L"")+L";";}
 // The tab in front changed (or its address): an extension's panel asks again at its next query.
 void Follow(){   // from Update: said once per address
     if(!panel.open||!panel.view.p||panel.url.rfind(L"chrome-extension://",0)!=0)return;const auto s=TabScript();if(s==panel.told)return;panel.told=s;panel.view->ExecuteScript(s.c_str(),nullptr);
@@ -72,7 +72,7 @@ void Open(const std::wstring& url,const std::wstring& title){
         if(p.url.rfind(L"chrome-extension://",0)!=0){go();return S_OK;}
         auto added=Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([go](HRESULT,LPCWSTR)->HRESULT{go();return S_OK;});
         auto t=Active();if(FAILED(p.view->AddScriptToExecuteOnDocumentCreated(PopupTabsShim(t&&!t->home?t->uri:L"").c_str(),added)))go();added->Release();return S_OK;});
-    p.privateJar=!privateWindow&&InPrivateJar(Active());
-    if(FAILED(PageController(p.hwnd,p.privateJar,created))){Log(L"PANEL no controller");Close();}created->Release();
+    p.jar=privateWindow?0:ActiveContainer();
+    if(FAILED(PageController(p.hwnd,p.jar,created))){Log(L"PANEL no controller");Close();}created->Release();
 }
 }

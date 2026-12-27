@@ -50,6 +50,17 @@ void ReadExtensionManifest(UserExtension& e){
 // ---- The engine's list ---------------------------------------------------------------------------------------------
 bool UserExtensionsAvailable(){return !privateWindow&&!smoke;}
 void PublishExtensions();
+void WithProfile(int id,std::function<void(ICoreWebView2Profile*,std::function<void()> release)> use);   // src/containers-integration.h
+void ContainersExtensionsChanged();void ExtensionIconsFollow();void ExtensionIconsClose(int container=-1);void ExtensionIconsDrop(const std::wstring& id,int container=0);void DressExtensionButton(NativeChrome::Chrome::ExtensionButton& b,const std::wstring& id);   // src/container-extensions.h, src/extension-icons.h
+// The profile's own extensions to change them, even when only container tabs are open: `release` once the engine answered.
+using OwnExtensions=std::function<void(ICoreWebView2BrowserExtensionList*,Com<ICoreWebView2Profile7>,std::function<void()> release)>;
+void WithOwnExtensions(OwnExtensions then){
+    if(!UserExtensionsAvailable()||halted){then(nullptr,{},[]{});return;}
+    WithProfile(0,[then](ICoreWebView2Profile* own,std::function<void()> release){
+        Com<ICoreWebView2Profile7> p7;if(!own||FAILED(own->QueryInterface(IID_ICoreWebView2Profile7,(void**)&p7.p))||!p7.p){then(nullptr,{},release);return;}
+        auto listed=Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler,HRESULT,ICoreWebView2BrowserExtensionList*>([then,p7,release](HRESULT hr,ICoreWebView2BrowserExtensionList* list)->HRESULT{then(SUCCEEDED(hr)?list:nullptr,p7,release);return S_OK;});
+        const HRESULT asked=p7->GetBrowserExtensions(listed);listed->Release();if(FAILED(asked))then(nullptr,p7,release);});
+}
 // Reads the profile's extensions, then `then` (UI thread). Without a live profile yet: nothing (called again later).
 void WithEngineExtensions(std::function<void(ICoreWebView2BrowserExtensionList*)> then){
     Com<ICoreWebView2Profile7> profile;if(!UserExtensionsAvailable()||halted||!LiveProfile(IID_ICoreWebView2Profile7,(void**)&profile.p)){then(nullptr);return;}
@@ -62,8 +73,12 @@ Com<ICoreWebView2BrowserExtension> FindExtension(ICoreWebView2BrowserExtensionLi
     return found;
 }
 void ExtensionUpdatesLoaded(const std::vector<std::wstring>& present);NativeChrome::SettingsUI::ExtensionUpdateState ExtensionUpdateOf(const std::wstring& id);void ReviewExtensionRights(std::wstring id);void CheckExtensionUpdates(bool manual);   // src/extension-update-host.h
-void RefreshExtensions(){
-    WithEngineExtensions([](ICoreWebView2BrowserExtensionList* list){
+void ReadExtensionList(ICoreWebView2BrowserExtensionList* list);void ExtensionsSettle();
+void RefreshExtensions(){WithEngineExtensions(ReadExtensionList);}
+// After a change: read again, and every container follows.
+void ExtensionsDiffer(){WithOwnExtensions([](ICoreWebView2BrowserExtensionList* list,Com<ICoreWebView2Profile7>,std::function<void()> release){if(list)ReadExtensionList(list);release();});ContainersExtensionsChanged();}
+void ReadExtensionList(ICoreWebView2BrowserExtensionList* list){
+    {
         if(!list){   // no live page to ask the engine (all unloaded, a settings tab in front): Fae's own records
             if(!UserExtensionsAvailable()||!userExtensions.empty())return;
             for(const auto& r:ExtensionRecords()){if(r.folder.empty())continue;UserExtension e;e.id=r.id;e.name=r.id;e.folder=r.folder;e.pinned=r.pinned;e.enabled=true;ReadExtensionManifest(e);if(!e.version.empty())userExtensions.push_back(e);}
@@ -86,8 +101,15 @@ void RefreshExtensions(){
         known.insert(known.end(),blocker.begin(),blocker.end());std::vector<UserExtension> ordered;
         for(const auto& r:records)for(const auto& e:known)if(e.id==r.id)ordered.push_back(e);
         for(const auto& e:known)if(std::none_of(records.begin(),records.end(),[&](const ExtensionRecord& r){return r.id==e.id;}))ordered.push_back(e);
-        userExtensions=std::move(ordered);PublishExtensions();ExtensionUpdatesLoaded(present);
-    });
+        userExtensions=std::move(ordered);PublishExtensions();ExtensionUpdatesLoaded(present);ExtensionsSettle();
+    }
+}
+// The profile's own copies have had the time to welcome the person: the containers may have them, silently (WorkerSettled).
+void ExtensionsSettle(){
+    static std::map<std::wstring,unsigned> asked;const unsigned mine=++asked[dataDir];
+    DeferAfter(5000,[mine]{if(halted||mine!=asked[dataDir]||!UserExtensionsAvailable())return;bool fresh=false;
+        for(const auto& r:ExtensionRecords())if(OwnedFolder(r.folder))fresh|=EP::WorkerSettled(r.folder);
+        if(fresh)ContainersExtensionsChanged();});
 }
 void SetExtensionPinned(const std::wstring& id,bool pinned){
     auto records=ExtensionRecords();bool found=false;for(auto& r:records)if(r.id==id){r.pinned=pinned;found=true;}
@@ -97,7 +119,8 @@ void SetExtensionPinned(const std::wstring& id,bool pinned){
 // ---- Toolbar and Réglages -------------------------------------------------------------------------------------------
 void PublishExtensions(){
     chrome.extensionsButton=UserExtensionsAvailable();chrome.extensionButtons.clear();
-    for(const auto& e:userExtensions)if(e.pinned&&e.enabled){NativeChrome::Chrome::ExtensionButton b;b.icon=e.icon;b.tip=e.name;b.letter=e.name.empty()?L"?":e.name.substr(0,1);chrome.extensionButtons.push_back(b);}
+    for(const auto& e:userExtensions)if(e.pinned&&e.enabled){NativeChrome::Chrome::ExtensionButton b;b.icon=e.icon;b.tip=e.name;b.letter=e.name.empty()?L"?":e.name.substr(0,1);DressExtensionButton(b,e.id);chrome.extensionButtons.push_back(b);}
+    ExtensionIconsFollow();
     RefreshTools();InvalidateChrome();settingsDrawer.ExtensionsChanged();extensionsPage.Changed();
 }
 // The toolbar button k → its extension.
@@ -140,7 +163,7 @@ void ShowExtensionToast(const std::wstring& message,const std::wstring& detail,b
     s.message=message;s.detail=detail;s.durationMs=error?8000:4000;contextToast.Show(s,PageScreenRect(),[](bool){});
 }
 // ---- The popup (action.default_popup) -------------------------------------------------------------------------------
-struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};bool privateJar=false;};
+struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;std::wstring id;unsigned job=0;bool wasActive=false;int polls=0;RECT anchor{};int jar=0;/* the container whose page it was opened on */};
 ExtensionPopup extensionPopup;
 std::map<std::wstring,SIZE> extensionPopupSizes;   // a popup reopens at its last size, shown at once
 void ShowExtensionPopup(){auto& p=extensionPopup;if(!p.hwnd||IsWindowVisible(p.hwnd))return;ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);if(p.controller.p)p.controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}
@@ -186,11 +209,11 @@ void MeasureExtensionPopup(unsigned job){
     view->ExecuteScript(L"(()=>{const d=document.documentElement,b=document.body||d,s=d.style.width;d.style.width='max-content';const w=Math.max(d.getBoundingClientRect().width,b.scrollWidth);d.style.width=s;return [Math.ceil(w),Math.ceil(Math.max(d.scrollHeight,b.scrollHeight,b.offsetHeight))]})()",read);read->Release();
 }
 std::wstring PopupTabsShim(const std::wstring& pageUrl){
-    return L"" FAE_WINDOW_GUARD L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
+    return L"" FAE_WINDOW_GUARD FAE_ACTION_TOLD L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
            L"const pick=async q=>{const url=globalThis.__faeTab;if(!url||!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);"
            L"const me=chrome.windows?(await chrome.windows.getCurrent()).id:-1,r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;"
            L"const all=(await own(r)).filter(t=>t.windowId!==me),hit=all.filter(t=>t.url===url||t.pendingUrl===url);"
-           L"return hit.length?hit.slice(0,1):own(q);};"
+           L"return hit.length?hit.sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0)).slice(0,1):own(q);};"
            L"T.query=(q,cb)=>{const p=pick(q);if(typeof cb==='function'){p.then(cb,()=>cb([]));return;}return p;};"
            L"T.getCurrent=cb=>{if(typeof cb==='function'){cb(undefined);return;}return Promise.resolve(undefined);};})();";   // a popup is no tab (Chrome: undefined)
 }
@@ -231,8 +254,8 @@ void OpenExtensionPopup(const UserExtension& e,RECT anchor){
         if(const auto known=extensionPopupSizes.find(p.id);known!=extensionPopupSizes.end()){PlaceExtensionPopup(known->second.cx,known->second.cy);ShowExtensionPopup();}
         else DeferAfter(600,[job=p.job]{if(job==extensionPopup.job)ShowExtensionPopup();});   // the page keeps the engine's focus until a click: « the last focused window's tab » stays the page's
         return S_OK;});
-    p.privateJar=!privateWindow&&InPrivateJar(Active());
-    if(FAILED(PageController(p.hwnd,p.privateJar,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
+    p.jar=privateWindow?0:ActiveContainer();
+    if(FAILED(PageController(p.hwnd,p.jar,created))){Log(L"EXTENSIONS popup: no controller");CloseExtensionPopup();}created->Release();
     Log(L"EXTENSIONS popup "+e.id);
 }
 void OpenExtensionOptions(const UserExtension& e){if(e.options.empty())return;NewTab(L"chrome-extension://"+e.id+L"/"+e.options);Select(OwnCount()-1);Log(L"EXTENSIONS options "+e.id);}
@@ -241,20 +264,21 @@ void OpenExtensionPanel(const UserExtension& e){SidePanel::Open(L"chrome-extensi
 void ActivateExtension(const UserExtension& e,RECT anchor){if(!e.popup.empty())OpenExtensionPopup(e,anchor);else if(!e.sidePanel.empty())OpenExtensionPanel(e);else OpenExtensionOptions(e);}
 // ---- Enable, remove, install ---------------------------------------------------------------------------------------
 void EnableExtension(std::wstring id,bool on){
-    WithEngineExtensions([id,on](ICoreWebView2BrowserExtensionList* list){
-        auto ext=FindExtension(list,id);if(!ext.p)return;
-        auto done=Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler,HRESULT>([id,on](HRESULT hr)->HRESULT{Log(std::wstring(L"EXTENSIONS ")+(on?L"enabled ":L"disabled ")+id+(FAILED(hr)?L" (failed)":L""));RefreshExtensions();return S_OK;});
-        ext->Enable(on?TRUE:FALSE,done);done->Release();});
+    if(!on&&extensionPopup.id==id)CloseExtensionPopup();
+    WithOwnExtensions([id,on](ICoreWebView2BrowserExtensionList* list,Com<ICoreWebView2Profile7>,std::function<void()> release){
+        auto ext=FindExtension(list,id);if(!ext.p){release();return;}
+        auto done=Callback<ICoreWebView2BrowserExtensionEnableCompletedHandler,HRESULT>([id,on,release](HRESULT hr)->HRESULT{Log(std::wstring(L"EXTENSIONS ")+(on?L"enabled ":L"disabled ")+id+(FAILED(hr)?L" (failed)":L""));release();ExtensionIconsDrop(id);ExtensionsDiffer();return S_OK;});
+        if(FAILED(ext->Enable(on?TRUE:FALSE,done)))release();done->Release();});
 }
 void RemoveUserExtension(std::wstring id){
     std::wstring name=id;for(const auto& e:userExtensions)if(e.id==id)name=e.name;
     if(extensionPopup.id==id)CloseExtensionPopup();
-    WithEngineExtensions([id,name](ICoreWebView2BrowserExtensionList* list){
+    WithOwnExtensions([id,name](ICoreWebView2BrowserExtensionList* list,Com<ICoreWebView2Profile7>,std::function<void()> release){
         auto ext=FindExtension(list,id);
-        auto forget=[id,name](bool ok){
+        auto forget=[id,name,release](bool ok){release();
             auto records=ExtensionRecords();std::wstring folder;records.erase(std::remove_if(records.begin(),records.end(),[&](const ExtensionRecord& r){if(r.id!=id)return false;folder=r.folder;return true;}),records.end());SaveExtensionRecords(records);
             if(!folder.empty())RemoveFolderLater(folder);ExtensionUpdate::Forget(ExtensionsRoot(),id);Log(L"EXTENSIONS removed "+id+(ok?L"":L" (engine refused)"));
-            ShowExtensionToast(TRF(extension_removed,name),L"",false);RefreshExtensions();};
+            ShowExtensionToast(TRF(extension_removed,name),L"",false);ExtensionsDiffer();};
         if(!ext.p){forget(true);return;}
         auto done=Callback<ICoreWebView2BrowserExtensionRemoveCompletedHandler,HRESULT>([forget](HRESULT hr)->HRESULT{forget(SUCCEEDED(hr));return S_OK;});
         if(FAILED(ext->Remove(done)))forget(false);done->Release();});
@@ -266,26 +290,36 @@ void AddUserExtension(std::wstring folder,std::wstring expected,std::wstring lab
     EP::Manifest m;std::string error;
     if(!EP::ReadManifest(folder,m,error)){Log(L"EXTENSIONS manifest unreadable: "+EP::Widen(error));failed(TR(extension_failed_package));return;}
     if(m.theme){ApplyTheme(folder,true);return;}
-    WithEngineExtensions([folder,expected,label,failed](ICoreWebView2BrowserExtensionList* list){
-        Com<ICoreWebView2Profile7> profile;if(!list||!LiveProfile(IID_ICoreWebView2Profile7,(void**)&profile.p)){failed(TR(extension_failed_engine));return;}
-        auto add=[folder,label,failed,profile]{
-            auto done=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([folder,label,failed](HRESULT hr,ICoreWebView2BrowserExtension* ext)->HRESULT{
-                LPWSTR id=nullptr;
+    WithOwnExtensions([folder,expected,label,failed](ICoreWebView2BrowserExtensionList* list,Com<ICoreWebView2Profile7> profile,std::function<void()> release){
+        if(!list||!profile.p){release();failed(TR(extension_failed_engine));return;}
+        auto add=[folder,label,failed,profile,release]{
+            auto done=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([folder,label,failed,release](HRESULT hr,ICoreWebView2BrowserExtension* ext)->HRESULT{
+                release();LPWSTR id=nullptr;
                 if(FAILED(hr)||!ext||FAILED(ext->get_Id(&id))||!id){wchar_t code[16];swprintf(code,16,L"0x%08lX",(unsigned long)hr);Log(std::wstring(L"EXTENSIONS install refused by the engine ")+code);failed(TR(extension_failed_engine));return S_OK;}
                 const std::wstring x=id;CoTaskMemFree(id);std::wstring name=label;LPWSTR n=nullptr;if(SUCCEEDED(ext->get_Name(&n))&&n){name=n;CoTaskMemFree(n);}
                 auto records=ExtensionRecords();std::wstring previous;bool found=false;
                 for(auto& r:records)if(r.id==x){previous=r.folder;r.folder=folder;found=true;}
                 if(!found)records.push_back({x,folder,true});SaveExtensionRecords(records);
-                if(!previous.empty()&&_wcsicmp(previous.c_str(),folder.c_str())!=0)RemoveFolderLater(previous);
+                if(!previous.empty()&&_wcsicmp(previous.c_str(),folder.c_str())!=0)DeferAfter(20000,[previous]{if(!halted)RemoveFolderLater(previous);});   /* the containers still run it until they follow; else swept at the next start */
                 ExtensionUpdate::Forget(ExtensionsRoot(),x);   // what an update left waiting is for the former folder
-                Log(L"EXTENSIONS installed "+x);ShowExtensionToast(TRF(extension_installed,name),L"",false);RefreshExtensions();return S_OK;});
-            if(FAILED(profile->AddBrowserExtension(folder.c_str(),done))){Log(L"EXTENSIONS AddBrowserExtension call failed");failed(TR(extension_failed_engine));}done->Release();};
+                Log(L"EXTENSIONS installed "+x);ShowExtensionToast(TRF(extension_installed,name),L"",false);ExtensionIconsDrop(x);ExtensionsDiffer();return S_OK;});
+            if(FAILED(profile->AddBrowserExtension(folder.c_str(),done))){release();Log(L"EXTENSIONS AddBrowserExtension call failed");failed(TR(extension_failed_engine));}done->Release();};
         // Already there: added over itself, never removed first. Remove erases its data (chrome.storage, IndexedDB), and
         // the engine takes another folder with the same id as a new version (measured, engine 159).
         Log((FindExtension(list,expected).p?L"EXTENSIONS replacing ":L"EXTENSIONS adding ")+folder.substr(folder.rfind(L'\\')+1));
         if(!expected.empty()&&extensionPopup.id==expected)CloseExtensionPopup();
         add();});
 }
+#ifndef BROWSER_CHANNEL_RELEASE
+// Tests (tests/ui/extensions_e2e.py): the lines « on|off|remove <id> », « add <folder> » of this file, run once each.
+void ExtensionTestSteps(){
+    wchar_t file[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_EXTENSION_STEPS",file,512);if(!n||n>=512||halted)return;
+    std::string text;if(EP::ReadFile(file,text,1u<<16)&&!text.empty()&&DeleteFileW(file)){std::istringstream lines(text);
+        for(std::string line;std::getline(lines,line);){const size_t at=line.find(' ');if(at==std::string::npos)continue;const std::string what=line.substr(0,at);const std::wstring to=EP::Widen(line.substr(at+1));
+            if(what=="add")AddUserExtension(to,L"",L"test",false);else if(what=="remove")RemoveUserExtension(to);else EnableExtension(to,what=="on");}}
+    DeferAfter(300,[]{ExtensionTestSteps();});
+}
+#endif
 // Off the UI thread: download (store), read, unpack, key; the UI thread polls `done` (as the ad blocker's folder).
 struct ExtensionJob{std::atomic<bool> done{false};std::wstring storeId,crx,label,folder,id;int failure=0;};   // 1 download, 2 package
 std::wstring EngineVersion(){LPWSTR v=nullptr;std::wstring s=L"143.0.0.0";if(environment.p&&SUCCEEDED(environment->get_BrowserVersionString(&v))&&v){s=v;CoTaskMemFree(v);}const size_t sp=s.find(L' ');if(sp!=std::wstring::npos)s.resize(sp);return s;}
