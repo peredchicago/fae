@@ -243,13 +243,14 @@ const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId==
 const at=await __faeActive(own);return at?(await own(r)).filter(t=>t.id===at.id):own(q)};
 T.query=(q,cb)=>{const p=pick(q);if(typeof cb==='function'){p.then(cb,()=>cb([]));return}return p}})();
 (()=>{const R=globalThis.chrome&&chrome.runtime;if(!R||!R.onInstalled)return;let known=null,until=0;
-R.onInstalled.addListener(d=>{if(!d||d.reason!=='install')return;until=Date.now()+60000;known=fetch(R.getURL('fae-known.txt')).then(r=>r.ok,()=>false)});
+R.onInstalled.addListener(d=>{const fresh=d&&d.reason==='install';if(!fresh&&(!d||d.reason!=='update'))return;until=Date.now()+60000;
+known=fetch(R.getURL('fae-known.txt')).then(async r=>r.ok&&(fresh||(await r.text()).trim()===R.getManifest().version),()=>false)});
 const hush=(o,k,none)=>{if(!o||!o[k])return;const own=o[k].bind(o);o[k]=(...a)=>{if(!known||Date.now()>until)return own(...a);
 const cb=typeof a[a.length-1]==='function'?a.pop():null,p=known.then(y=>y?none:own(...a));if(cb){p.then(cb,()=>cb());return}return p}};
 hush(chrome.tabs,'create',{id:-1,windowId:-1,index:-1});hush(chrome.windows,'create',{id:-1,tabs:[]});hush(R,'openOptionsPage')})();
 )JS";
-// The end of WorkerTabs: the « Privé » container installs the person's extensions again each time, and each would show
-// its welcome page. `fae-known.txt` (WorkerKnown) says the extension was welcomed already.
+// The end of WorkerTabs: a container installs the person's extensions again, and each would show its welcome page (or
+// « what's new »). `fae-known.txt` says the profile itself has had them: there (WorkerKnown), and its version (WorkerSettled).
 inline void WrapWorker(const std::wstring& folder){
     Manifest m;std::string error,text;if(!ReadManifest(folder,m,error)||!ReadFile(folder+L"\\manifest.json",text,1u<<20))return;
     const auto* b=m.json.Get("background");if(!b||!b->IsObject())return;const std::string worker=Str(b->Get("service_worker")),clean=Clean(worker);std::wstring rel;
@@ -264,11 +265,20 @@ inline void WrapWorker(const std::wstring& folder){
 }
 // An extension the person already has: wrapped if an older Fae installed it, Fae's worker file up to date, marked known.
 inline void WorkerKnown(const std::wstring& folder){
+    if(GetFileAttributesW((folder+L"\\fae-known.txt").c_str())==INVALID_FILE_ATTRIBUTES)std::ofstream(std::filesystem::path(folder+L"\\fae-known.txt"),std::ios::binary)<<"1";
     auto worker=[&]{Manifest m;std::string error;if(!ReadManifest(folder,m,error))return std::string();const auto* b=m.json.Get("background");return b&&b->IsObject()?Str(b->Get("service_worker")):std::string();};
     auto wrapped=[](const std::string& w){const std::string n="fae-worker.js";return w.size()>=n.size()&&w.compare(w.size()-n.size(),n.size(),n)==0;};
     std::string w=worker();if(w.empty())return;if(!wrapped(w)){WrapWorker(folder);w=worker();if(!wrapped(w))return;}
-    std::wstring rel;if(!SafeRelative(w,rel))return;const std::wstring tabs=folder+L"\\"+rel.substr(0,rel.size()-13)+L"fae-tabs.js",known=folder+L"\\fae-known.txt";
+    std::wstring rel;if(!SafeRelative(w,rel))return;const std::wstring tabs=folder+L"\\"+rel.substr(0,rel.size()-13)+L"fae-tabs.js";
     auto put=[](const std::wstring& p,const std::string& want){std::string has;if(ReadFile(p,has,1u<<20)&&has==want)return;std::ofstream(std::filesystem::path(p),std::ios::binary|std::ios::trunc)<<want;};
-    put(tabs,WorkerTabs);put(known,"1");
+    put(tabs,WorkerTabs);
+}
+inline bool IsKnown(const std::wstring& folder){return GetFileAttributesW((folder+L"\\fae-known.txt").c_str())!=INVALID_FILE_ATTRIBUTES;}
+// Once the profile's own copy has run: its welcome, or this version's page, is behind it. True when it was not known yet.
+inline bool WorkerSettled(const std::wstring& folder){
+    const bool fresh=!IsKnown(folder);Manifest m;std::string error,had;if(!ReadManifest(folder,m,error))return false;
+    WorkerKnown(folder);const std::wstring file=folder+L"\\fae-known.txt";
+    if(!m.version.empty()&&(!ReadFile(file,had,4096)||had!=m.version))std::ofstream(std::filesystem::path(file),std::ios::binary|std::ios::trunc)<<m.version;
+    return fresh;
 }
 }

@@ -21,24 +21,6 @@ bool PrivateJarHold(const std::shared_ptr<Tab>& t,const std::wstring& uri){
     t->navigationHeld=true;t->heldUri=uri;t->loading.Wait(NativeChrome::Motion::Now());return true;
 }
 
-// The enabled extensions of the profile's own engine list, one after the other.
-void PrivateJarAdd(std::shared_ptr<Com<ICoreWebView2Profile7>> into,std::shared_ptr<std::vector<std::wstring>> folders,size_t i,std::function<void()> then){
-    if(i>=folders->size()){then();return;}
-    auto added=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([into,folders,i,then](HRESULT hr,ICoreWebView2BrowserExtension*)->HRESULT{
-        if(FAILED(hr))Log(L"PRIVATE extension install failed "+HrText(hr));PrivateJarAdd(into,folders,i+1,then);return S_OK;});
-    const HRESULT asked=into->p->AddBrowserExtension((*folders)[i].c_str(),added);added->Release();if(FAILED(asked))PrivateJarAdd(into,folders,i+1,then);
-}
-void PrivateJarExtensions(std::shared_ptr<Com<ICoreWebView2Profile7>> into,std::function<void()> then){
-    if(!into->p||!UserExtensionsAvailable()){then();return;}
-    WithProfile(0,[into,then](ICoreWebView2Profile* own,std::function<void()> release){
-        Com<ICoreWebView2Profile7> p7;
-        if(!own||FAILED(own->QueryInterface(IID_ICoreWebView2Profile7,(void**)&p7.p))||!p7.p){release();then();return;}
-        auto listed=Callback<ICoreWebView2ProfileGetBrowserExtensionsCompletedHandler,HRESULT,ICoreWebView2BrowserExtensionList*>([into,then,release](HRESULT hr,ICoreWebView2BrowserExtensionList* list)->HRESULT{
-            auto folders=std::make_shared<std::vector<std::wstring>>();
-            if(SUCCEEDED(hr)&&list)for(const auto& r:ExtensionRecords()){if(r.folder.empty())continue;auto ext=FindExtension(list,r.id);BOOL on=FALSE;if(ext.p&&SUCCEEDED(ext->get_IsEnabled(&on))&&on){if(OwnedFolder(r.folder))EP::WorkerKnown(r.folder);folders->push_back(r.folder);}}
-            release();PrivateJarAdd(into,folders,0,then);return S_OK;});
-        const HRESULT asked=p7->GetBrowserExtensions(listed);listed->Release();if(FAILED(asked)){release();then();}});
-}
 // A jar tab's controller is there: install once per jar, then load every page that waited.
 void PrivateJarReady(const std::shared_ptr<Tab>& t,const std::wstring& uri){
     PrivateJar& jar=JarHere();const std::shared_ptr<PrivateJar> held=privateJars[profileDir];
@@ -48,14 +30,14 @@ void PrivateJarReady(const std::shared_ptr<Tab>& t,const std::wstring& uri){
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_13,(void**)&view13.p))||!view13.p||FAILED(view13->get_Profile(&profile.p))||!profile.p){Log(L"PRIVATE profile unavailable: page not opened");return;}
     jar.state=1;jar.profile.set(profile.p);
     UINT32 pid=0;if(SUCCEEDED(t->view->get_BrowserProcessId(&pid))&&pid)if(HANDLE h=OpenProcess(SYNCHRONIZE,FALSE,pid))privateEngines.push_back(h);
-    auto into=std::make_shared<Com<ICoreWebView2Profile7>>();profile->QueryInterface(IID_ICoreWebView2Profile7,(void**)&into->p);
     auto base=std::make_shared<Com<ICoreWebView2Profile>>();base->set(profile.p);
     auto done=[held]{
         auto now=privateJars.find(profileDir);if(halted||now==privateJars.end()||now->second!=held)return;   // closed meanwhile
         held->state=2;Log(L"PRIVATE ready");
         for(auto& tab:pages)if(tab&&!tab->closed&&InPrivateJar(tab)&&tab->navigationHeld){const std::wstring to=tab->heldUri;NavigateOrHold(tab,to);}
     };
-    ContainerBlocker(base->p,Containers::PrivateId,0,[base,into,done]{PrivateJarExtensions(into,done);});
+    privateMarks.erase(dataDir);containerBlocked.erase(ContainerKey(Containers::PrivateId));
+    ContainerTurn(Containers::PrivateId,[base](std::function<void()> end){ContainerSetUp(base,Containers::PrivateId,end);},done);
 }
 
 // A jar name with no owner: a dead process's, or one of ours already dropped. `name` starts at « fae-tmp- ».
@@ -111,8 +93,8 @@ void PrivateJarClosed(){
     auto found=privateJars.find(profileDir);if(privateWindow||halted||found==privateJars.end()||!found->second)return;
     for(auto& t:pages)if(t&&!t->closed&&InPrivateJar(t))return;
     for(auto& d:privateDownloads)if(d->view)return;
-    if(extensionPopup.privateJar)CloseExtensionPopup();
-    if(SidePanel::PrivateOpen())SidePanel::Close();
+    if(extensionPopup.jar==Containers::PrivateId)CloseExtensionPopup();
+    if(SidePanel::Jar()==Containers::PrivateId)SidePanel::Close();
     const auto jar=found->second;found->second.reset();   // the folder stays listed for the sweep at quit
    PrivateJarDelete(jar);
     DeferAfter(1000,[dir=profileDir]{if(!halted)PrivateJarSweepSoon(dir,10);});   // the engine removes its files first
@@ -128,10 +110,10 @@ void PrivateJarsAfterEngine(){
     WaitForMultipleObjects(n,privateEngines.data(),TRUE,5000);for(HANDLE h:privateEngines)CloseHandle(h);privateEngines.clear();
     for(const auto& [dir,jar]:privateJars)for(int i=0;i<20&&!PrivateJarSweep(dir);++i)Sleep(100);
 }
-// A panel or an extension popup opened from a jar page lives in the jar (the person's extensions, same session).
-HRESULT PageController(HWND parent,bool jar,ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* done){
+// A panel or an extension popup opened from a container's page lives in that container (its extensions, same session).
+HRESULT PageController(HWND parent,int jar,ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* done){
     if(!jar)return environment->CreateCoreWebView2Controller(parent,done);
     Com<ICoreWebView2Environment10> env10;Com<ICoreWebView2ControllerOptions> options;
-    if(!ContainerOptions(environment.p,Containers::PrivateId,env10,options))return E_FAIL;
+    if(!ContainerOptions(environment.p,jar,env10,options))return E_FAIL;
     return env10->CreateCoreWebView2ControllerWithOptions(parent,options.p,done);
 }
