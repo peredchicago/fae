@@ -12,7 +12,7 @@
 #include "reader.h"
 #include "profile-backup.h"
 
-enum FaeItem{ToolTranslate=0x11000,ToolPip,ToolDark,ToolPanel,ToolApp,ToolAppShortcut,ToolTasks,ToolCleanLinks,ToolBackupNow,ToolCopyLink,ToolAdBlock,ToolReader,ToolBackupBase=0x11100};
+enum FaeItem{ToolTranslate=0x11000,ToolPip,ToolDark,ToolPanel,ToolApp,ToolAppShortcut,ToolTasks,ToolCleanLinks,ToolBackupNow,ToolCopyLink,ToolAdBlock,ToolReader,ToolSiteData,ToolBackupBase=0x11100};
 void Tell(const wchar_t* id,const std::wstring& message,const std::wstring& detail=L"",bool error=false){
     namespace CT=NativeChrome::ContextToast;CT::Spec s;s.automationId=id;s.subject=L"tools";s.icon=error?CT::Icon::Error:CT::Icon::Info;s.error=error;s.message=message;s.detail=detail;s.durationMs=error?8000:5000;
     contextToast.Show(s,PageScreenRect(),[](bool){});
@@ -178,6 +178,7 @@ void SiteNotification(const std::shared_ptr<Tab>& t,ICoreWebView2NotificationRec
 // StartTabEngine: a new WebView has none of this on.
 void ToolsTabStarted(const std::shared_ptr<Tab>& t){
     t->translation={};t->dark=false;t->pip=false;t->cleaned={};const EngineTab weak(t);Com<ICoreWebView2_24> v;EventRegistrationToken token{};
+    if(FAILED(t->view->AddScriptToExecuteOnDocumentCreated(PressScript,nullptr)))Log(L"POPUP press script not added");
     WatchUserScripts(t);if(settings.youtubeCap)AddYouTubeCap(t);
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_24,(void**)&v.p))||!v.p){Log(L"NOTIFICATION ICoreWebView2_24 unavailable: the engine's own");return;}
     auto got=Callback<ICoreWebView2NotificationReceivedEventHandler,ICoreWebView2*,ICoreWebView2NotificationReceivedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2NotificationReceivedEventArgs* a)->HRESULT{SiteNotification(weak.lock(),a);return S_OK;});
@@ -230,7 +231,7 @@ std::vector<CM::Item> SiteItems(const std::shared_ptr<Tab>& t){
     const bool ads=web&&!PrivateContext()&&settings.adBlock&&!AdHosts::HostOf(t->uri).empty();
     std::vector<CM::Item> v{CM::Command(ToolAdBlock,TR(tools_ad_block),L"",ads,ads&&!AdSiteOff(t->uri)),CM::Command(ToolDark,TR(tools_dark),L"",web,web&&DarkSite(t->uri)),CM::Command(ToolPanel,TR(tools_side_panel),L"",web)};
     if(web&&AppLinks::Local(t->uri)){v.push_back(CM::Command(ToolApp,TR(tools_app_window)));v.push_back(CM::Command(ToolAppShortcut,TR(tools_app_shortcut)));}
-    return v;
+    v.push_back(CM::Command(ToolSiteData,TR(site_data_clear),L"",web));return v;   // the padlock's own row: the padlock is not reached with the keyboard
 }
 CM::Item TranslateItem(const std::shared_ptr<Tab>& t){return CM::With(CM::Command(ToolTranslate,t&&t->translation.on?TR(translate_undo):TR(translate_page),L"",WebPage(t)),L"texte");}
 CM::Item ReaderItem(const std::shared_ptr<Tab>& t){return CM::With(CM::Command(ToolReader,TR(tools_reader),L"",WebPage(t)),L"livre");}
@@ -246,12 +247,14 @@ std::vector<CM::Item> GearToolsItems(){
         for(size_t i=0;i<backupsListed.size();++i)b.children.push_back(CM::Command(ToolBackupBase+(int)i,TRF(backup_restore_item,ProfileBackup::Label(backupsListed[i]))));v.push_back(b);}
     return v;
 }
+void AskClearSiteData();   // src/site-data.h
 bool RunTool(int id){
     switch(id){
     case ToolTranslate:ToggleTranslate();return true;case ToolPip:TogglePip();return true;case ToolReader:ToggleReader();return true;case ToolDark:ToggleDark();return true;case ToolAdBlock:ToggleAdSite();return true;
     case ToolPanel:if(auto t=Active();WebPage(t))SidePanel::Open(t->uri,t->title);return true;
     case ToolApp:if(auto t=Active();WebPage(t))AppLinks::Open(t->uri);return true;
     case ToolAppShortcut:if(auto t=Active();WebPage(t)){if(AppLinks::Shortcut(t->uri,t->title))Tell(L"AppToast",TR(tools_app_shortcut_done));else Tell(L"AppToast",TR(tools_not_saved),L"",true);}return true;
+    case ToolSiteData:AskClearSiteData();return true;
     case ToolTasks:OpenTasks();return true;case ToolBackupNow:BackupNow(true);return true;
     case ToolCleanLinks:settings.cleanLinks=!settings.cleanLinks;SaveSettings();Log(settings.cleanLinks?L"LINKS cleaning on":L"LINKS cleaning off");return true;
     }

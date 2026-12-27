@@ -49,6 +49,10 @@ int main(){
     {State s{{"a","b","c"},0,{},0,{},{0,3,0},{0,2}};std::stringstream f;Write(f,s);auto r=Read(f);assert(r.muted==s.muted&&r.containers==s.containers);
      State none{{"a"},0,{}};std::stringstream f2;Write(f2,none);assert(f2.str().find("muted")==std::string::npos&&Read(f2).muted.empty());
      std::istringstream bad("browser-session-2\n0\n1\n\"a\"\n0\nmuted 1 4\n");auto k=Read(bad);assert(k.urls.size()==1&&k.muted.empty());}
+    // Tabs never unloaded: written only when there is one, a wrong index is dropped.
+    {State s{{"a","b","c"},0,{}};s.kept={0,2};std::stringstream f;Write(f,s);assert(f.str().find("kept 2 0 2")!=std::string::npos);auto r=Read(f);assert(r.kept==s.kept&&r.muted.empty());
+     State none{{"a"},0,{}};std::stringstream f2;Write(f2,none);assert(f2.str().find("kept")==std::string::npos);
+     std::istringstream bad("browser-session-2\n0\n1\n\"a\"\n0\nkept 1 4\n");auto k=Read(bad);assert(k.urls.size()==1&&k.kept.empty());}
     // SEC-21: a saved address the engine refuses is restored as a new tab (RestoreSession's filter), not replayed into
     // Navigate at every start; the other tabs and the tab count (so the split groups) are kept.
     {State saved{{"http://","https://ok.test/","https://a b/","https://1.2.3.4.5/",""},1,{}};std::stringstream file;Write(file,saved);auto back=Read(file);
