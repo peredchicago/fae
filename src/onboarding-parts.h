@@ -51,7 +51,7 @@ inline K::Font Label() { return {14, 20, 500, 0}; }
 
 // ---- header: language + close ---------------------------------------------------------------------------
 // h 28, padding-inline 6, gap 4, radius 6: the autonym 14/20 500 + chevron 16; the close button 28 × 28, cross 16.
-inline constexpr float HeaderSize = 28, HeaderRadius = 8;
+inline constexpr float HeaderSize = 28; inline constexpr Design::Radius::Corner HeaderRadius{8};
 inline float LanguageWidth(Chrome& c) { return 6 + K::Width(c, UiLanguage::Autonym(I18n::Current()), Label()) + 4 + 16 + 6; }
 struct Control { D2D1_RECT_F r; float lift; bool ring; };
 // `tone` 0: #B3B3B3 (the canvas boards), 1: #474747 (board 6, over the light gradient). `lift`: hover / press /
@@ -71,7 +71,7 @@ inline void HeaderControls(Chrome& c, K::Glyphs& glyphs, const Control& lang, co
 
 // ---- footer buttons ---------------------------------------------------------------------------------------
 // h 34, radius 10 / 3, padding-inline 14, label 14/20 (500 on boards 1 and 6, 600 on the others); the main one is the peach.
-inline constexpr float ButtonHeight = 34, ButtonPad = 14, ButtonRadius = 10;   // the dialogs' buttons
+inline constexpr float ButtonHeight = 34, ButtonPad = 14; inline float &ButtonRadius = Design::Radius::control;   // the dialogs' buttons
 inline float ButtonWidth(Chrome& c, const std::wstring& label, int weight) { return K::Width(c, label, {14, 20, weight, 0}) + 2 * ButtonPad; }
 // `fill`: the accent's colour (accent) — the raised token otherwise. `glow` hover 0..1, `press` 0 / 1.
 inline void FooterButton(Chrome& c, D2D1_RECT_F r, const std::wstring& label, unsigned fill, bool accent, int weight, float glow, float press, bool enabled, bool ring, float alpha) {
@@ -157,7 +157,7 @@ inline void GrainBackdrop(Chrome& c, const Onboarding::Shaders::Layer& grain, co
 inline float DemoNote(Chrome& c, K::Glyphs& glyphs, float nx, float ny, float textH, K::Rgb8 accent, float alpha, float sendAlpha = 1, D2D1_COLOR_F ring = {0, 0, 0, 0}) {
     auto box = [](float x, float y, float w, float h) { return D2D1_RECT_F{x, y, x + w, y + h}; };
     const float height = 12 + textH + 12 + 28 + 12;
-    K::Fill(c, box(nx, ny, 305, height), 12, K::Col(K::Token::canvas, alpha));
+    K::Fill(c, box(nx, ny, 305, height), Design::Radius::panel, K::Col(K::Token::canvas, alpha));
     const float fy = ny + 12 + textH + 12;   // the footer row, 28 high
     glyphs.Fill(c, K::Path::plus, box(nx + 12 + 5, fy + 2 + 5, 14, 14), 256, PopupKit::White(.5f * alpha));
     glyphs.Fill(c, K::Path::shield, box(nx + 12 + 24 + 6, fy + 2 + 5.5f, 13, 13), 256, PopupKit::White(.45f * alpha));
@@ -167,8 +167,8 @@ inline float DemoNote(Chrome& c, K::Glyphs& glyphs, float nx, float ny, float te
     glyphs.Fill(c, K::Path::claude, box(chip + 6, fy + 2 + 5, 14, 14), 18.666f, K::Col(0xD97757, alpha), .667f, 1.6f);
     K::Text(c, name, {chip + 24, fy + 5, chip + 24 + wn + 8, fy + 21}, model, PopupKit::White(.9f * alpha));       // measured one row above the 12/16 rule
     K::Text(c, level, {chip + 28 + wn, fy + 5, chip + 28 + wn + wl + 8, fy + 21}, effort, PopupKit::White(.5f * alpha));
-    if (ring.a > 0) K::Border(c, box(send - 3, fy - 3, 34, 34), 11, 3, ring);
-    K::Fill(c, box(send, fy, 28, 28), 8, K::Col(accent, alpha * sendAlpha));
+    if (ring.a > 0) K::Border(c, box(send - 3, fy - 3, 34, 34), Design::Radius::Of(11), 3, ring);
+    K::Fill(c, box(send, fy, 28, 28), Design::Radius::Of(8), K::Col(accent, alpha * sendAlpha));
     glyphs.Fill(c, K::Path::arrowUp, box(send + 7, fy + 7, 14, 14), 256, K::Col(K::Token::text, alpha * sendAlpha));
     return height;
 }
@@ -182,13 +182,13 @@ inline void AnnotationDemo(Chrome& c, K::Glyphs& glyphs, K::Rgb8 accent, float a
     auto* t = c.RenderTarget(); auto* b = c.SolidBrush(); if (!t || !b || alpha <= 0) return;
     auto box = [](float x, float y, float w, float h) { return D2D1_RECT_F{x, y, x + w, y + h}; };
     const float x = 81, y = 155;
-    K::Fill(c, box(x, y + 24, 240, 44), 8, K::Col(0x1C1C1C, alpha));
+    K::Fill(c, box(x, y + 24, 240, 44), Design::Radius::Of(8), K::Col(0x1C1C1C, alpha));
     K::Text(c, TR(onboarding_demo_pay), {x, y + 36, x + 240, y + 56}, {15, 20, 600, 0}, K::Col(K::Token::text, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
     const D2D1_RECT_F frame = box(x - 4, y + 20, 248, 52);
     K::Fill(c, frame, 0, K::Col(K::Token::accent, (0x14 / 255.f) * alpha)); K::Border(c, frame, 0, 2, K::Col(accent, alpha));
     auto tag = [&](const std::wstring& text, float left, bool fromRight) {
         const K::Font f{13, 18, 400, 0}; const float w = K::Width(c, text, f) + 12, l = fromRight ? left - w : left;
-        K::Fill(c, box(l, y, w, 20), 4, K::Col(accent, alpha)); K::Fill(c, box(l, y + 10, w, 10), 0, K::Col(accent, alpha));   // radius 3 on the top corners only
+        K::Fill(c, box(l, y, w, 20), Design::Radius::Of(4), K::Col(accent, alpha)); K::Fill(c, box(l, y + 10, w, 10), 0, K::Col(accent, alpha));   // radius 3 on the top corners only
         K::Text(c, text, {l + 6, y + 1, l + w + 8, y + 19}, f, PopupKit::White(.9f * alpha));
     };
     tag(L"button.btn-primary", x - 4, false);   // i18n-exempt: a CSS selector in the illustration

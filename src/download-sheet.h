@@ -63,7 +63,7 @@ class Page final : public Sheet::Page {
             if (i.missing) { auto veil = Design::Tone(Design::Surface::raised); veil.a = .55f; f.Rect(at, veil); } return; }
         const bool page = FilePreview::WayOf(i.path, i.mime, finished) == FilePreview::Way::Pdf || (im.width < 96 && im.height < 96) || static_cast<float>(im.height) / im.width > 1.9f;
         if (page) f.Contained(look->image, b, .8f, 4); else f.Picture(look->image, b, Design::Radius::field, false);
-        if (look->seconds >= 1 && !dim) { const auto t = Clock(look->seconds); const float tw = f.Measure(t, 12) + 12; const D2D1_RECT_F at{b.right - 8 - tw, b.bottom - 28, b.right - 8, b.bottom - 8}; f.Fill(at, 5, Design::Tone(Design::Surface::veil, .82f)); f.Text(t, {at.left + 6, at.top, at.right, at.bottom}, 12); }
+        if (look->seconds >= 1 && !dim) { const auto t = Clock(look->seconds); const float tw = f.Measure(t, 12) + 12; const D2D1_RECT_F at{b.right - 8 - tw, b.bottom - 28, b.right - 8, b.bottom - 8}; f.Fill(at, Design::Radius::Of(5), Design::Tone(Design::Surface::veil, .82f)); f.Text(t, {at.left + 6, at.top, at.right, at.bottom}, 12); }
     }
     static float IconSide(D2D1_RECT_F b, float foot) { return std::round(std::min({96.f, (b.bottom - b.top - foot) * .68f, (b.right - b.left) * .6f})); }
     static std::wstring Clock(double s) { const int n = static_cast<int>(s + .5); wchar_t t[24]; if (n >= 3600) swprintf(t, 24, L"%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60); else swprintf(t, 24, L"%d:%02d", n / 60, n % 60); return t; }
@@ -75,7 +75,7 @@ class Page final : public Sheet::Page {
     }
     // A choice along the tile's foot: one, or two side by side.
     void Foot(Sheet::Frame& f, int id, const std::wstring& t, D2D1_RECT_F b, float leftRadius, float rightRadius, const std::wstring& name) {
-        if (f.Seen(b)) { const auto s = f.State(id); f.c.SolidBrush()->SetColor(Kit::Between(Design::Surface::pressed, Design::Surface::selected, std::max(s.hover, s.press))); f.c.FillRadii(b, 0, 0, rightRadius, leftRadius); Kit::Centred(f.c, t, b, Design::Tone(1), true); if (s.focus) f.c.FocusRing(b, 4); }
+        if (f.Seen(b)) { const auto s = f.State(id); f.c.SolidBrush()->SetColor(Kit::Between(Design::Surface::pressed, Design::Surface::selected, std::max(s.hover, s.press))); f.c.FillRadii(b, 0, 0, rightRadius, leftRadius); Kit::Centred(f.c, t, b, Design::Tone(1), true); if (s.focus) f.c.FocusRing(b, Design::Radius::Of(4)); }
         auto& s = f.Hot(id, b, name); s.automation = L"Download.Foot";
     }
     void Mark(Sheet::Frame& f, const Item& i, Part p, Action a, D2D1_RECT_F b) {

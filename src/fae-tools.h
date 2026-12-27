@@ -111,8 +111,9 @@ void ToggleTranslate(){
 // ---- Reading mode ----------------------------------------------------------------------------------------------------
 void ToggleReader(){
     auto t=Active();if(!WebPage(t))return;namespace D=NativeChrome::Design;auto word=[](const wchar_t* k,const std::wstring& v){return std::wstring(L",\"")+k+L"\":"+Vault::JsonString(v);};
-    const std::wstring colours=L"{\"piece\":"+Vault::JsonString(Reader::Css(D::ToneRgb(D::Surface::panel)))+word(L"hollow",Reader::Css(D::ToneRgb(D::Surface::raised)))+word(L"hover",Reader::Css(D::ToneRgb(D::Surface::hover)))+word(L"press",Reader::Css(D::ToneRgb(D::Surface::pressed)))+word(L"line",Reader::Css(D::ToneRgb(D::Surface::line)))
-        +word(L"text",Reader::Css(D::Hex(D::Palette::text)))+word(L"label",Reader::Css(D::Hex(D::Palette::text2)))+word(L"lavender",Reader::Css(D::Hex(D::Palette::LavenderInk())))+word(L"sans",PageFontWeight(400))+word(L"bold",PageFontWeight(600))+word(L"serif",PageTitleFont())
+    const bool themed=!D::Palette::Current().ramp.empty()&&!D::Palette::PrivateNight();   // a light theme: dark words
+    const std::wstring colours=L"{\"piece\":"+Vault::JsonString(Reader::Css(D::ToneRgb(D::Surface::panel)))+word(L"hollow",Reader::Css(D::ToneRgb(D::Surface::raised)))+word(L"hover",Reader::Css(D::ToneRgb(D::Surface::hover)))+word(L"press",Reader::Css(D::ToneRgb(D::Surface::pressed)))+word(L"line",Reader::Css(D::ToneRgb(D::Surface::line)))+word(L"rc",std::to_wstring(std::lround(D::Radius::control))+L"px")+word(L"rf",std::to_wstring(std::lround(D::Radius::field))+L"px")
+        +word(L"text",Reader::Css(themed?D::ToneRgb(1):D::Hex(D::Palette::text)))+word(L"label",Reader::Css(themed?D::ToneRgb(179/255.f):D::Hex(D::Palette::text2)))+word(L"lavender",Reader::Css(D::Hex(D::Palette::LavenderInk())))+word(L"sans",PageFontWeight(400))+word(L"bold",PageFontWeight(600))+word(L"serif",PageTitleFont())
         +word(L"name",TR(tools_reader))+word(L"leave",TR(reader_leave))+word(L"smaller",TR(reader_smaller))+word(L"larger",TR(reader_larger))+word(L"minutes",TR(reader_minutes))+L"}";
     RunInPage(t,std::wstring(Reader::Script)+L"("+colours+L")",[](const std::wstring& r){Log(L"READER "+r.substr(0,20));if(r!=L"\"on\""&&r!=L"\"off\"")Tell(L"ReaderToast",TR(reader_none));});
 }
@@ -124,7 +125,7 @@ void PipWatch(std::weak_ptr<Tab> weak){DeferAfter(3000,[weak]{auto t=weak.lock()
 void PipFrame(std::weak_ptr<Tab> weak){
     auto t=weak.lock();UINT32 pid=0;if(!t||!t->view.p||FAILED(t->view->get_BrowserProcessId(&pid))||!pid)return;
     EnumWindows([](HWND h,LPARAM p)->BOOL{DWORD id=0;wchar_t c[32]{};GetWindowThreadProcessId(h,&id);if(id!=(DWORD)p||!IsWindowVisible(h)||!(GetWindowLongW(h,GWL_EXSTYLE)&WS_EX_TOPMOST)||!GetClassNameW(h,c,32)||wcsncmp(c,L"Chrome_WidgetWin",16)!=0)return TRUE;
-        const auto e=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const COLORREF edge=RGB(std::lround(e.r*255),std::lround(e.g*255),std::lround(e.b*255));const DWORD round=2;DwmSetWindowAttribute(h,33,&round,sizeof round);DwmSetWindowAttribute(h,34,&edge,sizeof edge);DwmSetWindowAttribute(h,35,&edge,sizeof edge);return TRUE;},(LPARAM)pid);
+        const auto e=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const COLORREF edge=RGB(std::lround(e.r*255),std::lround(e.g*255),std::lround(e.b*255));const DWORD round=NativeUI::WindowCorner();DwmSetWindowAttribute(h,33,&round,sizeof round);DwmSetWindowAttribute(h,34,&edge,sizeof edge);DwmSetWindowAttribute(h,35,&edge,sizeof edge);return TRUE;},(LPARAM)pid);
 }
 void TogglePip(){
     auto t=Active();if(!WebPage(t))return;std::weak_ptr<Tab> weak=t;

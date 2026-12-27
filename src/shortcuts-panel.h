@@ -182,7 +182,7 @@ class Panel {
     void ShowVeil() {
         if (!veil_) return;
         RECT c{}; GetClientRect(owner_, &c); MapWindowPoints(owner_, nullptr, reinterpret_cast<POINT*>(&c), 2);
-        const int w = c.right - c.left, h = c.bottom - c.top, d = IsZoomed(owner_) ? 0 : 2 * Px(NativeUI::windowCornerRadius);
+        const int w = c.right - c.left, h = c.bottom - c.top, d = IsZoomed(owner_) ? 0 : 2 * Px(NativeUI::WindowRadius());
         SetWindowRgn(veil_, d ? CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) : nullptr, FALSE);
         SetWindowPos(veil_, hwnd_, c.left, c.top, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }

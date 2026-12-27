@@ -2122,7 +2122,7 @@ std::wstring HomeDocument(){
     const bool reduced=motion.ReducedMotion();const std::wstring nonce=HomeNonce();
     std::wstring html=std::wstring(L"<!doctype html><html lang=\"")+(en?L"en":L"fr")+LR"HTML("><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; form-action 'none')HTML"
         +(nonce.empty()?L"":L"; script-src 'nonce-"+nonce+L"'")+L"\"><title>"+TR(tab_new)+L"</title><style>"+pairFaces
-        +L":root{--home-display:"+pair.display+L";--home-text:"+pair.text+L"}"
+        +L":root{"+NativeChrome::Design::Radius::Css()+L"--home-display:"+pair.display+L";--home-text:"+pair.text+L"}"
         // Nuit violette (mock-up fae-ui.html#nuit, `.nuit`): every value below is the mock-up's; a private window takes the
         // bluer night of its chrome (Design::Palette::privateNight).
         +(privateWindow?std::wstring(L":root{--bg:radial-gradient(90% 70% at 50% 108%,#3a3a5e 0,#1e1d3a 45%,")+PieceHex()+L" 80%) "+PieceHex()+L"}":std::wstring(L":root{--bg:radial-gradient(90% 70% at 50% 108%,#5a3a4a 0,#2a1f33 45%,")+PieceHex()+L" 80%) "+PieceHex()+L"}")
@@ -2132,31 +2132,31 @@ main{position:relative;box-sizing:border-box;min-height:100vh;display:flex;flex-
 .hello{margin:0;font:13px/1.3 var(--home-text);letter-spacing:.04em;color:#FFA98A}
 .clock{--cs:112px;margin-top:6px;font:300 clamp(calc(var(--cs) * .7),16.2vh,calc(var(--cs) * 1.3))/1 var(--home-display);letter-spacing:-.02em;color:#FBEFE6;font-variant-numeric:tabular-nums}
 .date{margin-top:6px;font:italic 20px/1.3 var(--home-display);color:#BDB2C9}
-.search{margin-top:30px;width:min(560px,calc(100vw - 64px));height:48px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:14px;background:#F1ECF60d;color:#9C92AB;box-shadow:inset 0 0 0 1px #F1ECF612,0 10px 30px #0004;font:14px var(--home-text);transition:box-shadow 150ms ease-out,background-color 150ms ease-out}
+.search{margin-top:30px;width:min(560px,calc(100vw - 64px));height:48px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:var(--rf);background:#F1ECF60d;color:#9C92AB;box-shadow:inset 0 0 0 1px #F1ECF612,0 10px 30px #0004;font:14px var(--home-text);transition:box-shadow 150ms ease-out,background-color 150ms ease-out}
 .search:hover{box-shadow:inset 0 0 0 1px #F1ECF61f,0 10px 30px #0004}
 .search:focus-within{background:#F1ECF612;box-shadow:inset 0 0 0 1px #FFA98A6b,0 10px 30px #0004}
 .mg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .search input{flex:1;min-width:0;height:100%;padding:0;background:none;border:0;outline:0;color:#F1ECF6;font:inherit;caret-color:#FFA98A}
 .search input::placeholder{color:#9C92AB}
-.search kbd{flex:none;font:11px var(--home-text);color:#5E556B;border:1px solid #F1ECF612;border-radius:5px;padding:2px 6px}
+.search kbd{flex:none;font:11px var(--home-text);color:#5E556B;border:1px solid #F1ECF612;border-radius:calc(var(--rc)*.5);padding:2px 6px}
 .resume{align-self:center;width:min(988px,calc(100vw - 192px))}
 .rh{margin:34px 0 10px;font:11.5px/1.2 var(--home-text);letter-spacing:.08em;text-transform:uppercase;color:#9C92AB}
 .cards{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px}
-.card{display:flex;align-items:center;gap:12px;min-width:0;box-sizing:border-box;padding:12px;border-radius:12px;background:#F1ECF608;border:1px solid #F1ECF60d;color:inherit;text-decoration:none;outline:none}
+.card{display:flex;align-items:center;gap:12px;min-width:0;box-sizing:border-box;padding:12px;border-radius:var(--rp);background:#F1ECF608;border:1px solid #F1ECF60d;color:inherit;text-decoration:none;outline:none}
 .card:hover{background:#F1ECF610;border-color:#F1ECF61a}
-.ci{flex:none;width:34px;height:34px;border-radius:9px;background:#F1ECF60d;display:grid;place-items:center}
+.ci{flex:none;width:34px;height:34px;border-radius:calc(var(--rc)*.9);background:#F1ECF60d;display:grid;place-items:center}
 .tx{display:flex;flex-direction:column;min-width:0}
 .t{font:500 13px/1.4 var(--home-text);color:#F1ECF6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m{font:12px/1.4 var(--home-text);color:#9C92AB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dock{margin-top:40px;display:flex;align-items:center;gap:6px;padding:8px;border-radius:18px;background:#1d1726cc;border:1px solid #F1ECF614;box-shadow:0 10px 40px #0006}
+.dock{margin-top:40px;display:flex;align-items:center;gap:6px;padding:8px;border-radius:calc(var(--rp)*1.5);background:#1d1726cc;border:1px solid #F1ECF614;box-shadow:0 10px 40px #0006}
 .dock nav{display:flex;gap:6px}
 .sep{flex:none;width:1px;height:24px;margin:0 4px;background:#F1ECF612}
-.tile{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;outline:none;text-decoration:none}
+.tile{width:44px;height:44px;border-radius:var(--rp);display:grid;place-items:center;outline:none;text-decoration:none}
 .tile:hover{background:#F1ECF610}
 .ic{flex:none;display:grid;place-items:center;width:var(--s);height:var(--s)}
 .ic img{display:block}.ic .l{display:none}.ic.small img{display:none}
 .ic.small .l{display:block;width:var(--s);height:var(--s);border-radius:50%;background:#C9B6FF26;color:#F1ECF6;font:600 calc(var(--s) * .48)/var(--s) var(--home-text);text-align:center}
-.ic.dark{background:#F1ECF6e6!important;border-radius:7px}.tile .ic.dark img{transform:scale(.72)}
+.ic.dark{background:#F1ECF6e6!important;border-radius:calc(var(--rc)*.7)}.tile .ic.dark img{transform:scale(.72)}
 a:focus-visible{outline:2px solid #FFA98Ae6;outline-offset:3px}
 ::selection{background:#5B4A86;color:#fff}
 /* the pair's exact settings (gen_ui.py .fA / .fB / .fC) */
@@ -2177,7 +2177,7 @@ a:focus-visible{outline:2px solid #FFA98Ae6;outline-offset:3px}
 .r{animation:rise 260ms cubic-bezier(.2,.8,.2,1) both}.r2{animation-delay:30ms}.r3{animation-delay:60ms}.r4{animation-delay:90ms}
 .card,.tile{transition:transform 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}.card:hover{transform:translateY(-2px)}.tile:hover{transform:translateY(-3px)}
 @media (prefers-reduced-motion:reduce){.r{animation:none}.card,.tile{transition:none}.card:hover,.tile:hover{transform:none}}
-)CSS")
+)CSS")+HomeCalmStyle()
         +L"</style><body class=\""+pair.cls+L"\"><main>"
         +L"<p class=\"hello r\" id=\"g\" data-m=\""+HtmlEscape(TR(newtab_greet_morning))+L"\" data-a=\""+HtmlEscape(TR(newtab_greet_afternoon))+L"\" data-e=\""+HtmlEscape(TR(newtab_greet_evening))+L"\">"+HtmlEscape(greet)+L"</p>"
         +L"<div class=\"clock r\" id=\"h\">"+hm+L"</div><div class=\"date r\" id=\"d\">"+HtmlEscape(day)+L"</div>";

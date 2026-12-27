@@ -13,9 +13,9 @@
 #include "design-system.h"
 
 namespace NativeUI { namespace Attached {
-inline constexpr float round = 12, sharp = 12, spread = 36, drop = 10, sigma = 12, dark = .40f;   // the mock-up's 0 10px 24px #00000066
+inline constexpr float spread = 36, drop = 10, sigma = 12, dark = .40f; inline float &round = NativeChrome::Design::Radius::panel, &sharp = round;   // the mock-up's 0 10px 24px #00000066
 inline constexpr wchar_t prop[] = L"Fae.Attached"; inline constexpr UINT_PTR subclassId = 0xA77A;
-struct State { HWND back = nullptr; HBITMAP bitmap = nullptr; int w = 0, h = 0; UINT dpi = 0; float alpha = 1; bool on = false; unsigned long tone = 0; };
+struct State { HWND back = nullptr; HBITMAP bitmap = nullptr; int w = 0, h = 0; UINT dpi = 0; float alpha = 1, round = 0; bool on = false; unsigned long tone = 0; };
 inline State* Of(HWND panel) { return panel ? static_cast<State*>(GetPropW(panel, prop)) : nullptr; }
 // How much of the pixel at (x, y) the shape w x h covers, `grow` wider all around but at the top.
 inline float Cover(float x, float y, float w, float h, float r, float s, float grow) {
@@ -40,8 +40,8 @@ inline void Draw(State& s) {
 inline void Sync(HWND panel, State& s) {
     if (!s.back) return; if (!s.on || !IsWindowVisible(panel)) { ShowWindow(s.back, SW_HIDE); return; }
     RECT r{}; GetWindowRect(panel, &r); const int w = r.right - r.left, h = r.bottom - r.top; if (w < 8 || h < 8) { ShowWindow(s.back, SW_HIDE); return; } const UINT dpi = std::max(96u, GetDpiForWindow(panel)); const auto tone = NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::panel); const unsigned long key = RGB(std::lround(tone.r * 255), std::lround(tone.g * 255), std::lround(tone.b * 255));
-    if (w != s.w || h != s.h || dpi != s.dpi || key != s.tone || !s.bitmap) {
-        s.w = w; s.h = h; s.dpi = dpi; s.tone = key; const float k = dpi / 96.f; const int a = static_cast<int>(std::ceil(round * k)), b = static_cast<int>(std::ceil(sharp * k)); HRGN all = CreateRectRgn(0, 0, w, h);
+    if (w != s.w || h != s.h || dpi != s.dpi || key != s.tone || round != s.round || !s.bitmap) {
+        s.round = round; s.w = w; s.h = h; s.dpi = dpi; s.tone = key; const float k = dpi / 96.f; const int a = static_cast<int>(std::ceil(round * k)), b = static_cast<int>(std::ceil(sharp * k)); HRGN all = CreateRectRgn(0, 0, w, h);
         for (int y = h - a; y < h; ++y) {   // row by row, only the pixels the curve really cuts: a button may stand close to the corner
             int from = 0, to = w; const auto whole = [&](int x) { return Cover(x + .5f, y + .5f, static_cast<float>(w), static_cast<float>(h), round * k, sharp * k, 0) >= 1; };
             while (from < b && !whole(from)) ++from; while (to > w - a && !whole(to - 1)) --to;

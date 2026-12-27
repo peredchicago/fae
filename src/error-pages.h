@@ -1,5 +1,5 @@
 #pragma once
-#include "i18n.h"
+#include "design-system.h"
 // The pages Fae shows in place of a site that did not come (network errors, a refused certificate, « Ce site n'est pas
 // sécurisé », and through Head() the crashed tab, src/crash-page.h): self-contained HTML documents shown with
 // NavigateToString: a per-page random token, fonts and pictures as data: URIs, a strict CSP, no network.
@@ -377,29 +377,29 @@ inline std::wstring Face(const wchar_t* family, const std::wstring& uri, const w
 inline std::wstring Head(const std::wstring& title, const Extras& x, bool mono) {
     std::wstring h = std::wstring(L"<!doctype html><html lang=\"") + (I18n::Current() == I18n::Locale::En ? L"en" : L"fr") + LR"("><meta charset="utf-8"><meta name="color-scheme" content="dark">)"
         LR"(<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:">)";
-    h += L"<title>" + WebText::Html(title) + L"</title><style>:root{--piece:#1A1522;--cadre:#2B2340;--creux:#28203B;--trait:#352D4B;--survol:#403757;--appui:#51486A;--lavande:#C9B6FF;" + x.theme + L"}";
+    h += L"<title>" + WebText::Html(title) + L"</title><style>:root{--piece:#1A1522;--cadre:#2B2340;--creux:#28203B;--trait:#352D4B;--survol:#403757;--appui:#51486A;--lavande:#C9B6FF;--texte:#F7F3FC;--texte2:#CFC5DE;--accent:#FFA98A;--accent-survol:#FFBDA3;--accent-appui:#EF9D80;--accent-encre:#2A1A12;" + Design::Radius::Css() + x.theme + L"}";
     if (!x.fontRegular.empty()) h += Face(L"Geist", x.fontRegular, L"400");
     if (!x.fontMedium.empty()) h += Face(L"Geist", x.fontMedium, x.fontSemiBold.empty() ? L"500 600" : L"500");
     if (!x.fontSemiBold.empty()) h += Face(L"Geist", x.fontSemiBold, L"600");
     if (!x.fontTitle.empty()) h += Face(L"Instrument Serif", x.fontTitle, L"400");
     if (mono && !x.fontMono.empty()) h += Face(L"JetBrains Mono", x.fontMono, L"400");
     h += LR"CSS(
-html,body{margin:0;height:100%;background:var(--piece);color:#F7F3FC;font-family:"Geist",system-ui,sans-serif;font-synthesis:none;-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;background:var(--piece);color:var(--texte);font-family:"Geist",system-ui,sans-serif;font-synthesis:none;-webkit-font-smoothing:antialiased}
 body{display:flex;align-items:center;justify-content:center;padding:0 16px;box-sizing:border-box}
 main{width:100%;max-width:480px;display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center;overflow-wrap:anywhere}
 .text{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:100%}
 h1{margin:0;font-family:"Instrument Serif",Georgia,serif;font-size:24px;line-height:32px;font-weight:400;text-wrap:balance}
-p{margin:0;font-size:14px;line-height:20px;color:#CFC5DE;text-wrap:balance}
-p b{font-weight:400;color:#F7F3FC}
+p{margin:0;font-size:14px;line-height:20px;color:var(--texte2);text-wrap:balance}
+p b{font-weight:400;color:var(--texte)}
 .actions{display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:center;gap:8px;max-width:100%}
-button{height:34px;padding:0 14px;border:0;border-radius:10px;font:inherit;font-size:14px;line-height:34px;font-weight:500;cursor:pointer;flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{height:34px;padding:0 14px;border:0;border-radius:var(--rc);font:inherit;font-size:14px;line-height:34px;font-weight:500;cursor:pointer;flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button:focus-visible{outline:1.5px solid var(--lavande);outline-offset:2px}
 button[data-action=retry]{flex-shrink:0}
 @media (max-width:479px){.actions{flex-direction:column;align-items:stretch;width:100%}}
-.primary{background:#FFA98A;color:#2A1A12}.primary:hover{background:#FFBDA3}.primary:active{background:#EF9D80}
+.primary{background:var(--accent);color:var(--accent-encre)}.primary:hover{background:var(--accent-survol)}.primary:active{background:var(--accent-appui)}
 .primary[aria-disabled=true]{opacity:.6;cursor:default}
-.quiet{background:none;color:#CFC5DE}.quiet:hover{background:var(--creux)}.quiet:active,.quiet[aria-expanded=true]{background:var(--cadre)}
-.secondary{background:var(--cadre);color:#F7F3FC}.secondary:hover{background:var(--survol)}.secondary:active,.secondary[aria-expanded=true]{background:var(--appui)}
+.quiet{background:none;color:var(--texte2)}.quiet:hover{background:var(--creux)}.quiet:active,.quiet[aria-expanded=true]{background:var(--cadre)}
+.secondary{background:var(--cadre);color:var(--texte)}.secondary:hover{background:var(--survol)}.secondary:active,.secondary[aria-expanded=true]{background:var(--appui)}
 )CSS";
     return h;
 }
@@ -408,20 +408,20 @@ button[data-action=retry]{flex-shrink:0}
 inline constexpr size_t SheetCodeFit = 29;
 inline const wchar_t* SheetCss() {
     return LR"CSS(
-.sheet{width:340px;max-width:100%;box-sizing:border-box;border-radius:14px;background:var(--creux);display:flex;flex-direction:column;text-align:left}
+.sheet{width:340px;max-width:100%;box-sizing:border-box;border-radius:var(--rf);background:var(--creux);display:flex;flex-direction:column;text-align:left}
 .sheet.wide{width:420px}.sheet[hidden]{display:none}
 .row{display:flex;align-items:center;gap:12px;padding:12px}
 .sep{display:block;flex:none;height:1px;margin:0 12px;background:var(--trait)}
-.k{flex:none;width:64px;font-size:12px;line-height:18px;color:#CFC5DE}
-.v{flex:1 1 0;min-width:0;font-size:14px;line-height:18px;color:#F7F3FC}
+.k{flex:none;width:64px;font-size:12px;line-height:18px;color:var(--texte2)}
+.v{flex:1 1 0;min-width:0;font-size:14px;line-height:18px;color:var(--texte)}
 .v.code{overflow:clip;white-space:pre;font-family:"JetBrains Mono",system-ui,sans-serif;font-size:12px;overflow-wrap:normal}
 .cp{position:relative;flex:none;width:16px;height:18px;display:flex;align-items:center;justify-content:center}
-.sheet button{flex:none;width:20px;height:20px;padding:0;border-radius:4px;background:none;display:flex;align-items:center;justify-content:center;line-height:0;overflow:visible}
-.sheet button svg path{fill:#F7F3FC80}.sheet button .ok{display:none}
-.sheet button:hover{background:#F7F3FC14}.sheet button:hover svg path,.sheet button:focus-visible svg path{fill:#F7F3FCCC}
-.sheet button:active,.sheet button.done{background:#F7F3FC24}.sheet button:active svg path,.sheet button.done svg path{fill:#F7F3FC}
+.sheet button{flex:none;width:20px;height:20px;padding:0;border-radius:calc(var(--rc)*.4);background:none;display:flex;align-items:center;justify-content:center;line-height:0;overflow:visible}
+.sheet button svg path{fill:color-mix(in srgb,var(--texte) 50.2%,transparent)}.sheet button .ok{display:none}
+.sheet button:hover{background:color-mix(in srgb,var(--texte) 7.84%,transparent)}.sheet button:hover svg path,.sheet button:focus-visible svg path{fill:color-mix(in srgb,var(--texte) 80%,transparent)}
+.sheet button:active,.sheet button.done{background:color-mix(in srgb,var(--texte) 14.12%,transparent)}.sheet button:active svg path,.sheet button.done svg path{fill:var(--texte)}
 .sheet button.done .cc{display:none}.sheet button.done .ok{display:block}
-.tip{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(calc(-50% + var(--dx,0px)));height:28px;box-sizing:border-box;padding:0 8px;border-radius:10px;background:var(--appui);color:#F7F3FC;font-size:14px;line-height:28px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 120ms;z-index:1}
+.tip{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(calc(-50% + var(--dx,0px)));height:28px;box-sizing:border-box;padding:0 8px;border-radius:var(--rc);background:var(--appui);color:var(--texte);font-size:14px;line-height:28px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 120ms;z-index:1}
 .tip.up{top:auto;bottom:calc(100% + 6px)}
 .cp button:hover+.tip{opacity:1;transition-delay:600ms}.cp button:focus-visible+.tip{opacity:1;transition-delay:0ms}
 .cp button.done+.tip,.tip.hid{opacity:0;transition-delay:0ms}
@@ -449,15 +449,15 @@ inline std::wstring Html(Kind kind, const std::wstring& url, const std::wstring&
     const int delay = retrying ? 0 : AutoRetryDelay(kind, extras.attempt);
     std::wstring h = Head(restored ? std::wstring(TR(error_online_title)) : c.title, extras, sheet);
     h += LR"CSS(
-.status{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;color:#CFC5DE}
+.status{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;color:var(--texte2)}
 .status i{width:6px;height:6px;border-radius:3px;background:#A99FBC;flex:none}
-.back .status i{background:#FFA98A}
-.recent{width:min(692px,calc(100vw - 32px));margin-top:16px}.recent h2{margin:0 0 12px;font-size:12px;line-height:16px;font-weight:400;color:#CFC5DE}
+.back .status i{background:var(--accent)}
+.recent{width:min(692px,calc(100vw - 32px));margin-top:16px}.recent h2{margin:0 0 12px;font-size:12px;line-height:16px;font-weight:400;color:var(--texte2)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,220px));justify-content:center;gap:16px;text-align:left}
-.cards button{height:auto;padding:0;background:none;color:#F7F3FC;line-height:20px;font-weight:400;text-align:left;border-radius:14px}
-.cards span{display:block;overflow:hidden;text-overflow:ellipsis}.cards .vu{height:124px;margin-bottom:8px;border-radius:14px;background:var(--creux);display:grid;place-items:center}
+.cards button{height:auto;padding:0;background:none;color:var(--texte);line-height:20px;font-weight:400;text-align:left;border-radius:var(--rf)}
+.cards span{display:block;overflow:hidden;text-overflow:ellipsis}.cards .vu{height:124px;margin-bottom:8px;border-radius:var(--rf);background:var(--creux);display:grid;place-items:center}
 .cards button:hover .vu{background:var(--survol)}.cards .vu img{display:block;width:40px;height:40px;object-fit:contain}.cards .vu .page{width:100%;height:124px;object-fit:cover;object-position:50% 0}
-.cards .when{font-size:12px;line-height:20px;color:#CFC5DE}
+.cards .when{font-size:12px;line-height:20px;color:var(--texte2)}
 @media (min-width:1500px){.recent{width:932px}.cards{grid-template-columns:repeat(auto-fit,minmax(150px,300px))}.cards .vu,.cards .vu .page{height:168px}}
 @media (max-height:460px){.recent{display:none}}
 /* QA 16/12 Adresse 13 (Designer, 1M20-0 texts): « De nouveau en ligne » cross-fades over « Vous êtes hors ligne » in the same
@@ -466,9 +466,9 @@ inline std::wstring Html(Kind kind, const std::wstring& url, const std::wstring&
 .back .x>.off,body:not(.back) .x>.on{opacity:0;visibility:hidden;transition:opacity 160ms ease-out,visibility 0s 160ms}
 .x>p.on{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (prefers-reduced-motion:reduce){.x>*{transition:none!important}}
-.retry{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:14px;line-height:20px;color:#CFC5DE;font-feature-settings:"tnum"}
+.retry{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:14px;line-height:20px;color:var(--texte2);font-feature-settings:"tnum"}
 .sheet:not([hidden])~.retry{display:none}
-.track{width:120px;height:4px;border-radius:2px;background:var(--trait);overflow:hidden}.fill{height:4px;border-radius:2px;background:#FFA98A;width:0}
+.track{width:120px;height:4px;border-radius:2px;background:var(--trait);overflow:hidden}.fill{height:4px;border-radius:2px;background:var(--accent);width:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 )CSS";
     if (sheet) h += SheetCss();

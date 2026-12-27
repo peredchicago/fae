@@ -7,7 +7,7 @@
 // every colour of the interface is a LEVEL on one ramp (src/design-system.h). A Chrome theme is laid on that model:
 //   frame              -> the frame (canvas level): tab row and window edges; theme_frame tiled under the top bar
 //   toolbar            -> the piece (piece level), as Chrome's own; without it, theme_toolbar's average colour
-//   omnibox_background -> the address field (field level)
+//   omnibox_background -> the address field (field level), its alpha over the toolbar
 //   tab_text / tab_background_text / bookmark_text -> the text (the top of the ramp): the one that reads best on both
 //                         the frame and the plate (Fae has one text colour; muted and secondary texts are mixes of it)
 //   toolbar_button_icon, else tints.buttons -> the icons' ink
@@ -16,6 +16,8 @@
 // ntp_* (the new tab page) are not used: Fae's new tab page is its own (ASCII / Calme).
 #include "design-system.h"
 #include "extension-package.h"
+#include "sleep-look.h"
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <string>
@@ -26,12 +28,14 @@ using Rgb = D::Rgb;
 inline Rgb Mix(Rgb a, Rgb b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
 inline unsigned long Pack(Rgb c) { auto b = [](float v) { return (unsigned long)(std::clamp(v, 0.f, 1.f) * 255 + .5f); }; return (b(c.r) << 16) | (b(c.g) << 8) | b(c.b); }
 inline float Contrast(Rgb a, Rgb b) { const float x = D::Accent::Luminance(a), y = D::Accent::Luminance(b); return (std::max(x, y) + .05f) / (std::min(x, y) + .05f); }
-// [r,g,b] or [r,g,b,a] (0..255, alpha ignored).
+// [r,g,b] or [r,g,b,a] (0..255; the alpha: AlphaOf).
 inline std::optional<Rgb> ColorOf(const StrictJson::Value* v) {
     if (!v || !v->IsArray() || v->items.size() < 3) return std::nullopt;
     float c[3]; for (int i = 0; i < 3; ++i) { if (!v->items[i].IsNumber()) return std::nullopt; c[i] = std::clamp((float)v->items[i].number, 0.f, 255.f) / 255; }
     return Rgb{c[0], c[1], c[2]};
 }
+// Its fourth number, 0 (clear) to 1; 1 when absent.
+inline float AlphaOf(const StrictJson::Value* v) { return v && v->IsArray() && v->items.size() > 3 && v->items[3].IsNumber() ? std::clamp((float)v->items[3].number, 0.f, 1.f) : 1.f; }
 // "#RRGGBB" / "#RGB" (fae-theme.json).
 inline std::optional<Rgb> HexOf(const std::string& s) {
     if (s.size() != 7 && s.size() != 4) return std::nullopt; if (s[0] != '#') return std::nullopt;
@@ -64,6 +68,7 @@ inline bool Tint(const StrictJson::Value* v, double out[3]) {
 struct Theme {
     std::wstring name, folder;
     std::optional<Rgb> frame, toolbar, tabText, tabBackgroundText, bookmarkText, omniboxBackground, buttonIcon;
+    float omniboxAlpha = 1;   // a see-through field shows the toolbar, as in Chrome
     std::wstring frameImage, toolbarImage;   // absolute paths inside the theme's folder (checked), empty when absent
     double frameTint[3]{-1, -1, -1}, buttonsTint[3]{-1, -1, -1}; bool hasFrameTint = false, hasButtonsTint = false;
 };
@@ -74,6 +79,7 @@ inline bool ReadTheme(const std::wstring& folder, const ExtensionPackage::Manife
         t.frame = ColorOf(c->Get("frame")); t.toolbar = ColorOf(c->Get("toolbar")); t.tabText = ColorOf(c->Get("tab_text"));
         t.tabBackgroundText = ColorOf(c->Get("tab_background_text")); t.bookmarkText = ColorOf(c->Get("bookmark_text"));
         t.omniboxBackground = ColorOf(c->Get("omnibox_background")); t.buttonIcon = ColorOf(c->Get("toolbar_button_icon"));
+        t.omniboxAlpha = AlphaOf(c->Get("omnibox_background"));
     }
     auto image = [&](const StrictJson::Value* images, const char* key) -> std::wstring {
         if (!images) return {}; std::wstring rel; const auto path = ExtensionPackage::Str(images->Get(key));
@@ -94,8 +100,9 @@ struct User {
     std::wstring fontFamily; float fontScale = 0;   // 0: unchanged
     std::map<std::string, float> radius;   // control, field, panel, popup
     float pinned = 0;                      // « size.pinned »: a pinned tab's tile; 0: unchanged
-    int sleeping = -1;                     // « sleeping »: an index of SleepingNames; -1: the setting's
+    int sleeping = -1;                     // « sleeping »: SleepLook::Mark added up; -1: the setting's
     std::wstring frameImage;               // « images.frame »: a PNG / JPEG path
+    std::vector<std::string> unknown, wrong;   // keys left out: not known, known with a value that is not usable
 };
 // The colour keys of fae-theme.json and the ramp level each one pins (-1: a base colour or an ink, not a level).
 struct Key { const char* name; int level; };
@@ -104,57 +111,53 @@ inline constexpr Key Keys[] = {
     {"panel", 29}, {"back_forward", 31}, {"tab_hover", 24}, {"hover", 51}, {"pressed", 62},
     {"muted_text", 133}, {"secondary_text", 143}, {"bookmark_text", 219},
     {"icon", -1}, {"accent", -1}, {"folder", -1},
+    {"line", 27}, {"selected", 58},
+    {"neon", -1}, {"success", -1}, {"warning", -1}, {"info", -1}, {"danger", -1},   // state inks; absent: nothing changes
     {"home_field_from", -1}, {"home_field_to", -1}, {"home_wing_from", -1}, {"home_wing_to", -1},   // the ASCII home page's drawing
     {"home_name_from", -1}, {"home_name_to", -1}, {"home_spark", -1},
 };
-// The order of Motion::TabSleep::Look.
-inline constexpr const char* SleepingNames[] = {"dimmed", "greyed", "struck", "normal"};
-inline bool ReadUser(std::string_view text, User& u, std::string& error) {
+// An unknown key is left out and named in `unknown` (a file made for a later version still works). A known key whose value
+// is not usable is left out too and named in `wrong`: the rest of the file applies, that key alone keeps what the theme or
+// Nuit violette gives. False only when the text is no JSON object (`error` says where): the look then stays as it was.
+// `folder`: the file's own, for an « images.frame » written relative to it.
+inline bool ReadUser(std::string_view text, User& u, std::string& error, const std::wstring& folder = L"") {
     u = {}; StrictJson::Value v;
     if (!ExtensionPackage::ParseJsonc(text, v, &error)) return false;
     if (!v.IsObject()) { error = "the file is not a JSON object"; return false; }
-    if (const auto* c = v.Get("colors"); c) {
-        if (!c->IsObject()) { error = "\"colors\" is not an object"; return false; }
-        for (const auto& [k, val] : c->members) {
-            if (k.rfind("_", 0) == 0) continue;   // a note
-            bool known = false; for (const auto& key : Keys) known |= k == key.name;
-            if (!known) { error = "unknown colour \"" + k + "\""; return false; }
-            const auto rgb = val.IsString() ? HexOf(val.string) : ColorOf(&val);
-            if (!rgb) { error = "colour \"" + k + "\": #RRGGBB expected"; return false; }
-            u.colors[k] = *rgb;
+    // A key as it goes in the log and the message: short, no control character.
+    auto name = [](std::string k) { for (char& ch : k) if (static_cast<unsigned char>(ch) < 32) ch = ' '; if (k.size() > 60) { size_t end = 60; while (end && (static_cast<unsigned char>(k[end]) & 0xC0) == 0x80) --end; k.resize(end); } return k; };
+    auto note = [&](std::vector<std::string>& to, const std::string& k) { if (to.size() < 20) to.push_back(name(k)); };
+    auto is = [](const std::string& k, std::initializer_list<const char*> names) { return std::any_of(names.begin(), names.end(), [&](const char* n) { return k == n; }); };
+    // The members of a section, notes (« _… ») left out; `use` says whether the value is usable.
+    auto section = [&](const char* key, auto known, auto use) {
+        const auto* o = v.Get(key); if (!o) return;
+        if (!o->IsObject()) { note(u.wrong, key); return; }
+        for (const auto& [k, val] : o->members) {
+            if (k.rfind("_", 0) == 0) continue;
+            if (!known(k)) note(u.unknown, key + ("." + k)); else if (!use(k, val)) note(u.wrong, key + ("." + k));
         }
-    }
-    if (const auto* f = v.Get("font"); f) {
-        if (!f->IsObject()) { error = "\"font\" is not an object"; return false; }
-        u.fontFamily = ExtensionPackage::Widen(ExtensionPackage::Str(f->Get("family")));
-        if (const auto* s = f->Get("scale"); s) { if (!s->IsNumber() || s->number < .5 || s->number > 2) { error = "\"font.scale\": a number from 0.5 to 2"; return false; } u.fontScale = (float)s->number; }
-    }
-    if (const auto* r = v.Get("radius"); r) {
-        if (!r->IsObject()) { error = "\"radius\" is not an object"; return false; }
-        for (const auto& [k, val] : r->members) {
-            if (k.rfind("_", 0) == 0) continue;   // a note
-            if (k != "control" && k != "field" && k != "panel" && k != "popup") { error = "unknown radius \"" + k + "\""; return false; }
-            if (!val.IsNumber() || val.number < 0 || val.number > 24) { error = "\"radius." + k + "\": a number from 0 to 24"; return false; }
-            u.radius[k] = (float)val.number;
-        }
-    }
-    if (const auto* z = v.Get("size"); z) {
-        if (!z->IsObject()) { error = "\"size\" is not an object"; return false; }
-        for (const auto& [k, val] : z->members) {
-            if (k.rfind("_", 0) == 0) continue;   // a note
-            if (k != "pinned") { error = "unknown size \"" + k + "\""; return false; }
-            if (!val.IsNumber()) { error = "\"size.pinned\": a number"; return false; }
-            u.pinned = std::clamp((float)val.number, 28.f, 64.f);
-        }
-    }
+    };
+    auto number = [](const StrictJson::Value& val, double low, double high) { return val.IsNumber() && val.number >= low && val.number <= high; };
+    section("colors", [](const std::string& k) { return std::any_of(std::begin(Keys), std::end(Keys), [&](const Key& key) { return k == key.name; }); }, [&](const std::string& k, const StrictJson::Value& val) {
+        const auto rgb = val.IsString() ? HexOf(val.string) : ColorOf(&val); if (rgb) u.colors[k] = *rgb; return rgb.has_value(); });
+    section("font", [&](const std::string& k) { return is(k, {"family", "scale"}); }, [&](const std::string& k, const StrictJson::Value& val) {
+        if (k == "family") { if (!val.IsString()) return false; u.fontFamily = ExtensionPackage::Widen(val.string); return true; }
+        if (!number(val, .5, 2)) return false; u.fontScale = (float)val.number; return true; });
+    section("radius", [&](const std::string& k) { return is(k, {"control", "field", "panel", "popup"}); }, [&](const std::string& k, const StrictJson::Value& val) {
+        if (!number(val, 0, 24)) return false; u.radius[k] = (float)val.number; return true; });
+    section("size", [&](const std::string& k) { return is(k, {"pinned"}); }, [&](const std::string&, const StrictJson::Value& val) {
+        if (!val.IsNumber()) return false; u.pinned = std::clamp((float)val.number, 28.f, 64.f); return true; });
+    section("images", [&](const std::string& k) { return is(k, {"frame"}); }, [&](const std::string&, const StrictJson::Value& val) {
+        if (!val.IsString()) return false; u.frameImage = ExtensionPackage::Widen(val.string);
+        const auto& f = u.frameImage; if (!f.empty() && !folder.empty() && f[0] != L'/' && f[0] != L'\\' && !(f.size() > 1 && f[1] == L':')) u.frameImage = folder + L"\\" + f;
+        return true; });
+    // « sleeping »: one look by its name, or a list of marks that add up. In a list « normal » excludes the others, so it stands alone.
     if (const auto* s = v.Get("sleeping"); s) {
-        for (int i = 0; i < 4; ++i) if (s->IsString() && s->string == SleepingNames[i]) u.sleeping = i;
-        if (u.sleeping < 0) { error = "\"sleeping\": dimmed, greyed, struck or normal"; return false; }
+        int marks = s->IsString() ? SleepLook::OfName(s->string) : s->IsArray() && !s->items.empty() ? 0 : -1;
+        if (s->IsArray()) for (const auto& i : s->items) { const int m = i.IsString() ? SleepLook::MarkOf(i.string) : -1; marks = m < 0 || marks < 0 || (m == 0 && s->items.size() > 1) ? -1 : marks | m; }
+        if (marks < 0) note(u.wrong, "sleeping"); else u.sleeping = marks;
     }
-    if (const auto* i = v.Get("images"); i && i->IsObject()) u.frameImage = ExtensionPackage::Widen(ExtensionPackage::Str(i->Get("frame")));
-    for (const auto& [k, val] : v.members) {
-        (void)val; if (k != "colors" && k != "font" && k != "radius" && k != "size" && k != "sleeping" && k != "images" && k.rfind("_", 0) != 0) { error = "unknown key \"" + k + "\""; return false; }
-    }
+    for (const auto& [k, val] : v.members) { (void)val; if (k.rfind("_", 0) != 0 && !is(k, {"colors", "font", "radius", "size", "sleeping", "images"})) note(u.unknown, k); }
     return true;
 }
 
@@ -166,7 +169,7 @@ struct Look {
     float radius[4] = {10, 14, 12, 12};   // control, field, panel, popup
     std::wstring themeName;      // the Chrome theme's (empty: none)
     float pinned = 0;            // a pinned tab's tile (0: the design's)
-    int sleeping = -1;           // an unloaded tab's look (-1: the setting's)
+    int sleeping = -1;           // an unloaded tab's marks (-1: the setting's)
 };
 // Nuit violette's bases.
 inline constexpr unsigned long NightFrame = D::Palette::frame, NightPlate = D::Palette::piece, NightText = D::Palette::text, NightField = D::Palette::field;
@@ -202,7 +205,7 @@ Look Build(const Theme* theme, const User* user, Average average) {
         float best = -1; auto consider = [&](Rgb c) { const float k = std::min(Contrast(c, f), Contrast(c, t)); if (k > best + .25f) { best = k; x = c; } };
         for (auto c : {theme->tabText, theme->tabBackgroundText, theme->bookmarkText}) if (c) consider(*c);
         if (best < 4.5f) { consider({.12f, .12f, .12f}); consider({.95f, .95f, .95f}); }
-        field = theme->omniboxBackground ? *theme->omniboxBackground : Mix(f, t, .55f);
+        field = theme->omniboxBackground ? Mix(t, *theme->omniboxBackground, theme->omniboxAlpha) : Mix(f, t, .55f);
         if (theme->buttonIcon) icon = *theme->buttonIcon;
         else if (theme->hasButtonsTint) icon = HslShift(Mix(f, x, .88f), theme->buttonsTint);
         else icon = Mix(f, x, .88f);
@@ -237,6 +240,8 @@ Look Build(const Theme* theme, const User* user, Average average) {
     if (icon) look.live.icon = (long)Pack(*icon);
     if (peach) look.live.peach = (long)Pack(*peach);
     if (folder) look.live.lavender = (long)Pack(*folder);
+    if (user) for (auto [k, ink] : {std::pair{"neon", &look.live.neon}, {"success", &look.live.success}, {"warning", &look.live.warning}, {"info", &look.live.info}, {"danger", &look.live.danger}})
+        if (auto it = user->colors.find(k); it != user->colors.end()) *ink = (long)Pack(it->second);
     return look;
 }
 }

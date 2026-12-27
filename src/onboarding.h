@@ -66,7 +66,7 @@ using Onboarding::Screen;
 
 namespace Layout {
 inline constexpr float width = 720, height = 580, radius = 8;
-inline constexpr float barTop = 530, barLeft = 20, barRight = 700, button = OnboardingParts::ButtonHeight, buttonPad = OnboardingParts::ButtonPad, buttonRadius = OnboardingParts::ButtonRadius;   // boards 1 – 5.1
+inline constexpr float barTop = 530, barLeft = 20, barRight = 700, button = OnboardingParts::ButtonHeight, buttonPad = OnboardingParts::ButtonPad; inline float &buttonRadius = Design::Radius::control;   // boards 1 – 5.1
 inline constexpr float headerTop = 11, langLeft = 13, closeLeft = 679, control = 28;
 inline constexpr float titleCentre = 360, titleTop = 17.4f;
 // Board 2, on the footer's own margins (20 … 700): the name and the twelve icons, all whole, then the two sliders side by side.
@@ -384,7 +384,7 @@ private:
         const float textW = std::min(K::Width(*c_, f.text, font), room), chipH = h + 12;
         const D2D1_RECT_F chip = above ? Box(Layout::barLeft - 8, f.between.top - FooterGap - h - 6, 8 + 14 + 4 + textW + 8, chipH)
                                        : Box(f.between.left, (f.between.top + f.between.bottom) / 2 - chipH / 2, 8 + 14 + 4 + textW + 8, chipH);
-        K::Fill(*c_, chip, 8, K::Col(K::Token::canvas, alpha));
+        K::Fill(*c_, chip, Design::Radius::Of(8), K::Col(K::Token::canvas, alpha));
         glyphs_.Fill(*c_, K::Path::info, Box(chip.left + 8, chip.top + 7 + (line - 16) / 2, 14, 14), 112, PopupKit::White(.6f * alpha));
         K::Text(*c_, f.text, {chip.left + 26, chip.top + 6, chip.left + 26 + textW + 1, chip.bottom}, font, PopupKit::White(.6f * alpha), DWRITE_TEXT_ALIGNMENT_LEADING, true);
     }
@@ -807,7 +807,7 @@ private:
         if (faded) t->PushLayer(D2D1::LayerParameters(window, nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), alpha), nullptr);
         const float right = Layout::mockW - P::left, row = Design::Vertical::rowBottom, bar = Design::Vertical::ContentTop(false) + bookmarks * Design::Vertical::bandExtra;
         auto tone = [&](float level) { b->SetColor(Design::Tone(level)); };
-        tone(S::canvas); c_->FillCorners(window, 8);
+        tone(S::canvas); c_->FillCorners(window, NativeUI::PopupRadius(8));
         tone(S::field); t->FillRectangle({P::left, bar - 1, right, Layout::mockH - P::left}, b);   // the page
         tone(S::piece); c_->FillPiece(right, bar, false);
         FaeLogo::Draw(t, c_->Factory(), {8, 6, 40, 38}, Design::Brand::rowMark);
@@ -831,8 +831,8 @@ private:
         K::Text(*c_, host, {at, cy - 10, at + hw + 2, cy + 10}, f, PopupKit::White(Design::Text::primary)); K::Text(*c_, path, {at + hw, cy - 10, field.right, cy + 10}, f, PopupKit::White(.5f));
         if (bookmarks > 0) DrawBar(right, bar - Design::Vertical::bandExtra / 2, bookmarks);
         // The page: a title and its text, without a word to read.
-        const float py = bar + 26; K::Fill(*c_, Box(68, py, 210, 18), 6, PopupKit::White(.12f));
-        for (int i = 0; i < 4; ++i) K::Fill(*c_, Box(68, py + 34 + 22.f * i, i == 0 ? 520.f : i == 1 ? 480.f : i == 2 ? 500.f : 300.f, 9), 4, PopupKit::White(.06f));
+        const float py = bar + 26; K::Fill(*c_, Box(68, py, 210, 18), Design::Radius::Of(6), PopupKit::White(.12f));
+        for (int i = 0; i < 4; ++i) K::Fill(*c_, Box(68, py + 34 + 22.f * i, i == 0 ? 520.f : i == 1 ? 480.f : i == 2 ? 500.f : 300.f, 9), Design::Radius::Of(4), PopupKit::White(.06f));
         if (faded) t->PopLayer();
         t->SetTransform(base);
     }
@@ -905,10 +905,10 @@ private:
         const auto r = Rect(id); if (!Placed(r)) return;
         const bool enabled = Enabled(id); const float a = alpha * (enabled ? 1.f : K::Token::disabled);
         const D2D1_RECT_F box = Box(r.left, r.top + 4, 16, 16);
-        if (on && enabled) { K::Fill(*c_, box, 5, Design::Lavender(a)); glyphs_.Stroke(*c_, K::Path::check, Box(box.left + 2, box.top + 2, 12, 12), 24, 1.8f, Design::HexA(Design::Palette::onLavender, a)); }
-        else K::Border(*c_, box, 5, 1.5f, PopupKit::White(.5f * a));
+        if (on && enabled) { K::Fill(*c_, box, Design::Radius::Of(5), Design::Lavender(a)); glyphs_.Stroke(*c_, K::Path::check, Box(box.left + 2, box.top + 2, 12, 12), 24, 1.8f, Design::HexA(Design::Palette::onLavender, a)); }
+        else K::Border(*c_, box, Design::Radius::Of(5), 1.5f, PopupKit::White(.5f * a));
         K::Text(*c_, label, {box.right + 7, r.top + 2, r.right + 8, r.bottom}, Label(), K::Col(K::Token::text, a));
-        if (focus_ == id && keyboard_) PopupKit::InsetRing(*c_, {r.left - 4, r.top, r.right + 4, r.bottom}, 6);
+        if (focus_ == id && keyboard_) PopupKit::InsetRing(*c_, {r.left - 4, r.top, r.right + 4, r.bottom}, Design::Radius::Of(6));
     }
     void DrawSlider(int which, float alpha) {
         auto* t = c_->RenderTarget(); auto* b = c_->SolidBrush(); const auto tr = Track(which); const float top = Layout::laneRow, left = Layout::LaneLeft(which == Intensity);
@@ -945,10 +945,10 @@ private:
         for (int slot = 0; slot < ProfileIcons::count; ++slot) {
             const auto r = Cell(slot); if (r.right <= strip.left || r.left >= strip.right) continue;
             const bool on = slot == selected;
-            if (on) { K::Fill(*c_, r, 8, K::Col(ink, .16f * alpha)); K::Border(*c_, r, 8, 1, K::Col(ink, alpha)); }
-            else if (glow_[IconBase + slot] > 0) K::Fill(*c_, r, 8, PopupKit::White(.06f * glow_[IconBase + slot] * alpha));
+            if (on) { K::Fill(*c_, r, Design::Radius::Of(8), K::Col(ink, .16f * alpha)); K::Border(*c_, r, Design::Radius::Of(8), 1, K::Col(ink, alpha)); }
+            else if (glow_[IconBase + slot] > 0) K::Fill(*c_, r, Design::Radius::Of(8), PopupKit::White(.06f * glow_[IconBase + slot] * alpha));
             glyphs_.Fill(*c_, ProfileIcons::all[IconOrder()[static_cast<std::size_t>(slot)]].fill, Box(r.left + 8, r.top + 8, 16, 16), 256, on ? K::Col(ink, alpha) : K::Col(K::Token::secondary, alpha));
-            if (on && focus_ == Icons && keyboard_) K::Border(*c_, r, 8, 2, Design::Lavender(alpha));
+            if (on && focus_ == Icons && keyboard_) K::Border(*c_, r, Design::Radius::Of(8), 2, Design::Lavender(alpha));
         }
         // linear-gradient(in oklab 89.68deg, #17171700 19.92%, #171717 80.09%), 53 wide; mirrored once scrolled.
         const K::Rgb8 canvas = K::FromHex(K::Token::canvas);

@@ -23,7 +23,14 @@ int main(){
     {assert(!State{}.addressFullWidth);State s;s.addressFullWidth=true;std::stringstream io;Write(io,s);assert(Read(io).addressFullWidth&&!(s==State{}));}
     {State s;s.bookmarkGrid=true;std::stringstream io;Write(io,s);assert(Read(io).bookmarkGrid&&!State{}.bookmarkGrid);}
     {State s;s.pinnedSize=32;std::stringstream io;Write(io,s);assert(Read(io).pinnedSize==32&&State{}.pinnedSize==0);}
-    {State s;s.sleepLook=2;std::stringstream io;Write(io,s);assert(Read(io).sleepLook==2&&State{}.sleepLook==0);std::istringstream bad("browser-settings 1\nsleep-look=9\n");assert(Read(bad).sleepLook==0);}
+    {   // every set of marks comes back; a file written when there was one look only (a digit) keeps the look it had
+        for(int marks=0;marks<=SleepLook::All;++marks){State s;s.sleepLook=marks;std::stringstream io;Write(io,s);assert(Read(io).sleepLook==marks);}
+        auto from=[](const char* v){std::istringstream io(std::string("browser-settings 1\nsleep-look=")+v+"\n");return Read(io).sleepLook;};
+        assert(State{}.sleepLook==SleepLook::Dimmed&&from("0")==SleepLook::Dimmed&&from("1")==SleepLook::Greyed&&from("2")==(SleepLook::Dimmed|SleepLook::Struck)&&from("3")==SleepLook::Normal);
+        assert(from("9")==SleepLook::Dimmed&&from("greyed+blue")==SleepLook::Dimmed&&from("greyed+struck")==(SleepLook::Greyed|SleepLook::Struck));
+        assert(SleepLook::Store(SleepLook::Dimmed|SleepLook::Struck)=="2"&&SleepLook::Store(SleepLook::Greyed|SleepLook::Struck)=="greyed+struck");   // an earlier version still reads what it knew
+        assert(SleepLook::Toggled(SleepLook::Greyed,2)==(SleepLook::Greyed|SleepLook::Struck)&&SleepLook::Toggled(SleepLook::All,3)==SleepLook::Normal&&SleepLook::Toggled(SleepLook::Normal,2)==SleepLook::Struck&&SleepLook::Toggled(SleepLook::Struck,2)==SleepLook::Normal);
+    }
     {State s;s.sideToolbar=true;std::stringstream io;Write(io,s);assert(Read(io).sideToolbar&&!State{}.sideToolbar);}
     {State s;s.bookmarksBarRow=true;std::stringstream io;Write(io,s);assert(Read(io).bookmarksBarRow&&!State{}.bookmarksBarRow);}
     {std::istringstream invalid("browser-settings 1\nbookmarks-bar=invalid\naccent=#XYZXYZ\n");assert(Read(invalid)==State{});}

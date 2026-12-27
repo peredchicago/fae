@@ -266,6 +266,8 @@ inline void SetLayout(BrowserSettings::State& s, int layout) {
     s.tabsPosition = layout == 2 ? TabsPosition::Side : layout == 3 ? TabsPosition::Compact : TabsPosition::Top;
 }
 // Which one is chosen (-1: none of those shown).
+// The one choice whose options add up: each is a toggle, ChoiceIndex is its first one on.
+inline bool AddsUp(int choice) { return choice == SleepLookHit; }
 inline int ChoiceIndex(int choice, const BrowserSettings::State& s) {
     auto at = [](const auto& list, int value) { for (int i = 0; i < static_cast<int>(std::size(list)); ++i) if (list[i] == value) return i; return -1; };
     switch (choice) {
@@ -275,13 +277,14 @@ inline int ChoiceIndex(int choice, const BrowserSettings::State& s) {
     case ColorThemeHit: return s.colorTheme; case Sleep: return at(BrowserSettings::SleepChoices, s.sleepMinutes);
     case TabPositionHit: return static_cast<int>(s.tabPosition); case AutoplayHit: return static_cast<int>(s.autoplay); case Tracking: return static_cast<int>(s.tracking);
     case AdBlockerHit: return static_cast<int>(s.adBlocker); case PresetHit: return static_cast<int>(BrowserSettings::PerformanceOf(s));
-    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; case BookmarkFoldersHit: return s.bookmarkGrid ? 1 : 0; case PinSizeHit: return s.pinnedSize == 32 ? 0 : s.pinnedSize == 58 ? 2 : 1; case SleepLookHit: return s.sleepLook; default: return -1;
+    case AddressWidthHit: return s.addressFullWidth ? 1 : 0; case BookmarkFoldersHit: return s.bookmarkGrid ? 1 : 0; case PinSizeHit: return s.pinnedSize == 32 ? 0 : s.pinnedSize == 58 ? 2 : 1; case SleepLookHit: return s.sleepLook == SleepLook::Normal ? 3 : s.sleepLook & SleepLook::Dimmed ? 0 : s.sleepLook & SleepLook::Greyed ? 1 : 2; default: return -1;
     }
 }
 // What the one chosen does, said under the control where its name is not enough.
 inline std::wstring ChoiceNote(int choice, const BrowserSettings::State& s) {
     if (choice == Tracking) return BrowserSettings::Info(s.tracking).description;
     if (choice == AdBlockerHit) return BrowserSettings::Info(s.adBlocker).description;
+    if (choice == SleepLookHit) return TR(settings_sleep_look_note);
     if (choice == PresetHit) { const auto p = BrowserSettings::PerformanceOf(s); return p == BrowserSettings::Performance::Smooth ? TR(perf_smooth_note) : p == BrowserSettings::Performance::Plume ? TR(settings_plume_note) : TR(perf_balanced_note); }
     return L"";
 }
@@ -315,6 +318,7 @@ struct Slot {
     bool error = false;                    // its lines say what went wrong (danger ink)
     bool side = false, stacked = false, rule = false;     // in the picture's column; a choice under its title; a hairline above
     std::vector<std::wstring> options;     // Choice, Tiles
+    unsigned chosen = 0;                   // Choice: the options that are on, a bit each (more than one when AddsUp)
     bool tall = false; float alpha = Design::Text::secondary, padTop = 0;   // Note: plain lines from `padTop`; EmailRow: a title
     // A note folding in or out under the row (QC Réglages 5): `lines` from `noteAt` on are drawn at `noteAlpha`, `noteShift`
     // DIP from their place (they arrive from 8 DIP above as the row opens).
@@ -429,7 +433,7 @@ inline std::vector<Slot> ContentSlots(View view, const LayoutInput& in, float sc
         const float h = stacked ? choiceTitle + Kit::segmentHeight + (lines.empty() ? 0.f : choiceNote + lines.size() * descriptionLine) + choiceAfter : rowFor(lines.size());
         const bool after = !stacked && !slots.empty() && IsRow(slots.back().kind);
         auto* s = add(Kind::Choice, hit, h, ChoiceTitle(hit)); s->rule = after || (!stacked && slots.size() > 1 && slots[slots.size() - 2].kind == Kind::Choice);
-        s->lines = std::move(lines); s->options = std::move(options); s->index = ChoiceIndex(hit, st); s->stacked = stacked; return s;
+        s->lines = std::move(lines); s->options = std::move(options); s->index = ChoiceIndex(hit, st); s->chosen = AddsUp(hit) ? SleepLook::Options(st.sleepLook) : s->index >= 0 ? 1u << s->index : 0; s->stacked = stacked; return s;
     };
     // The picture's column: beside the settings, never without room for it.
     auto side = [&](Kind kind, int hit, float h, std::wstring text = L"") { Slot s; s.kind = kind; s.hit = hit; s.side = true; s.top = sideY; s.height = h; s.text = std::move(text); sideY += h; slots.push_back(s); return &slots.back(); };
@@ -1288,7 +1292,7 @@ private:
             pc_->RenderTarget()->DrawBitmap(favicon, R(box), .75f + .25f * strength, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             return;
         }
-        White(box, 4, .7f + .3f * strength);
+        White(box, Design::Radius::Of(4), .7f + .3f * strength);
     }
     void EngineRow(const Slot& s, Motion::Time now) {
         RowFocus(Layout::Row(s.top), s.hit);
@@ -1361,12 +1365,13 @@ private:
         if (s.stacked) { Label14(s.text, Layout::textLeft, s.top, Layout::slotRight, 1, true); for (size_t k = 0; k < s.lines.size(); ++k) Label13(s.lines[k], Layout::textLeft, box.bottom + Layout::choiceNote + k * Layout::descriptionLine, Layout::slotRight); }
         else { const float top = LabelTop(s); Label14(s.text, Layout::textLeft, top, box.left - 16); Lines(s, top, box.left - 16); }
         Kit::Segments(*pc_, box);
-        if (s.index >= 0) {   // one plate: it glides from one to the other
+        if (AddsUp(s.hit)) { for (int k = 0; k < n; ++k) if (s.chosen >> k & 1) pc_->Round(Kit::SegmentBox(box, n, k), Design::Radius::control, Design::Surface::selected); }   // a plate each
+        else if (s.index >= 0) {   // one plate: it glides from one to the other
             const float at = std::clamp(picks_[static_cast<size_t>(ChoiceNumber(s.hit))].Value(now), 0.f, static_cast<float>(n - 1)); const auto first = Kit::SegmentBox(box, n, 0); const float w = first.right - first.left;
             pc_->Round({first.left + at * w, first.top, first.right + at * w, first.bottom}, Design::Radius::control, Design::Surface::selected);
         }
         for (int k = 0; k < n; ++k) {
-            const auto b = OptionBox(s, k); const auto state = StateOf(OptionHit(s.hit, k), now); const bool on = k == s.index;
+            const auto b = OptionBox(s, k); const auto state = StateOf(OptionHit(s.hit, k), now); const bool on = s.chosen >> k & 1;
             Kit::Centred(*pc_, s.options[static_cast<size_t>(k)], b, Design::Tone(1, on ? 1.f : Design::Text::label + (1 - Design::Text::label) * state.hover), false);
             if (state.focus) pc_->FocusRing(b, Design::Radius::control);
         }
@@ -1450,8 +1455,8 @@ private:
     }
     // The ✕ that takes a row out (a site, an e-mail): on hover or focus.
     void RemoveButton(Design::Box box, int hit, float lit, float hover) {
-        if (lit <= .001f) return; auto fill = Design::Tone(Design::Surface::hover + (Design::Surface::pressed - Design::Surface::hover) * hover); fill.a = lit; pc_->FillBox(R(box), 8, fill);
-        if (focus_ == hit) pc_->FocusRing(R(box), 8); pc_->PathGlyph("fae:croix", R(box), 14, Design::Tone(1, (.7f + .3f * hover) * lit));
+        if (lit <= .001f) return; auto fill = Design::Tone(Design::Surface::hover + (Design::Surface::pressed - Design::Surface::hover) * hover); fill.a = lit; pc_->FillBox(R(box), Design::Radius::Of(8), fill);
+        if (focus_ == hit) pc_->FocusRing(R(box), Design::Radius::Of(8)); pc_->PathGlyph("fae:croix", R(box), 14, Design::Tone(1, (.7f + .3f * hover) * lit));
     }
     // « site ··· 125 % » and its ✕.
     void ZoomRow(const Slot& s, Motion::Time now) {
@@ -1813,7 +1818,7 @@ private:
             case Kind::Switch: { n = &add(s.hit, Role::Button, s.text, box); n->toggle = SwitchValue(s.hit) ? 2 : 1; const auto it = lines_.find(s.hit); n->help = s.hit == FocusModeHit && state_ ? std::wstring(FocusModeNote(state_->tabsPosition)) : s.lines.empty() && it != lines_.end() ? join(it->second) : join(s.lines); break; }   // what it does is always said
             case Kind::Choice: case Kind::Tiles: {   // a radio group: « Icône et nom, 1 sur 3, sélectionné »
                 auto& list = add(textKey++, Role::List, s.text, box); list.focusable = false; list.help = join(s.lines); list.offscreen = offscreen; const long long key = list.key; const int count = static_cast<int>(s.options.size());
-                for (int k = 0; k < count; ++k) { const auto b = OptionBox(s, k); auto& item = add(OptionHit(s.hit, k), Role::ListItem, s.options[static_cast<size_t>(k)], {b.left, b.top, b.right, b.bottom}); item.parent = key; item.selected = k == s.index; item.position = k + 1; item.count = count; item.offscreen = offscreen; item.focusable = k == std::max(0, s.index); }
+                for (int k = 0; k < count; ++k) { const auto b = OptionBox(s, k); auto& item = add(OptionHit(s.hit, k), Role::ListItem, s.options[static_cast<size_t>(k)], {b.left, b.top, b.right, b.bottom}); item.parent = key; item.selected = s.kind == Kind::Choice ? s.chosen >> k & 1 : k == s.index; if (AddsUp(s.hit)) item.toggle = item.selected ? 2 : 1; item.position = k + 1; item.count = count; item.offscreen = offscreen; item.focusable = k == std::max(0, s.index); }
                 break;
             }
             case Kind::More: n = &add(s.hit, Role::Button, s.text, box); n->expand = s.current ? 2 : 1; break;
@@ -1927,7 +1932,7 @@ private:
     void Pick(int option, bool keyboard) {
         using namespace BrowserSettings; if (!state_) return;
         const int choice = ChoiceOf(option), k = OptionIndex(option); const auto now = Motion::Now(); auto changed = [&](Change c) { if (hooks_.changed) hooks_.changed(c); };
-        (void)keyboard; if (k == ChoiceIndex(choice, *state_) && !(choice == CatEngine && k == static_cast<int>(std::size(QuickEngines))) && !(choice == HomePageHit && homePending_)) return;
+        (void)keyboard; if (!AddsUp(choice) && k == ChoiceIndex(choice, *state_) && !(choice == CatEngine && k == static_cast<int>(std::size(QuickEngines))) && !(choice == HomePageHit && homePending_)) return;
         switch (choice) {
         case CatEngine: if (k >= static_cast<int>(std::size(QuickEngines))) { Push(View::Engine, now); return; } state_->engine = QuickEngines[k]; customPending_ = false; changed(Change::Engine); break;
         case HomePageHit: {
@@ -1943,7 +1948,7 @@ private:
         case ColorThemeHit: state_->colorTheme = k; changed(Change::ColorTheme); break;
         case AddressWidthHit: state_->addressFullWidth = k == 1; changed(Change::AddressWidth); break;
         case PinSizeHit: state_->pinnedSize = k == 0 ? 32 : k == 2 ? 58 : 0; changed(Change::AddressWidth); break;   // same effect: the chrome is laid out again
-        case SleepLookHit: state_->sleepLook = k; changed(Change::AddressWidth); break;   // same effect: the chrome is painted again
+        case SleepLookHit: { const int marks = SleepLook::Toggled(state_->sleepLook, k); if (marks == state_->sleepLook) return; state_->sleepLook = marks; } changed(Change::AddressWidth); break;   // same effect: the chrome is painted again
         case Sleep: state_->sleepMinutes = SleepChoices[k]; changed(Change::Sleep); break;
         case TabPositionHit: state_->tabPosition = static_cast<BrowserSettings::TabPosition>(k); changed(Change::TabPosition); break;
         case AutoplayHit: state_->autoplay = static_cast<BrowserSettings::Autoplay>(k); changed(Change::Autoplay); break;

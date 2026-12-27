@@ -83,7 +83,7 @@ class Window {
         t->BeginDraw(); t->SetTransform(D2D1::Matrix3x2F::Identity()); t->Clear(D2D1::ColorF(0, 0, 0, 0));
         // The slide out from the icon and the scale about the box's edge on the icon's side (vertically centred).
         t->SetTransform(D2D1::Matrix3x2F::Scale(f.scale, f.scale, D2D1::Point2F(f.panelLeft ? 0.f : w, h / 2)) * D2D1::Matrix3x2F::Translation(margin + f.dx, margin));
-        PopupKit::Fill(c, {0, 0, w, h}, Look::radius, PopupKit::Hex(Look::surfaceRgb));
+        PopupKit::Fill(c, {0, 0, w, h}, NativeUI::PopupRadius(Look::radius), PopupKit::Hex(Look::surfaceRgb));
         PopupKit::Outline(c, w, h, Look::radius, PopupKit::Hex(Look::borderRgb), true);
         if (f.previous && f.cross < 1) DrawContent(c, previous_, 1 - f.cross, w);
         DrawContent(c, current_, f.cross, w);

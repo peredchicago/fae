@@ -18,6 +18,7 @@
 // and velocity (Spring), so rapid opens/closes and reversals never jump.
 // Reduced motion: geometry snaps; an opening tab cross-fades its surface and
 // content (150 ms opacity only); a closing tab disappears immediately.
+#include "sleep-look.h"
 #include "motion.h"
 #include <algorithm>
 #include <map>
@@ -70,12 +71,12 @@ namespace TabSleep {
 inline constexpr float favicon = .6f, title = .68f;   // title: Design::Text::secondary
 inline constexpr float greyFavicon = .3f, greyTitle = .4f;
 // How an unloaded tab looks: Réglages > Onglets, or fae-theme.json « sleeping », which wins.
-enum Look { Dimmed, Greyed, Struck, Plain, LookCount };
-inline int lookTheme = -1, lookChosen = Dimmed;
+// Marks that add up (SleepLook::Mark).
+inline int lookTheme = -1, lookChosen = SleepLook::Dimmed;
 inline int Current() noexcept { return lookTheme >= 0 ? lookTheme : lookChosen; }
-inline float Favicon(float dim) noexcept { const int l = Current(); return l == Plain ? 1.f : 1-(1-(l == Greyed ? greyFavicon : favicon))*Clamp(dim); }
-inline float Title(float rest, float dim) noexcept { const int l = Current(); return l == Plain ? rest : rest+((l == Greyed ? greyTitle : title)-rest)*Clamp(dim); }
-inline float Strike(float dim) noexcept { return Current() == Struck ? Clamp(dim) : 0.f; }
+inline float Favicon(float dim) noexcept { const int l = Current(); return !(l & (SleepLook::Dimmed | SleepLook::Greyed)) ? 1.f : 1-(1-(l & SleepLook::Greyed ? greyFavicon : favicon))*Clamp(dim); }
+inline float Title(float rest, float dim) noexcept { const int l = Current(); return !(l & (SleepLook::Dimmed | SleepLook::Greyed)) ? rest : rest+((l & SleepLook::Greyed ? greyTitle : title)-rest)*Clamp(dim); }
+inline float Strike(float dim) noexcept { return Current() & SleepLook::Struck ? Clamp(dim) : 0.f; }
 inline float Dim(std::set<unsigned>& dozing, unsigned key, bool asleep, bool selected, float emphasis) {
     if (asleep || (selected && emphasis < 1 && dozing.count(key))) { dozing.insert(key); return 1-Clamp(emphasis); }
     dozing.erase(key); return 0;
