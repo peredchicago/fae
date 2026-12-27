@@ -112,11 +112,11 @@ const find=(target,fill)=>{
   for(const test of [n=>n===want,n=>n.replace(/[\s*:]+$/,'')===want,n=>n.startsWith(want),n=>n.includes(want)]){const hit=all.filter(a=>test(a[2]));
     if(hit.length===1)return hit[0][0];if(hit.length>1)stop('ambigu',`Plusieurs « ${clean(target)} » : `+hit.slice(0,8).map(([e,k])=>describe(e,k)).join(' '))}
   stop('introuvable',`Rien ne s'appelle « ${clean(target)} » dans la page : relis-la (read).`)};
-// Anything visible, by its text: what only reacts to the pointer has no mark in a reading.
+// Anything visible, by its text or a picture by its description: what only reacts to the pointer has no mark in a reading.
 const deep=(f)=>{const go=n=>{for(const c of kidsOf(n)){if(c.nodeType!==1){f(c);continue}const t=tag(c);if(t==='iframe'){const d=frameDoc(c);if(d&&d.body)go(d.body);continue}if(['script','style','svg','template','noscript'].includes(t))continue;f(c);go(c)}};if(document.body)go(document.body)};
 const seek=target=>{
   try{return find(target,false)}catch(x){if(x.code!=='introuvable')throw x;
-    const want=fold(target),all=[];deep(n=>{const e=n.parentElement;if(n.nodeType===3&&e&&n.data.trim()&&shown(e))all.push([e,fold(n.data)])});
+    const want=fold(target),all=[];deep(n=>{const pic=n.nodeType===1&&tag(n)==='img',e=pic?n:n.parentElement,s=pic?n.alt:n.nodeType===3?n.data:'';if(e&&s&&s.trim()&&shown(e))all.push([e,fold(s)])});
     for(const test of [n=>n===want,n=>n.startsWith(want),n=>n.includes(want)]){const hit=[...new Set(all.filter(a=>test(a[1])).map(a=>a[0]))];
       if(hit.length===1)return hit[0];if(hit.length>1)stop('ambigu',`Plusieurs « ${clean(target)} » : `+hit.slice(0,8).map(e=>describe(e,'texte')).join(' '))}
     throw x}};
@@ -167,7 +167,7 @@ const api={
     const was=b.scrollTop,end=()=>Math.max(0,b.scrollHeight-b.clientHeight);
     b.scrollTo({top:to==='top'?0:to==='bottom'?end():was+(by??1)*b.clientHeight*.9,behavior:'instant'});return{moved:Math.round(b.scrollTop-was),y:Math.round(b.scrollTop),left:Math.max(0,Math.round(end()-b.scrollTop))}},
   attach(target,count){let e;const all=boxes();
-    if(target==null){const l=all.filter(x=>!x.matches(':disabled'));if(!l.length)stop('introuvable','La page n’a pas de champ de fichier : donne le bouton qui l’ouvre (target).');if(l.length>1)stop('ambigu','Plusieurs champs de fichier : '+l.slice(0,8).map(x=>describe(x,'fichier')).join(' '));e=l[0]}
+    if(target==null){let l=all.filter(x=>!x.matches(':disabled'));const seen=l.filter(shown);if(seen.length===1)l=seen;if(!l.length)stop('introuvable','La page n’a pas de champ de fichier : donne le bouton qui l’ouvre (target).');if(l.length>1)stop('ambigu','Plusieurs champs de fichier : '+l.slice(0,8).map(x=>describe(x,'fichier')).join(' '));e=l[0]}
     else{const m=/^@?(\d+)$/.exec(String(target).trim()),want=fold(target),named=m?[els.get(+m[1])?.deref()].filter(x=>x&&x.isConnected&&all.includes(x)):all.filter(x=>fold(nameOf(x))===want); // most pages hide the real field behind a button or a label
       e=named.length===1?named[0]:find(target,false);const l=e.closest('label');if(l&&all.includes(l.control))e=l.control}
     free(e);if(!all.includes(e)){const p=place(e);if(!p||!p.ok)stop(p?'couvert':'invisible',`« ${cut(nameOf(e),80)} » ne se laisse pas cliquer.`);return{...info(e,p),field:false}}
