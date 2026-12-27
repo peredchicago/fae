@@ -1288,7 +1288,7 @@ private:
             pc_->RenderTarget()->DrawBitmap(favicon, R(box), .75f + .25f * strength, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             return;
         }
-        White(box, 4, .7f + .3f * strength);
+        White(box, Design::Radius::Of(4), .7f + .3f * strength);
     }
     void EngineRow(const Slot& s, Motion::Time now) {
         RowFocus(Layout::Row(s.top), s.hit);
@@ -1361,7 +1361,8 @@ private:
         if (s.stacked) { Label14(s.text, Layout::textLeft, s.top, Layout::slotRight, 1, true); for (size_t k = 0; k < s.lines.size(); ++k) Label13(s.lines[k], Layout::textLeft, box.bottom + Layout::choiceNote + k * Layout::descriptionLine, Layout::slotRight); }
         else { const float top = LabelTop(s); Label14(s.text, Layout::textLeft, top, box.left - 16); Lines(s, top, box.left - 16); }
         Kit::Segments(*pc_, box);
-        if (s.index >= 0) {   // one plate: it glides from one to the other
+        if (AddsUp(s.hit)) { for (int k = 0; k < n; ++k) if (s.chosen >> k & 1) pc_->Round(Kit::SegmentBox(box, n, k), Design::Radius::control, Design::Surface::selected); }   // a plate each
+        else if (s.index >= 0) {   // one plate: it glides from one to the other
             const float at = std::clamp(picks_[static_cast<size_t>(ChoiceNumber(s.hit))].Value(now), 0.f, static_cast<float>(n - 1)); const auto first = Kit::SegmentBox(box, n, 0); const float w = first.right - first.left;
             pc_->Round({first.left + at * w, first.top, first.right + at * w, first.bottom}, Design::Radius::control, Design::Surface::selected);
         }
@@ -1450,8 +1451,8 @@ private:
     }
     // The ✕ that takes a row out (a site, an e-mail): on hover or focus.
     void RemoveButton(Design::Box box, int hit, float lit, float hover) {
-        if (lit <= .001f) return; auto fill = Design::Tone(Design::Surface::hover + (Design::Surface::pressed - Design::Surface::hover) * hover); fill.a = lit; pc_->FillBox(R(box), 8, fill);
-        if (focus_ == hit) pc_->FocusRing(R(box), 8); pc_->PathGlyph("fae:croix", R(box), 14, Design::Tone(1, (.7f + .3f * hover) * lit));
+        if (lit <= .001f) return; auto fill = Design::Tone(Design::Surface::hover + (Design::Surface::pressed - Design::Surface::hover) * hover); fill.a = lit; pc_->FillBox(R(box), Design::Radius::Of(8), fill);
+        if (focus_ == hit) pc_->FocusRing(R(box), Design::Radius::Of(8)); pc_->PathGlyph("fae:croix", R(box), 14, Design::Tone(1, (.7f + .3f * hover) * lit));
     }
     // « site ··· 125 % » and its ✕.
     void ZoomRow(const Slot& s, Motion::Time now) {

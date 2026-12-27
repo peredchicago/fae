@@ -426,7 +426,12 @@ inline constexpr float windowCornerRadius=8,nativeCornerRadius=windowCornerRadiu
 inline D2D1_ROUNDED_RECT Rounded(D2D1_RECT_F r,float rx,float ry){const float w=r.right-r.left,h=r.bottom-r.top;return D2D1::RoundedRect(r,NativeChrome::Design::Radius::Cap(rx,w,h),NativeChrome::Design::Radius::Cap(ry,w,h));}
 // A floating window's own corner and outline: never rounder than « radius.popup ».
 inline float PopupRadius(float r){return std::min(r,NativeChrome::Design::Radius::popup);}
-inline void RoundNatively(HWND window){if(!window)return;SetWindowRgn(window,nullptr,FALSE);const int round=2/*DWMWCP_ROUND*/;DwmSetWindowAttribute(window,33,&round,sizeof(round));const COLORREF none=0xFFFFFFFE;DwmSetWindowAttribute(window,34,&none,sizeof(none));}
+// Windows has three corners for a window, square, small (4) and round (8), and none in between: the nearest to « radius.popup ».
+inline int WindowCorner(){const float r=NativeChrome::Design::Radius::popup;return r<=0?1/*DWMWCP_DONOTROUND*/:r<6?3/*DWMWCP_ROUNDSMALL*/:2/*DWMWCP_ROUND*/;}
+// The radius Windows draws for each: what a picture of the window is cut with.
+inline float WindowRadius(){const float r=NativeChrome::Design::Radius::popup;return r<=0?0.f:r<6?4.f:windowCornerRadius;}
+// The browser window and the extensions' popups.
+inline void RoundNatively(HWND window){if(!window)return;SetWindowRgn(window,nullptr,FALSE);const int round=WindowCorner();DwmSetWindowAttribute(window,33,&round,sizeof(round));const COLORREF none=0xFFFFFFFE;DwmSetWindowAttribute(window,34,&none,sizeof(none));}
 // Docked drawers (Réglages, Historique, Favoris, Téléchargements) slide without moving or re-cutting their window.
 // Moving a window and changing its region both reach the screen a composition after the frame presented with them
 // (measured: one frame in three showed the drawer cut, the page through its edge, or its content cut on the left).
@@ -507,12 +512,12 @@ inline constexpr UINT_PTR subclassId=0x5A0D;
 // State lives in a window property: GetWindowSubclass is exported only by ordinal from the
 // comctl32 v5 this app loads (no v6 manifest), so importing it by name breaks process load.
 inline constexpr wchar_t stateProp[]=L"NativeUI.Popup";
-struct State { float radius=keepRegion; int width=-1,height=-1; UINT dpi=0; bool native=false; };   // native: Windows rounds it
+struct State { float radius=keepRegion,wish=keepRegion; int width=-1,height=-1; UINT dpi=0; bool native=false; };   // native: Windows rounds it; wish: the radius asked for, before the theme's
 inline bool edgeByWindows=false;
 // True when Windows took the corner (`round`).
 inline bool Attributes(HWND window,bool round){
     const DWMNCRENDERINGPOLICY policy=DWMNCRP_DISABLED;DwmSetWindowAttribute(window,DWMWA_NCRENDERING_POLICY,&policy,sizeof(policy));
-    const int corner=round?2/*DWMWCP_ROUND*/:1/*DWMWCP_DONOTROUND*/;const bool taken=SUCCEEDED(DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&corner,sizeof(corner)));
+    const int corner=round?WindowCorner():1/*DWMWCP_DONOTROUND*/;const bool taken=SUCCEEDED(DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&corner,sizeof(corner)));
     const auto line=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const auto byte=[](float v){return (int)std::lround(v*255);};const COLORREF edge=round?RGB(byte(line.r),byte(line.g),byte(line.b)):0xFFFFFFFE/*DWMWA_COLOR_NONE*/;
     DwmSetWindowAttribute(window,34/*DWMWA_BORDER_COLOR*/,&edge,sizeof(edge));return round&&taken;
 }
@@ -536,6 +541,13 @@ inline void Region(HWND window,State& state,bool force){
     const int d=2*RadiusPx(state.radius,dpi);
     SetWindowRgn(window,d>0&&w>0&&h>0?CreateRoundRectRgn(0,0,w+1,h+1,d,d):nullptr,FALSE);
 }
+// The corner under the theme as it is now: a window kept from one opening to the next follows a theme changed meanwhile.
+inline void Round(HWND window,State& state){
+    const float radius=state.wish>0?PopupRadius(state.wish):state.wish;
+    const bool native=Attributes(window,radius>0);if(native)edgeByWindows=true;
+    const bool changed=state.radius!=radius||state.native!=native;state.radius=radius;state.native=native;
+    Region(window,state,changed);
+}
 inline LRESULT CALLBACK Proc(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
     auto* state=reinterpret_cast<State*>(data);
     switch(message){
@@ -544,7 +556,7 @@ inline LRESULT CALLBACK Proc(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR
     case WM_DPICHANGED:{const LRESULT result=DefSubclassProc(window,message,w,l);Attributes(window,state->native);Region(window,*state,true);return result;}
     case WM_NCACTIVATE:case WM_SHOWWINDOW:case WM_THEMECHANGED:case WM_DWMCOMPOSITIONCHANGED:{
         const LRESULT result=DefSubclassProc(window,message,w,l);
-        if(message!=WM_SHOWWINDOW||w)Attributes(window,state->native);
+        if(message!=WM_SHOWWINDOW||w)Round(window,*state);
         return result;}
     }
     return DefSubclassProc(window,message,w,l);
@@ -559,16 +571,13 @@ inline LRESULT CALLBACK Proc(HWND window,UINT message,WPARAM w,LPARAM l,UINT_PTR
 inline void ConfigurePopup(HWND window,float radius=keepRegion){
     if(!window||!IsWindow(window))return;
     ShadowDetail::StripClass(window);ShadowDetail::StripFrame(window);
-    if(radius>0)radius=PopupRadius(radius);
-    const bool native=ShadowDetail::Attributes(window,radius>0);if(native)ShadowDetail::edgeByWindows=true;
     auto* state=static_cast<ShadowDetail::State*>(GetPropW(window,ShadowDetail::stateProp));
     if(!state){
         state=new ShadowDetail::State{};
         if(!SetWindowSubclass(window,ShadowDetail::Proc,ShadowDetail::subclassId,reinterpret_cast<DWORD_PTR>(state))){delete state;return;}
         SetPropW(window,ShadowDetail::stateProp,state);
     }
-    const bool changed=state->radius!=radius||state->native!=native;state->radius=radius;state->native=native;
-    ShadowDetail::Region(window,*state,changed);
+    state->wish=radius;ShadowDetail::Round(window,*state);
 }
 // The dark veil behind a window's own dialog (profiles), as modal.h's: the owner's client area in the frame's darkest
 // colour. Shown before the dialog, which then sits above it; the owner is disabled, a click on the veil does nothing.

@@ -55,14 +55,14 @@ inline constexpr float disabledPrimary = .5f, caretHeight = 16;
 // outline 2, offset 2; not ticked: 60 %; box 18 at 6 / 6 from the top-right.
 inline constexpr int thumbColumns = 3;
 inline constexpr float thumbItem = 128, thumbGap = 16, gridWidth = thumbColumns * thumbItem + (thumbColumns - 1) * thumbGap, thumbRowGap = 12, thumbWidth = 120, thumbNumberGap = 8, thumbNumber = 16;
-inline constexpr float thumbOutline = 2, thumbOffset = 2, thumbOff = .6f, thumbBox = 18, thumbBoxInset = 6, thumbBoxRadius = 4, thumbGlyph = 11, thumbBoxRing = 1.5f;
+inline constexpr float thumbOutline = 2, thumbOffset = 2, thumbOff = .6f, thumbBox = 18, thumbBoxInset = 6, thumbGlyph = 11, thumbBoxRing = 1.5f; inline constexpr Design::Radius::Corner thumbBoxRadius{4};
 inline constexpr float skeletonPadY = 28, skeletonPadX = 26, skeletonGap = 12;   // the sheet while its page is prepared
 inline constexpr float unavailableWidth = 336, unavailableGap = 6;
 // A list opened by a select, in the panel: rows 36, a separator, a note.
 inline constexpr float listTop = 4, listPad = 6, listGap = 2, listRow = 36, listRowPad = 10, listRowGap = 10;
 inline constexpr float listSeparatorY = 4, listSeparatorX = 8, listNotePadY = 6, listCheck = 16, listExternal = 16;
 // Narrow page area: one column 400 wide; header: title, count, and the « Aperçu » chip at the right.
-inline constexpr float narrowBelow = 852, narrowWidth = 400, narrowHeadGap = 12, chipRadius = 10, chipPad = 4, chipPadRight = 8, chipGap = 8, chipSheetW = 32, chipSheetH = 44;
+inline constexpr float narrowBelow = 852, narrowWidth = 400, narrowHeadGap = 12, chipPad = 4, chipPadRight = 8, chipGap = 8, chipSheetW = 32, chipSheetH = 44; inline float &chipRadius = Design::Radius::control;
 inline constexpr float enterMs = 150, exitMs = 120, enterRise = 4;
 inline constexpr DialogKit::Style help{14, 20}, thumbNumberStyle{12, 16, true}, listText{14, 18}, unavailableTitle{14, 20, true}, chipText{12, 16, true};
 }
@@ -557,7 +557,7 @@ private:
             if (offscreenDpi_ || !settled_) backgrounds_.Snap(to); else if (std::fabs(backgrounds_.Target() - to) > .5f) backgrounds_.Set(to, now, .22f, reduced_);
             kit_.Text(TR(print_backgrounds), DialogKit::Type::field, left, row.top + (Board::control - DialogKit::Type::field.line) / 2, w - NativeChrome::Kit::switchWidth - 12, DialogKit::White(1));
             kit_.Switch(row, offscreenDpi_ ? to : backgrounds_.Value(now), HoverOf(BackgroundsHit, now));
-            if (Focused(BackgroundsHit)) kit_.FocusFrame(Kit::SwitchBox(row), 10);
+            if (Focused(BackgroundsHit)) kit_.FocusFrame(Kit::SwitchBox(row), Design::Radius::Of(10));
         }
         const auto cv = motion_.Visual(CancelHit, now), av = motion_.Visual(AcceptHit, now); const bool on = Enabled(AcceptHit);
         kit_.Button(Find(CancelHit), TR(common_cancel), Kit::Tone::Secondary, HoverOf(CancelHit, now), cv.press, Focused(CancelHit), false);

@@ -110,7 +110,7 @@ inline constexpr float icon = 18, iconGap = 10, keySize = 12;
 // The grid. Cells: one plate of 38 (62 `tall`) DIP buttons 1 DIP apart, 14 / 4 at the plate's corners. Sides: 62, 6 apart.
 // Tiles: 72, 4 apart. Media: a 112 x 63 picture, 10 between two. A level with cells takes at least `wide`, with sides
 // `sides`, with tiles `tiles`.
-inline constexpr float cell = 38, tall = 62, cellGap = 1, cellIcon = 18, cellIconGap = 8, cellText = 13, plate = 12, plateSharp = 12;
+inline constexpr float cell = 38, tall = 62, cellGap = 1, cellIcon = 18, cellIconGap = 8, cellText = 13; inline float &plateSharp = Design::Radius::panel; inline float &plate = Design::Radius::panel;
 inline constexpr float sideGap = 6, sideW = 40, sideH = 26, tile = 72, tileGap = 4, tileIcon = 28, tileText = 12, button = 34;
 inline constexpr float mediaW = 112, mediaH = 63, mediaGap = 10, mediaInset = 12, part = 32, stepValue = 52;
 inline constexpr float wide = 392, sides = 296, tiles = 362, section = 26;
@@ -754,8 +754,8 @@ class Menu {
             c.FillBox(box, Layout::plate, ink);
             const D2D1_RECT_F page{cx - Layout::sideW / 2, box.top + 8, cx + Layout::sideW / 2, box.top + 8 + Layout::sideH}; D2D1_RECT_F half = page;
             if (item.glyph == Glyph::Left) half.right = cx; else if (item.glyph == Glyph::Right) half.left = cx; else if (item.glyph == Glyph::Top) half.bottom = (page.top + page.bottom) / 2; else half.top = (page.top + page.bottom) / 2;
-            brush->SetColor(Design::Tone(Design::Surface::pressed, dim)); t->FillRoundedRectangle(NativeUI::Rounded(page, 4, 4), brush);
-            brush->SetColor(Design::Lavender(dim)); t->FillRoundedRectangle(NativeUI::Rounded(half, 4, 4), brush);
+            brush->SetColor(Design::Tone(Design::Surface::pressed, dim)); t->FillRoundedRectangle(NativeUI::Rounded(page, Design::Radius::Of(4), Design::Radius::Of(4)), brush);
+            brush->SetColor(Design::Lavender(dim)); t->FillRoundedRectangle(NativeUI::Rounded(half, Design::Radius::Of(4), Design::Radius::Of(4)), brush);
             centred(label, page.bottom + 6, Layout::tileText, (Design::Text::label + (1 - Design::Text::label) * h) * dim, false); break; }
         case Shape::Tile: {
             if (h > 0 || v.press > 0 || i == l.child) c.FillBox(box, Layout::plate, D2D1::ColorF(lit.r, lit.g, lit.b, i == l.child ? 1 : std::max(h, v.press)));

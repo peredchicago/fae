@@ -1,5 +1,6 @@
 #pragma once
 #include "i18n.h"
+#include "design-system.h"   // the radii only
 // Pending site requests in the address bar
 //. Pure C++17: tests/site_request_test.cpp uses it.
 //
@@ -74,7 +75,7 @@ inline std::vector<const char*> Glyphs(const std::vector<int>& kinds) {
 enum class State { Pending, Granted, Active, Blocked };
 // values (get_computed_styles), DIP.
 namespace Layout {
-inline constexpr float lead = 2, padX = 5, gap = 4, activeGap = 6, dot = 6, icon = 14, height = 24, radius = 4, trail = 4;
+inline constexpr float lead = 2, padX = 5, gap = 4, activeGap = 6, dot = 6, icon = 14, height = 24, trail = 4; inline constexpr NativeChrome::Design::Radius::Corner radius{4};
 inline constexpr unsigned plate = 0x3E3E3E;   // --color-browser-pressed
 inline constexpr float tint = .16f, dimmed = .7f;   // split tint over the field; Granted / Blocked glyphs
 inline constexpr int enterMs = 150, exitMs = 120, stateMs = 120;   // motion (design popover timings)

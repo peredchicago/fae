@@ -143,7 +143,7 @@ void OnboardingShowBrowser(int show) {
     ShowWindow(window, show); UpdateWindow(window);
     noTransition = FALSE; DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &noTransition, sizeof(noTransition));
     RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN); DwmFlush(); DwmFlush();
-    auto shot = OnboardingHandoff::Capture(window, IsZoomed(window) ? 0.f : NativeUI::windowCornerRadius * GetDpiForWindow(window) / 96.f);
+    auto shot = OnboardingHandoff::Capture(window, IsZoomed(window) ? 0.f : NativeUI::WindowRadius() * GetDpiForWindow(window) / 96.f);
     if (shot.Valid() && onboardingStage.Enter(std::move(shot), window)) {
         Log(L"ONBOARDING hand-off: browser painted under cover, scale-in on its picture");
         // Whatever happens to the stage, the window never stays hidden.

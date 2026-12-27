@@ -124,7 +124,7 @@ void PipWatch(std::weak_ptr<Tab> weak){DeferAfter(3000,[weak]{auto t=weak.lock()
 void PipFrame(std::weak_ptr<Tab> weak){
     auto t=weak.lock();UINT32 pid=0;if(!t||!t->view.p||FAILED(t->view->get_BrowserProcessId(&pid))||!pid)return;
     EnumWindows([](HWND h,LPARAM p)->BOOL{DWORD id=0;wchar_t c[32]{};GetWindowThreadProcessId(h,&id);if(id!=(DWORD)p||!IsWindowVisible(h)||!(GetWindowLongW(h,GWL_EXSTYLE)&WS_EX_TOPMOST)||!GetClassNameW(h,c,32)||wcsncmp(c,L"Chrome_WidgetWin",16)!=0)return TRUE;
-        const auto e=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const COLORREF edge=RGB(std::lround(e.r*255),std::lround(e.g*255),std::lround(e.b*255));const DWORD round=2;DwmSetWindowAttribute(h,33,&round,sizeof round);DwmSetWindowAttribute(h,34,&edge,sizeof edge);DwmSetWindowAttribute(h,35,&edge,sizeof edge);return TRUE;},(LPARAM)pid);
+        const auto e=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const COLORREF edge=RGB(std::lround(e.r*255),std::lround(e.g*255),std::lround(e.b*255));const DWORD round=NativeUI::WindowCorner();DwmSetWindowAttribute(h,33,&round,sizeof round);DwmSetWindowAttribute(h,34,&edge,sizeof edge);DwmSetWindowAttribute(h,35,&edge,sizeof edge);return TRUE;},(LPARAM)pid);
 }
 void TogglePip(){
     auto t=Active();if(!WebPage(t))return;std::weak_ptr<Tab> weak=t;

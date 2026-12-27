@@ -304,7 +304,9 @@ std::wstring HomeAsciiInks() {
 // The ASCII page's own words and field, in the theme too.
 std::wstring HomeAsciiStyle() {
     namespace D = NativeChrome::Design;
-    if (privateWindow || !HomeThemed()) return L"";
+    if (privateWindow) return L"";
+    // The field's own 2 px until the file gives « radius.field ».
+    if (!HomeThemed()) return D::Radius::field == 14 ? L"" : L"<style>.recherche{border-radius:" + std::to_wstring(std::lround(D::Radius::field)) + L"px}</style>";
     return L"<style>:root{--texte:" + HomeExtrasHex(D::Text::primary) + L";--attenue:" + HomeExtrasHex(D::Text::muted) + L";--peche:" + HomeExtrasInk(D::Peach()) + L";--lavande:" + HomeExtrasInk(D::Lavender())
         + L"}.recherche,.recherche:hover{border-color:" + HomeExtrasHex(D::Surface::line) + L";border-radius:" + std::to_wstring(std::lround(D::Radius::field)) + L"px}.recherche:focus-within{border-color:var(--peche);background:" + HomeExtrasHex(D::Surface::field)
         + L"}.heure b{color:" + HomeExtrasHex(D::Text::label) + L"}::selection{background:var(--lavande);color:var(--cadre)}</style>";

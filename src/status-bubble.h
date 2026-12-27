@@ -22,7 +22,7 @@
 
 namespace NativeChrome { namespace StatusBubble {
 namespace Layout {
-inline constexpr float height = 23, padX = 6, maxWidth = 393, radius = 8, text = 14, tracking = .14f /* 0.01em */, opacity = .5f;
+inline constexpr float height = 23, padX = 6, maxWidth = 393, text = 14, tracking = .14f /* 0.01em */, opacity = .5f; inline constexpr Design::Radius::Corner radius{8};
 inline constexpr float surface = 23 / 255.f; // #171717
 }
 
@@ -127,7 +127,7 @@ private:
             ID2D1SolidColorBrush* brush = nullptr;
             target->BeginDraw(); target->Clear(D2D1::ColorF(0, 0, 0, 0)); target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             if (SUCCEEDED(target->CreateSolidColorBrush(Design::Tone(Layout::surface), &brush)) && brush) {
-                const float hDip = h * 96.f / dpi, r = std::min(Layout::radius, std::min(wDip, hDip));
+                const float hDip = h * 96.f / dpi, r = std::min<float>(Layout::radius, std::min(wDip, hDip));
                 // Square everywhere but the top-right corner: a rectangle plus a rounded square there.
                 target->FillRectangle(D2D1::RectF(0, r, wDip, hDip), brush);
                 target->FillRectangle(D2D1::RectF(0, 0, wDip - r, r), brush);

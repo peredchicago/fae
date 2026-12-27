@@ -37,8 +37,8 @@
 namespace NativeChrome { namespace SplitFrames {
 
 namespace Layout {
-inline constexpr float height = 24, padLeft = 8, padRight = 10, gap = 8, iconGap = 6, favicon = 12, faviconRadius = 2;
-inline constexpr float font = 12, line = 14, radius = 8;
+inline constexpr float height = 24, padLeft = 8, padRight = 10, gap = 8, iconGap = 6, favicon = 12; inline constexpr Design::Radius::Corner faviconRadius{2};
+inline constexpr float font = 12, line = 14; inline constexpr Design::Radius::Corner radius{8};
 inline constexpr float glyphBox = 16, minimizeGlyph = 16, closeGlyph = 14;
 inline constexpr float nameAlpha = 0xE6 / 255.f, addressAlpha = .5f, glyphAlpha = 0x82 / 255.f, glyphHover = .9f, glyphPress = .7f;
 inline constexpr float actionsWidth = padLeft + glyphBox + gap + glyphBox + padRight;   // 58

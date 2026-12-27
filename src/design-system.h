@@ -52,7 +52,14 @@ inline constexpr float r4=4, join=8, leafFrom=7;
 inline constexpr float Sharp(float round){return round;}   // the four corners are the same
 // A radius written as a number: never rounder than a theme that sharpened its corners (all four at 0: square). A circle
 // (`w`, `h` given) stays a circle. Nuit violette's own 14 caps nothing.
-inline float Cap(float r,float w=0,float h=0){if(w>0&&std::fabs(w-h)<1&&r>=h/2-1)return r;const float m=std::max({control,field,panel,popup});return m>=14?r:std::min(r,m);} }
+inline float Cap(float r,float w=0,float h=0){if(w>0&&std::fabs(w-h)<1&&r>=h/2-1)return r;const float m=std::max({control,field,panel,popup});return m>=14?r:std::min(r,m);}
+// A corner whose design number is none of the four (8 on a small button, 4 on a key cap): that number while `control` is the
+// design's 10, else as much sharper or rounder as `control` is. A shape round by nature (a dot, an avatar, a scroll bar, a
+// progress line) is written as a plain number instead: it stays round.
+inline float Of(float written){return control*written/10;}
+struct Corner{float written;constexpr explicit Corner(float w):written(w){}operator float()const{return Of(written);}};
+// The same four for Fae's own pages (their :root): `--rc` controls, `--rf` fields and pictures, `--rp` panels.
+inline std::wstring Css(){auto px=[](const wchar_t* k,float v){return k+std::to_wstring(std::lround(v))+L"px;";};return px(L"--rc:",control)+px(L"--rf:",field)+px(L"--rp:",panel);} }
 namespace Size {
 inline constexpr float control=32, compact=24, icon=16, windowIcon=10;
 inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.h): the bars and menus, the buttons
@@ -232,13 +239,13 @@ inline float DrawerTop(){return DrawerTopValue();}
 // field, the same lane as the suggestion icons; text starts at 32 DIP.
 namespace Address {
 inline constexpr float slotInset=Space::xs, slot=Size::compact, textInset=slotInset+slot+Space::xs; // 4, 24, 32
-inline constexpr float chipRadius=4, chipIcon=14, chipPadLeft=Space::xs, chipPadRight=Space::md, chipPlate=.06f;
+inline constexpr float chipIcon=14, chipPadLeft=Space::xs, chipPadRight=Space::md, chipPlate=.06f; inline constexpr Radius::Corner chipRadius{4};
 inline constexpr float divider=Space::md, fade=24, primary=Text::primary, secondary=Text::secondary;
 // « Local » pill (AddressBar::Security::Local):
 // 20 high, padding-inline 5, radius 4, gap 4, Phosphor « monitor » (bold) 14, « Local » 13/16 regular; in the field it sits
 // 6 after the field's edge, then 6, the 1 × 10 divider, 6, the address. Its colours follow the profile: src/local-pill.h
 // (LocalPill::For(ink, inField)), solid, for the #292929 field and for #127's compact bar on #171717 (its row: padding 10).
-inline constexpr float localHeight=20,localPad=5,localRadius=4,localGap=4,localIcon=14,localText=13,localLead=Space::sm,localDivider=Space::sm;
+inline constexpr float localHeight=20,localPad=5,localGap=4,localIcon=14,localText=13,localLead=Space::sm,localDivider=Space::sm; inline constexpr Radius::Corner localRadius{4};
 // Phosphor « monitor » (bold), 256 view box.
 inline constexpr char monitorPath[]="fae:ecran";
 }

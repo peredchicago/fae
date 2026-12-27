@@ -1,5 +1,6 @@
 #pragma once
 #include "i18n.h"
+#include "design-system.h"   // the radii only
 // #138 A favorites folder's look: a colour and an emblem (
 // variant C validated: emblems in a
 // darker shade of the folder's colour). Pure C++17 (no HWND, Direct2D or WebView2): the palette, the 24 icons,
@@ -99,7 +100,7 @@ inline constexpr int cells = iconCount, columns = 8, rows = (cells + columns - 1
 inline constexpr int count = swatches + cells;         // focus stops: swatches 0..6, cells 7..30
 inline constexpr float padding = 10, gap = 10, popoverGap = 8;
 inline constexpr float swatch = 24, swatchDot = 18, swatchGap = 8, selectedRing = 1.5f;   // #FFFFFF 1.5 inset
-inline constexpr float cell = 26, cellGap = 4, cellRadius = 8, cellRing = 1, focusRing = 2;   // focus
+inline constexpr float cell = 26, cellGap = 4, cellRing = 1, focusRing = 2; inline constexpr NativeChrome::Design::Radius::Corner cellRadius{8};   // focus
 inline constexpr float hintSize = 12, hintLine = 16;
 inline constexpr std::uint32_t surface = 0x1E1E1E, restGlyph = 0x8C8C8C, restEmblem = 0x3B3B3B, focusColor = 0xE6E6E6, hint = 0x8C8C8C;
 inline constexpr std::uint32_t noneDot = 0x2A2A2A, noneRing = 0x3A3A3A, noneSlash = 0x8C8C8C;   

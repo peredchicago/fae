@@ -454,12 +454,14 @@ std::optional<NativeChrome::Design::Rgb> HomeThemeInk(const char* key){
 // Builds the look from what is active and lays it on the interface (every surface reads it at its next paint).
 void ApplyLook(){
     namespace Dz=NativeChrome::Design;
+    const float before[]={Dz::Radius::control,Dz::Radius::field,Dz::Radius::panel,Dz::Radius::popup};
     const auto look=ChromeTheme::Build(themeActive?&activeTheme:nullptr,userLookActive?&userLook:nullptr,AverageImage);
     Dz::Palette::Current()=look.live;chrome.themeFrameImage=look.frameImage;
     Dz::Radius::control=look.radius[0];Dz::Radius::field=look.radius[1];Dz::Radius::panel=look.radius[2];Dz::Radius::popup=look.radius[3];Dz::Size::PinSize(look.pinned);NativeChrome::Motion::TabSleep::lookTheme=look.sleeping;
     if(Dz::FontFamily()!=look.fontFamily||Dz::FontScale()!=look.fontScale){Dz::FontFamily()=look.fontFamily;Dz::FontScale()=look.fontScale;++Dz::FontGeneration();}
     if(look.live.peach>=0){Dz::Accent::Set((unsigned long)look.live.peach);Dz::Accent::SetInk((unsigned long)look.live.peach);lookAccent=true;}
     else if(lookAccent){Dz::Accent::Set(settings.accent);Dz::Accent::SetInk(settings.accent);lookAccent=false;}
+    if(!std::equal(std::begin(before),std::end(before),std::begin(look.radius))){FullscreenCorners(InFullscreen());if(window&&!halted)Layout();}   // the window and the page keep corners of their own
     chrome.DropFade();if(address)InvalidateRect(address,nullptr,TRUE);
     if(window){DeleteObject(paper);paper=CreateSolidBrush(BG());SetClassLongPtrW(window,GCLP_HBRBACKGROUND,(LONG_PTR)paper);}
     RefreshTools();InvalidateRect(window,nullptr,FALSE);settingsDrawer.ExtensionsChanged();

@@ -68,9 +68,9 @@ inline constexpr float border = 0x14 / 255.f;              // #FFFFFF14
 inline constexpr float scrim = 0xB8 / 255.f;                // the frame's darkest colour, 72 %
 inline constexpr float pageTop = 16;                        // page dialogs: 16 DIP under the page top
 inline constexpr float button = 34, buttonPad = 14, buttonMin = 64, buttonGap = 8, actionsTop = 4; inline float &buttonRadius = Design::Radius::button;
-inline constexpr float field = 34, fieldPad = 12, fieldRadius = 14, rowRadius = 10;
+inline constexpr float field = 34, fieldPad = 12; inline float &rowRadius = Design::Radius::control; inline float &fieldRadius = Design::Radius::field;
 inline constexpr float dangerFill = 0x14 / 255.f; // danger 8 %
-inline constexpr float check = 16, checkRadius = 4, checkGlyph = 12, checkRing = 0x4D / 255.f, checkRingHover = 0x80 / 255.f;
+inline constexpr float check = 16, checkGlyph = 12, checkRing = 0x4D / 255.f, checkRingHover = 0x80 / 255.f; inline constexpr Design::Radius::Corner checkRadius{4};
 inline constexpr float disabled = .32f, optionRow = 44;             // a line that a switch sets (A5)
 inline constexpr float secondaryText = 1, quietText = Design::Text::label, body = Design::Text::label, muted = Design::Text::muted, origin = Design::Text::label, link = 1;
 inline constexpr float dangerPlate = 0x24 / 255.f, dangerHover = 0x33 / 255.f, dangerPressed = 0x42 / 255.f;
@@ -730,7 +730,7 @@ private:
         x += 4;
         for (size_t i = 0; i < spec_.bodyKeys.size(); ++i) {
             const float w = KeyCapWidth(spec_.bodyKeys[i]);
-            kit_.Fill({x, y, x + w, y + 20}, 4, DialogKit::White(0x0F / 255.f));
+            kit_.Fill({x, y, x + w, y + 20}, Design::Radius::Of(4), DialogKit::White(0x0F / 255.f));
             kit_.Text(spec_.bodyKeys[i], KeyCapStyle, x + 6, y + 2, w - 12 + 1, DialogKit::White(.5f));
             x += w + 4;
         }
@@ -1525,12 +1525,12 @@ private:
         const float w = t.right - t.left, h = t.bottom - t.top;
         auto bar = [&](float x, float y, float bw, float bh, unsigned c) { if (y + bh > h - 2) return; kit_.Fill({t.left + x, t.top + y, t.left + x + bw, t.top + y + bh}, 2, hex(c)); };
         switch (art % 6) {
-        case 0: kit_.Fill(t, 4, hex(0xE9ECEF)); bar(8, 8, std::round(w * .7f) - 16, 8, 0xC5CBD3); bar(8, 22, std::round(w * .9f) - 16, 6, 0xD6DBE1); bar(8, 34, std::round(w * .8f) - 16, 6, 0xD6DBE1); bar(8, 46, std::round(w * .6f) - 16, 6, 0xD6DBE1); break;
-        case 1: kit_.Fill(t, 4, hex(0x2B2D31)); bar(8, 8, std::round(w * .5f) - 16, 8, 0x4A4D55); bar(8, 22, std::round(w * .85f) - 16, 6, 0x3A3D44); break;
-        case 2: kit_.Fill(t, 4, hex(0x1F3A5F)); kit_.Fill({t.left, t.bottom - 10, t.right, t.bottom}, 0, hex(0x14243B)); bar(8, 8, 14, 14, 0x3D5A80); bar(8, 28, 14, 14, 0x3D5A80); bar(w / 2 - 20, h * .25f, 40, h * .35f, 0x2E4B73); break;
-        case 3: { kit_.Fill(t, 4, hex(0xF4F6F8)); kit_.Fill({t.left, t.top, t.right, t.top + 10}, 0, hex(0x2F6B4F)); for (float y = 16; y < h - 4; y += 9) kit_.Fill({t.left + 4, t.top + y, t.right - 4, t.top + y + 1}, 0, hex(0xD6DBE1)); for (float x = w / 4; x < w - 4; x += w / 4) kit_.Fill({t.left + x, t.top + 12, t.left + x + 1, t.bottom - 4}, 0, hex(0xD6DBE1)); break; }
-        case 4: kit_.Fill(t, 4, hex(0x1D1D1D /* Surface::panel level */)); kit_.Fill({t.left, t.top, t.right, t.top + 12}, 0, hex(0x292929)); bar(6, 3, 30, 6, 0x3E3E3E); bar(8, 20, std::round(w * .55f), 8, 0x3E3E3E); bar(8, 34, w - 16, std::max(8.f, h - 42), 0x232323); break;
-        default: { kit_.Fill(t, 4, hex(0x202124)); const float cwh = (w - 18) / 2, chh = (h - 18) / 2; bar(6, 6, cwh, chh, 0x3C4043); bar(12 + cwh, 6, cwh, chh, 0x35363A); bar(6, 12 + chh, cwh, chh, 0x35363A); bar(12 + cwh, 12 + chh, cwh, chh, 0x3C4043); break; }
+        case 0: kit_.Fill(t, Design::Radius::Of(4), hex(0xE9ECEF)); bar(8, 8, std::round(w * .7f) - 16, 8, 0xC5CBD3); bar(8, 22, std::round(w * .9f) - 16, 6, 0xD6DBE1); bar(8, 34, std::round(w * .8f) - 16, 6, 0xD6DBE1); bar(8, 46, std::round(w * .6f) - 16, 6, 0xD6DBE1); break;
+        case 1: kit_.Fill(t, Design::Radius::Of(4), hex(0x2B2D31)); bar(8, 8, std::round(w * .5f) - 16, 8, 0x4A4D55); bar(8, 22, std::round(w * .85f) - 16, 6, 0x3A3D44); break;
+        case 2: kit_.Fill(t, Design::Radius::Of(4), hex(0x1F3A5F)); kit_.Fill({t.left, t.bottom - 10, t.right, t.bottom}, 0, hex(0x14243B)); bar(8, 8, 14, 14, 0x3D5A80); bar(8, 28, 14, 14, 0x3D5A80); bar(w / 2 - 20, h * .25f, 40, h * .35f, 0x2E4B73); break;
+        case 3: { kit_.Fill(t, Design::Radius::Of(4), hex(0xF4F6F8)); kit_.Fill({t.left, t.top, t.right, t.top + 10}, 0, hex(0x2F6B4F)); for (float y = 16; y < h - 4; y += 9) kit_.Fill({t.left + 4, t.top + y, t.right - 4, t.top + y + 1}, 0, hex(0xD6DBE1)); for (float x = w / 4; x < w - 4; x += w / 4) kit_.Fill({t.left + x, t.top + 12, t.left + x + 1, t.bottom - 4}, 0, hex(0xD6DBE1)); break; }
+        case 4: kit_.Fill(t, Design::Radius::Of(4), hex(0x1D1D1D /* Surface::panel level */)); kit_.Fill({t.left, t.top, t.right, t.top + 12}, 0, hex(0x292929)); bar(6, 3, 30, 6, 0x3E3E3E); bar(8, 20, std::round(w * .55f), 8, 0x3E3E3E); bar(8, 34, w - 16, std::max(8.f, h - 42), 0x232323); break;
+        default: { kit_.Fill(t, Design::Radius::Of(4), hex(0x202124)); const float cwh = (w - 18) / 2, chh = (h - 18) / 2; bar(6, 6, cwh, chh, 0x3C4043); bar(12 + cwh, 6, cwh, chh, 0x35363A); bar(6, 12 + chh, cwh, chh, 0x35363A); bar(12 + cwh, 12 + chh, cwh, chh, 0x3C4043); break; }
         }
     }
     // ---- « Nouveautés » paint ------------------------------------------------------------------------
@@ -1706,33 +1706,33 @@ private:
             }
             case B::Segments: {
                 const auto& sp = spec_.sources;
-                kit_.Fill(b.r, 12, DialogKit::Hollow());
+                kit_.Fill(b.r, Design::Radius::Of(12), DialogKit::Hollow());
                 for (size_t i = 0; i < sp.categories.size(); ++i) {
                     const auto r = Find(CategoryHit(i)); const auto v = motion_.Visual(CategoryHit(i), now); const bool on = static_cast<int>(i) == sp.category;
-                    if (on) kit_.Fill(r, 10, DialogKit::Gray(Design::Surface::selected));
-                    else if (v.hover > 0) kit_.Fill(r, 10, DialogKit::White(.04f * v.hover));
+                    if (on) kit_.Fill(r, Design::Radius::control, DialogKit::Gray(Design::Surface::selected));
+                    else if (v.hover > 0) kit_.Fill(r, Design::Radius::control, DialogKit::White(.04f * v.hover));
                     const float tw = kit_.Width(sp.categories[i], DialogKit::Type::button);
                     kit_.Text(sp.categories[i], DialogKit::Type::button, (r.left + r.right - tw) / 2, r.top + 5, tw + 2, DialogKit::White(on ? 1.f : 0x99 / 255.f));
-                    if (Focused(CategoryHit(i))) kit_.Ring(r, 4, DialogKit::Focus());
+                    if (Focused(CategoryHit(i))) kit_.Ring(r, Design::Radius::Of(4), DialogKit::Focus());
                 }
                 break;
             }
             case B::Sources: {
                 const auto& sp = spec_.sources; const auto vis = VisibleSources();
                 if (vis.empty()) {
-                    kit_.Fill(b.r, 8, DialogKit::White(.03f));
+                    kit_.Fill(b.r, Design::Radius::Of(8), DialogKit::White(.03f));
                     const float tw = std::min(cw - 32, kit_.Width(sp.empty, DialogKit::Type::detail));
                     kit_.Text(sp.empty, DialogKit::Type::detail, left + (cw - tw) / 2, b.r.top + (b.r.bottom - b.r.top - 18) / 2, tw + 2, DialogKit::White(P::muted));
                     break;
                 }
                 for (size_t i : vis) {
                     const auto r = Find(SourceHit(i)); const auto v = motion_.Visual(SourceHit(i), now); const bool on = static_cast<int>(i) == sp.selected;
-                    if (on) { kit_.Fill(r, 14, DialogKit::Gray(Design::Surface::selected)); kit_.Ring(r, 14, DialogKit::Focus()); }
-                    else if (v.hover > 0 || v.press > 0) kit_.Fill(r, 14, DialogKit::White(.05f * std::max(v.hover, v.press)));
+                    if (on) { kit_.Fill(r, Design::Radius::field, DialogKit::Gray(Design::Surface::selected)); kit_.Ring(r, Design::Radius::field, DialogKit::Focus()); }
+                    else if (v.hover > 0 || v.press > 0) kit_.Fill(r, Design::Radius::field, DialogKit::White(.05f * std::max(v.hover, v.press)));
                     const D2D1_RECT_F thumb{r.left + 6, r.top + 6, r.right - 6, r.bottom - 6 - 18 - 6};
                     PaintThumbnail(sp.items[i].art, thumb);
                     kit_.Text(sp.items[i].title, DialogKit::Type::detail, r.left + 6, thumb.bottom + 6, r.right - r.left - 12, DialogKit::White(on ? 1.f : 0xB3 / 255.f), false, &r);
-                    if (Focused(SourceHit(i))) kit_.Ring({r.left - 2, r.top - 2, r.right + 2, r.bottom + 2}, 8, DialogKit::Focus());
+                    if (Focused(SourceHit(i))) kit_.Ring({r.left - 2, r.top - 2, r.right + 2, r.bottom + 2}, Design::Radius::Of(8), DialogKit::Focus());
                 }
                 break;
             }
@@ -1766,7 +1766,7 @@ private:
                     if (!ck.detail.empty()) kit_.Text(ck.detail, {13, 18}, left, ty + 20, tw, DialogKit::White(P::muted));
                     kit_.Switch(r, SwitchOn(CheckHit(i), ck.value, now), v.hover);
                     if (layer) { t->PopLayer(); layer->Release(); }
-                    if (Focused(CheckHit(i))) kit_.FocusFrame(Kit::SwitchBox(r), 10);
+                    if (Focused(CheckHit(i))) kit_.FocusFrame(Kit::SwitchBox(r), Design::Radius::Of(10));
                 }
                 break;
             }
@@ -1824,11 +1824,11 @@ private:
             case B::Addresses:   // QA Fenêtres 18: hover / press like the other popover rows, radius 4
                 for (size_t i = 0; i < spec_.addresses.size(); ++i) {
                     const auto r = Find(AddressHit(i)); const auto v = motion_.Visual(AddressHit(i), now);
-                    if (v.hover > 0 || v.press > 0) kit_.Fill(r, 4, RowFill(AddressHit(i), now));
+                    if (v.hover > 0 || v.press > 0) kit_.Fill(r, Design::Radius::Of(4), RowFill(AddressHit(i), now));
                     const float tw = r.right - r.left - 4 - 6 - 14 - 4;
                     kit_.Text(spec_.addresses[i], DialogKit::Type::detail, r.left + 4, r.top + 5, tw, DialogKit::White(P::body));
                     kit_.DrawGlyph(DialogKit::Glyph::external, {r.right - 4 - 14, r.top + 7, r.right - 4, r.top + 21}, 14, DialogKit::White(P::muted));
-                    if (Focused(AddressHit(i))) kit_.Ring(r, 4, DialogKit::Focus());
+                    if (Focused(AddressHit(i))) kit_.Ring(r, Design::Radius::Of(4), DialogKit::Focus());
                 }
                 break;
             case B::Links:

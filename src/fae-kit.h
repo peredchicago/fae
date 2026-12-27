@@ -11,7 +11,7 @@ namespace NativeChrome {
 namespace Kit {
 inline constexpr float buttonHeight = 34, buttonPad = 14, rowHeight = 34, rowPad = 10, rowGap = 12, fieldHeight = 34, fieldPad = 12;
 inline constexpr float switchWidth = 38, switchHeight = 20, knobWidth = 16, knobHeight = 14, knobInset = 3;
-inline constexpr float segmentHeight = 36, segmentPad = 3, segmentRadius = 12;
+inline constexpr float segmentHeight = 36, segmentPad = 3; inline constexpr Design::Radius::Corner segmentRadius{12};
 inline constexpr float sliderTrack = 4, sliderKnob = 16;
 inline constexpr float panelPad = 12, panelTitle = 32, panelTop = 14;
 struct State { float hover = 0, press = 0; bool focus = false, disabled = false; };
@@ -36,10 +36,10 @@ inline void Switch(Chrome& c, D2D1_RECT_F box, float on, State s) {
     const auto off = Between(Design::Surface::pressed, Design::Surface::selected, s.hover); const long on_ = Design::Palette::Current().success; const D2D1_COLOR_F lit = on_ >= 0 ? D2D1_COLOR_F(Design::HexA(on_)) : D2D1_COLOR_F(Design::Lavender()), rest = Design::Tone(Design::Text::label), dark = Design::HexA(Design::Palette::onLavender);
     auto mix = [on](D2D1_COLOR_F a, D2D1_COLOR_F b) { return D2D1::ColorF(a.r + (b.r - a.r) * on, a.g + (b.g - a.g) * on, a.b + (b.b - a.b) * on, 1); };
     auto track = mix(off, lit), knob = mix(rest, dark); if (s.disabled) track.a = knob.a = .5f;
-    c.SolidBrush()->SetColor(track); const float tr = Design::Radius::Cap(10); c.FillRadii(box, tr, tr, tr, tr);
+    c.SolidBrush()->SetColor(track); const float tr = Design::Radius::Of(10); c.FillRadii(box, tr, tr, tr, tr);
     const float x = box.left + knobInset + (box.right - box.left - 2 * knobInset - knobWidth) * std::clamp(on, 0.f, 1.f), y = (box.top + box.bottom - knobHeight) / 2;
-    c.SolidBrush()->SetColor(knob); const float kr = Design::Radius::Cap(7); c.FillRadii({x, y, x + knobWidth, y + knobHeight}, kr, kr, kr, kr);
-    if (s.focus) c.FocusRing({box.left - 3, box.top - 3, box.right + 3, box.bottom + 3}, 13);
+    c.SolidBrush()->SetColor(knob); const float kr = Design::Radius::Of(7); c.FillRadii({x, y, x + knobWidth, y + knobHeight}, kr, kr, kr, kr);
+    if (s.focus) c.FocusRing({box.left - 3, box.top - 3, box.right + 3, box.bottom + 3}, Design::Radius::Of(13));
 }
 // `value` 0..1 along `lane`; the knob stays whole inside it.
 inline float SliderX(D2D1_RECT_F lane, float value) { return lane.left + sliderKnob / 2 + (lane.right - lane.left - sliderKnob) * std::clamp(value, 0.f, 1.f); }
@@ -47,13 +47,13 @@ inline float SliderValue(D2D1_RECT_F lane, float x) { return std::clamp((x - lan
 // `full` < 1: the ordinary range ends there, at a notch; past it the lane is a thin line (a sound louder than its own).
 inline void Slider(Chrome& c, D2D1_RECT_F lane, float value, State s, float full = 1) {
     const float x = SliderX(lane, value), y = (lane.top + lane.bottom) / 2, end = full < 1 ? SliderX(lane, full) : lane.right, thin = sliderTrack / 4; const D2D1_COLOR_F lit = s.disabled ? Design::Tone(1, Design::Text::disabled) : Design::Lavender();
-    const auto track = [&](float to) { const float e = std::min(to, end); const float tr = Design::Radius::Cap(2); c.FillRadii({lane.left, y - sliderTrack / 2, e, y + sliderTrack / 2}, tr, tr, tr, tr); if (to > end) c.RenderTarget()->FillRectangle({end, y - thin, to, y + thin}, c.SolidBrush()); };
+    const auto track = [&](float to) { const float e = std::min(to, end); const float tr = Design::Radius::Of(2); c.FillRadii({lane.left, y - sliderTrack / 2, e, y + sliderTrack / 2}, tr, tr, tr, tr); if (to > end) c.RenderTarget()->FillRectangle({end, y - thin, to, y + thin}, c.SolidBrush()); };
     c.SolidBrush()->SetColor(Design::Tone(Design::Surface::pressed)); track(lane.right);
     c.SolidBrush()->SetColor(lit); track(x);
     if (full < 1) { c.SolidBrush()->SetColor(Design::Tone(1, Design::Text::label)); const float half = std::abs(x - end) > sliderKnob / 2 + 1 ? 7.f : 11.f; c.RenderTarget()->FillRectangle({end - 1, y - half, end + 1, y + half}, c.SolidBrush()); }   // the usual level: seen past a knob that stands on it
     c.SolidBrush()->SetColor(lit);
-    const float kr = Design::Radius::Cap(8); c.FillRadii({x - sliderKnob / 2, y - sliderKnob / 2, x + sliderKnob / 2, y + sliderKnob / 2}, kr, kr, kr, kr);
-    if (s.focus) c.FocusRing({x - sliderKnob / 2 - 3, y - sliderKnob / 2 - 3, x + sliderKnob / 2 + 3, y + sliderKnob / 2 + 3}, 11);
+    const float kr = Design::Radius::Of(8); c.FillRadii({x - sliderKnob / 2, y - sliderKnob / 2, x + sliderKnob / 2, y + sliderKnob / 2}, kr, kr, kr, kr);
+    if (s.focus) c.FocusRing({x - sliderKnob / 2 - 3, y - sliderKnob / 2 - 3, x + sliderKnob / 2 + 3, y + sliderKnob / 2 + 3}, Design::Radius::Of(11));
 }
 // The plate under a native EDIT (its background: Design::NativeGray(Design::Surface::field)); `edited`: it holds the caret.
 inline void Field(Chrome& c, D2D1_RECT_F box, bool edited, bool wrong = false) {

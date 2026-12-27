@@ -46,7 +46,7 @@ namespace ProfileEditor {
 
 namespace Layout {
 inline constexpr float label = 20, labelGap = 8, field = 32, help = 18, fieldPad = 10;
-inline constexpr float cell = 32, cellGap = 4, cellRadius = 8, glyph = 16; inline constexpr int columns = 6;
+inline constexpr float cell = 32, cellGap = 4, glyph = 16; inline constexpr Design::Radius::Corner cellRadius{8}; inline constexpr int columns = 6;
 inline constexpr float sliderRow = 24, rowGap = 8, track = 12, trackRadius = 6, valueLane = 36, laneGap = 8;
 inline constexpr float thumbW = 4, thumbH = 20, dragW = 6, dragH = 24, focusRing = 3;
 inline constexpr float previewTop = 4, plate = 32, chipW = 40, hexW = 96;
@@ -435,9 +435,9 @@ public:
             PopupKit::DrawText(c, v, {l.right + Layout::laneGap, l.top + 4, width_, l.bottom}, value, PopupKit::White(.5f * opacity), false, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         const auto plate = Plate(), chip = Chip(), hex = HexField();
-        PopupKit::Fill(c, plate, 8, Color(ink, .10f * opacity));
+        PopupKit::Fill(c, plate, Design::Radius::Of(8), Color(ink, .10f * opacity));
         glyphs_.Draw(c, ProfileIcons::Fill(value_.icon.c_str()), plate, Layout::glyph, Color(ink, opacity));
-        PopupKit::Fill(c, chip, 8, Color(FillOf(value_), opacity));
+        PopupKit::Fill(c, chip, Design::Radius::Of(8), Color(FillOf(value_), opacity));
         PopupKit::DrawText(c, L"Aa", {chip.left, chip.top + 7, chip.right, chip.bottom}, PopupKit::Type{14, 18, 0, true}, PopupKit::White(opacity), false, DWRITE_TEXT_ALIGNMENT_CENTER);
         PopupKit::Fill(c, hex, Design::Radius::control, Design::Tone(hover_ == Hex && focus_ != Hex ? Design::Surface::raised : Design::Surface::field, (1 - hexErr) * opacity));
         if (hexErr > 0) { PopupKit::Fill(c, hex, Design::Radius::control, Danger(.08f * hexErr * opacity)); DangerRing(c, hex, hexErr * opacity); }
