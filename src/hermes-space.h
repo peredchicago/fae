@@ -11,6 +11,10 @@
 //  - While Hermès holds the hand a page of its tabs puts nothing in front of the person: its dialogs, permission
 //    questions, file choosers and windows are answered here and told to Hermès (« notes »).
 //  - Waits are on a condition, looked at again every 40 to 100 ms while they last. At rest: no timer, no script, no window.
+//  - A page out of sight has no picture and loads nothing « when seen »: for a picture, a scroll or a hover it is drawn
+//    beside the window for a second (Stage), as a page that opens is.
+//  - A file goes to a page only by `upload`, by its full path, never one of Fae's own folder but its downloads. The
+//    band and the cursor name it.
 // Logs never hold a name, an address, a text or the token.
 #include "hermes-bridge.h"
 #include "hermes-page.h"
@@ -38,7 +42,7 @@ struct Space{
     int numbers=0;unsigned last=0;std::vector<RunPtr> runs;std::vector<std::string> notes;
 };
 using SpacePtr=std::shared_ptr<Space>;
-struct PageData{int number=0;long long next=1;bool awake=false;ULONGLONG usedAt=0;UINT64 domNav=0;bool prepared=false;std::weak_ptr<Run> acting;};   // acting: the last action that touched the page
+struct PageData{int number=0;long long next=1;bool awake=false;ULONGLONG usedAt=0;UINT64 domNav=0;bool prepared=false;std::weak_ptr<Run> acting;ULONGLONG stagedAt=0;std::function<bool(const SJ&)> chooser;};   // acting: the last action that touched the page; chooser: the `upload` that waits for the page's file chooser (false: it is over)
 HermesBridge::Server server;Workspace* owner=nullptr;std::vector<SpacePtr> spaces;std::map<unsigned,PageData> data;std::vector<std::string> stopped;int nextSpace=1,opening=0;
 std::vector<std::pair<std::shared_ptr<HermesBridge::Call>,RunPtr>> calls;
 NativeChrome::HermesUI::Ghost ghost;NativeChrome::HermesUI::Bar bar;unsigned ghostSerial=0;bool drawn=false;
@@ -93,6 +97,14 @@ void Sleepy(unsigned serial){
         it->second.awake=false;CallEngine(t,L"Emulation.setFocusEmulationEnabled",L"{\"enabled\":false}");if(ghostSerial==serial)ghost.Hide();if(auto s=Of(t))Say(s,L"");});
 }
 void Wake(const std::shared_ptr<Tab>& t){auto& d=data[t->serial];d.usedAt=GetTickCount64();if(d.awake)return;d.awake=true;CallEngine(t,L"Emulation.setFocusEmulationEnabled",L"{\"enabled\":true}");Sleepy(t->serial);}
+constexpr UINT StageMs=900;
+void Unstage(unsigned serial,UINT ms){
+    DeferAfter(ms,[serial]{auto it=data.find(serial);auto t=TabBySerial(serial);if(it==data.end()||!t||!t->hermesStaged)return;
+        if(const auto since=GetTickCount64()-it->second.stagedAt;since+50<StageMs){Unstage(serial,static_cast<UINT>(StageMs-since));return;}
+        t->hermesStaged=false;ApplyPages();});
+}
+// True: the page draws now (on screen, or beside the window).
+bool Stage(const std::shared_ptr<Tab>& t){if(t->shown)return true;if(WorkspaceParked()||IsIconic(window)||!IsWindowVisible(window))return false;data[t->serial].stagedAt=GetTickCount64();if(!t->hermesStaged){t->hermesStaged=true;ApplyPages();Unstage(t->serial,StageMs);}return true;}
 void Choosers(const std::shared_ptr<Tab>& t,bool held){CallEngine(t,L"Page.setInterceptFileChooserDialog",held?L"{\"enabled\":true}":L"{\"enabled\":false}");}
 void Prepare(const std::shared_ptr<Tab>& t){
     auto& d=data[t->serial];if(d.prepared||!t->view.p)return;d.prepared=true;std::weak_ptr<Tab> weak=t;
@@ -100,6 +112,11 @@ void Prepare(const std::shared_ptr<Tab>& t){
         auto loaded=Callback<ICoreWebView2DOMContentLoadedEventHandler,ICoreWebView2*,ICoreWebView2DOMContentLoadedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2DOMContentLoadedEventArgs* a)->HRESULT{
             auto t=weak.lock();UINT64 id=0;if(t&&t->hermesSpace&&a&&SUCCEEDED(a->get_NavigationId(&id)))data[t->serial].domNav=id;return S_OK;});
         v2->add_DOMContentLoaded(loaded,&token);loaded->Release();}
+    Com<ICoreWebView2DevToolsProtocolEventReceiver> asks;if(SUCCEEDED(t->view->GetDevToolsProtocolEventReceiver(L"Page.fileChooserOpened",&asks.p))&&asks.p){EventRegistrationToken token{};
+        auto opened=Callback<ICoreWebView2DevToolsProtocolEventReceivedEventHandler,ICoreWebView2*,ICoreWebView2DevToolsProtocolEventReceivedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2DevToolsProtocolEventReceivedEventArgs* a)->HRESULT{
+            auto t=weak.lock();LPWSTR j=nullptr;if(halted||!HermesDrives(t)||!a||FAILED(a->get_ParameterObjectAsJson(&j))||!j)return S_OK;const std::string json=Utf8(j);CoTaskMemFree(j);
+            SJ v;auto f=std::move(data[t->serial].chooser);data[t->serial].chooser=nullptr;if(!f||!StrictJson::Parse(json,v)||!f(v))HermesNote(t,"la page demande un fichier : joins-le avec upload (rien n'a été choisi)");return S_OK;});
+        asks->add_DevToolsProtocolEventReceived(opened,&token);opened->Release();}
     CallEngine(t,L"Page.enable",L"{}");auto s=Of(t);Choosers(t,s&&s->mine);
     if(IsRectEmpty(&t->placed)&&t->controller.p){RECT r;GetClientRect(window,&r);if(r.right<S(400))r={0,0,S(1280),S(800)};t->controller->put_Bounds(r);}   // its profile is hidden in this window: no layout gave it a size
 }
@@ -113,15 +130,18 @@ RunPtr NewRun(const SpacePtr& s,const RunPtr& parent,UINT ms,std::function<void(
     if(ms)DeferAfter(ms,[w=std::weak_ptr<Run>(r)]{if(auto r=w.lock())r->End(No("delai","La page n'a pas répondu à temps."));});
     return r;
 }
-// Calls the page's library in its isolated world. The world is asked for at each call: the engine gives the same one back
-// for the same document, and another once the page has changed.
-void InPage(const RunPtr& run,const std::shared_ptr<Tab>& t,const std::string& op,const SJ& args,std::function<void(const SJ&)> then,int tries=0){
+// The isolated world the page's library lives in. Asked for at each call: the engine gives the same one back for the same
+// document, and another once the page has changed.
+void World(const RunPtr& run,const std::shared_ptr<Tab>& t,std::function<void(long long)> then,int tries=0){
     if(run->over)return;if(!t||t->closed||!t->view.p){run->End(No("onglet_ferme","L'onglet a été fermé."));return;}
-    Wake(t);auto again=[=]{if(run->over)return;if(tries>=50){run->End(No("page","La page ne se laisse pas lire."));return;}DeferAfter(40,[=]{InPage(run,t,op,args,then,tries+1);});};
+    Wake(t);auto again=[=]{if(run->over)return;if(tries>=50){run->End(No("page","La page ne se laisse pas lire."));return;}DeferAfter(40,[=]{World(run,t,then,tries+1);});};
     CallEngine(t,L"Page.getFrameTree",L"{}",[=](const std::wstring& tree){
         if(run->over)return;const auto frame=tree.empty()?std::wstring():Vault::MainFrameId(tree);if(frame.empty()){again();return;}
         CallEngine(t,L"Page.createIsolatedWorld",L"{\"frameId\":"+Vault::JsonString(frame)+L",\"worldName\":\"fae-hermes\"}",[=](const std::wstring& world){
-            if(run->over)return;const long long context=world.empty()?0:Vault::ContextIdOf(world);if(!context){again();return;}
+            if(run->over)return;const long long context=world.empty()?0:Vault::ContextIdOf(world);if(!context){again();return;}then(context);});});
+}
+void InPage(const RunPtr& run,const std::shared_ptr<Tab>& t,const std::string& op,const SJ& args,std::function<void(const SJ&)> then){
+    World(run,t,[=](long long context){
             std::string list=StrictJson::Serialize(args);list=list.substr(1,list.size()-2);   // the array's items
             const std::wstring call=std::wstring(L"(globalThis.__faeHermes=globalThis.__faeHermes||")+HermesPageLib+L")("+std::to_wstring(data[t->serial].next)+L","+Vault::JsonString(EP::Widen(op))+(list.empty()?L"":L","+EP::Widen(list))+L")";
             CallEngine(t,L"Runtime.evaluate",L"{\"contextId\":"+std::to_wstring(context)+L",\"returnByValue\":true,\"expression\":"+Vault::JsonString(call)+L"}",[=](const std::wstring& json){
@@ -130,7 +150,7 @@ void InPage(const RunPtr& run,const std::shared_ptr<Tab>& t,const std::string& o
                 if(!ok){run->End(No("page_changee","La page a changé pendant l'action : relis-la (read) avant de recommencer."));return;}
                 if(const auto* n=v->Get("next");n&&n->integral&&!t->closed)data[t->serial].next=std::max<long long>(data[t->serial].next,n->integer);
                 if(!ok->boolean){const auto* c=Text(*v,"code");const auto* e=Text(*v,"error");run->End(No(c?*c:"page",e?*e:""));return;}
-                const SJ* value=v->Get("value");then(value?*value:SJ());});});});
+                const SJ* value=v->Get("value");then(value?*value:SJ());});});
 }
 // The document asked for is there: its navigation started (`from`: the stamp it must reach) and its content is parsed.
 void Settled(const RunPtr& run,const std::shared_ptr<Tab>& t,std::uint64_t from,std::function<void()> then){
@@ -156,7 +176,7 @@ void SetStopped(const std::string& name,bool on){
 }
 void Release(const std::shared_ptr<Tab>& t){   // an Hermès tab becomes one of the person's, right after them; its mark stays
     if(!t||!t->hermesSpace)return;if(auto it=data.find(t->serial);it!=data.end()){if(it->second.awake)CallEngine(t,L"Emulation.setFocusEmulationEnabled",L"{\"enabled\":false}");data.erase(it);}
-    Choosers(t,false);if(ghostSerial==t->serial)ghost.Hide();
+    t->hermesStaged=false;Choosers(t,false);if(ghostSerial==t->serial)ghost.Hide();
     auto active=Active();const int own=OwnCount(),at=TabIndexOf(t);t->hermesSpace=0;if(!t->shown)t->hiddenAt=GetTickCount64();TabMemorySchedule();   /* the memory policy sees it from now on (src/tab-memory.h) */if(at>own){pages.erase(pages.begin()+at);pages.insert(pages.begin()+own,t);if(active)current=TabIndexOf(active);}
 }
 void Remove(const SpacePtr& s){spaces.erase(std::remove(spaces.begin(),spaces.end(),s),spaces.end());}
@@ -186,6 +206,59 @@ SJ TabList(const Space& s){SJ a=SJ::Arr();for(auto& t:TabsOf(s))a.Push(TabRow(t)
 void Mouse(const std::shared_ptr<Tab>& t,const wchar_t* type,double x,double y,std::function<void(const std::wstring&)> then){
     std::ostringstream at;at.imbue(std::locale::classic());at<<"\"x\":"<<x<<",\"y\":"<<y;const bool move=!wcscmp(type,L"mouseMoved");
     CallEngine(t,L"Input.dispatchMouseEvent",std::wstring(L"{\"type\":\"")+type+L"\","+EP::Widen(at.str())+(move?L"}":L",\"button\":\"left\",\"clickCount\":1}"),std::move(then));
+}
+// A real click. Stopped between the two: the button goes up away from the target, which is then not clicked.
+void Hit(const RunPtr& run,const std::shared_ptr<Tab>& t,double x,double y,std::function<void()> then){
+    data[t->serial].acting=run;Mouse(t,L"mouseMoved",x,y,nullptr);   // a page out of sight never answers this one: not waited for
+    Mouse(t,L"mousePressed",x,y,[=](const std::wstring&){const bool off=run->over;Mouse(t,L"mouseReleased",off?-1:x,off?-1:y,[=](const std::wstring&){if(!run->over)then();});});
+}
+// ---- Files ------------------------------------------------------------------------------------------------------------
+std::wstring RealPath(const std::wstring& path,bool folder){   // links and short names resolved, in lower case; "" when it cannot be read
+    HANDLE f=CreateFileW(path.c_str(),folder?FILE_READ_ATTRIBUTES:GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,folder?FILE_FLAG_BACKUP_SEMANTICS:FILE_ATTRIBUTE_NORMAL,nullptr);if(f==INVALID_HANDLE_VALUE)return {};
+    std::wstring s(32768,L'\0');const DWORD n=GetFileType(f)==FILE_TYPE_DISK?GetFinalPathNameByHandleW(f,s.data(),static_cast<DWORD>(s.size()),FILE_NAME_NORMALIZED|VOLUME_NAME_DOS):0;CloseHandle(f);s.resize(n<s.size()?n:0);if(!s.empty())CharLowerBuffW(s.data(),static_cast<DWORD>(s.size()));return s;
+}
+// The paths of `upload`, checked: what stands in the way, else nothing and `out`.
+std::optional<Answer> FilesArg(const SJ& args,std::vector<std::wstring>& out){
+    const auto* l=args.Get("files");if(!l||!l->IsArray()||l->items.empty()||l->items.size()>20)return No("fichier","Il faut de 1 à 20 chemins complets (files).");
+    auto within=[](const std::wstring& path,const std::wstring& folder){return !folder.empty()&&path.size()>folder.size()&&path.compare(0,folder.size(),folder)==0&&(folder.back()==L'\\'||path[folder.size()]==L'\\');};
+    const auto own=RealPath(base,true),saved=RealPath(EffectiveDownloadFolder(),true);
+    for(auto& i:l->items){
+        std::wstring p=i.IsString()?EP::Widen(i.string):L"";std::replace(p.begin(),p.end(),L'/',L'\\');const std::string name=Short(p.substr(p.find_last_of(L'\\')+1),80);
+        if(p.size()<4||!iswalpha(p[0])||p[1]!=L':'||p[2]!=L'\\'||p.find(L':',2)!=std::wstring::npos)return No("fichier","Il faut le chemin complet d'un fichier de ce PC : « C:\\…\\nom.ext ».");
+        const auto real=RealPath(p,false);if(real.empty())return No("fichier","« "+name+" » n'existe pas ou ne se laisse pas lire.");
+        if(own.empty()||(within(real,own)&&!(within(saved,own)&&within(real,saved))))return No("fichier_refuse","« "+name+" » est dans le dossier de Fae : ces fichiers ne partent pas.");
+        out.push_back(p);}
+    return std::nullopt;
+}
+void GiveFiles(const RunPtr& run,const std::shared_ptr<Tab>& t,const std::wstring& field,const std::vector<std::wstring>& files,std::function<void()> then){
+    std::wstring list;for(auto& f:files)list+=(list.empty()?L"":L",")+Vault::JsonString(f);data[t->serial].acting=run;
+    CallEngine(t,L"DOM.setFileInputFiles",L"{"+field+L",\"files\":["+list+L"]}",[=](const std::wstring& r){if(run->over)return;if(r.empty()){run->End(No("fichier","La page n'a pas pris le fichier : relis-la (read)."));return;}then();});
+}
+void Attach(const RunPtr& run,const std::shared_ptr<Tab>& t,const SJ& found,const std::vector<std::wstring>& files,std::function<void()> then){
+    const auto* field=found.Get("field");const auto* mark=found.Get("mark");
+    if(field&&field->boolean&&mark){World(run,t,[=](long long context){
+        CallEngine(t,L"Runtime.evaluate",L"{\"contextId\":"+std::to_wstring(context)+L",\"objectGroup\":\"fae-hermes\",\"expression\":\"globalThis.__faeHermes?.el("+std::to_wstring(mark->integer)+L")\"}",[=](const std::wstring& json){
+            if(run->over)return;SJ v;const auto* r=StrictJson::Parse(Utf8(json),v)?v.Get("result"):nullptr;const auto* id=r?Text(*r,"objectId"):nullptr;if(!id){run->End(No("page_changee","La page a changé pendant l'action : relis-la (read) avant de recommencer."));return;}
+            GiveFiles(run,t,L"\"objectId\":"+Vault::JsonString(EP::Widen(*id)),files,[=]{CallEngine(t,L"Runtime.releaseObjectGroup",L"{\"objectGroup\":\"fae-hermes\"}");then();});});});return;}
+    // A button: clicked, the page then asks for a file, which is answered here and never shown.
+    const auto* x=found.Get("x");const auto* y=found.Get("y");if(!x||!y){run->End(No("invisible","Ce bouton n'a pas de place dans la page."));return;}
+    data[t->serial].chooser=[=](const SJ& v){if(run->over)return false;const auto* node=v.Get("backendNodeId");const auto* mode=Text(v,"mode");
+        if(!node||!node->integral){run->End(No("utilise_handoff","Cette page ouvre sa propre fenêtre de fichiers : passe la main à l'utilisateur (handOff)."));return true;}
+        if(files.size()>1&&(!mode||*mode!="selectMultiple")){run->End(No("un_seul_fichier","Ce bouton ne prend qu'un fichier."));return true;}
+        GiveFiles(run,t,L"\"backendNodeId\":"+std::to_wstring(node->integer),files,then);return true;};
+    Hit(run,t,x->number,y->number,[=]{DeferAfter(6000,[=]{auto it=data.find(t->serial);if(run->over||it==data.end()||!it->second.chooser)return;it->second.chooser=nullptr;run->End(No("pas_de_fichier","Le clic est parti, mais la page n'a pas demandé de fichier : relis-la (read)."));});});
+}
+// The page as it is drawn, in JPEG. What its secret fields hold is hidden meanwhile, as in a reading.
+void Shot(const RunPtr& run,const std::shared_ptr<Tab>& t){
+    if(!Stage(t)){run->End(No("fenetre_reduite","Pas d'image tant que la fenêtre de Fae est réduite ou montre un autre profil : lis la page (read)."));return;}
+    SJ on=SJ::Arr();on.Push(SJ::Bool(true));InPage(run,t,"veil",on,[=](const SJ& v){const auto* n=v.Get("veiled");const bool veiled=n&&n->number>0;Stage(t);
+        DeferAfter(10000,[w=std::weak_ptr<Run>(run)]{if(auto r=w.lock())r->End(No("image","La page n'a pas donné d'image : lis-la (read)."));});
+        CallEngine(t,L"Page.captureScreenshot",L"{\"format\":\"jpeg\",\"quality\":80}",[=](const std::wstring& json){
+            if(veiled&&!t->closed){SJ off=SJ::Arr();off.Push(SJ::Bool(false));InPage(std::make_shared<Run>(),t,"veil",off,[](const SJ&){});}   // a run of its own: done even when this one was stopped
+            if(run->over)return;const std::wstring key=L"\"data\":\"";const auto at=json.find(key);const auto end=at==std::wstring::npos?at:json.find(L'"',at+key.size());std::string image;
+            if(end!=std::wstring::npos)for(size_t i=at+key.size();i<end;++i)if(json[i]!=L'\\')image+=static_cast<char>(json[i]);
+            if(image.empty()){run->End(No("image","La page n'a pas donné d'image : lis-la (read)."));return;}
+            Answer a;a.value=Object({{"page",SJ::Str(PageName(t))},{"title",SJ::Str(Short(t->title,200))},{"url",SJ::Str(Utf8(t->uri))},{"type",SJ::Str("image/jpeg")},{"image",SJ::Str(image)}});run->End(a);});});
 }
 struct KeyInfo{const char* name;int code;const wchar_t* text;};
 constexpr KeyInfo Keys[]={{"Enter",13,L"\r"},{"Escape",27,L""},{"Tab",9,L""},{"Backspace",8,L""},{"Delete",46,L""},{"Space",32,L" "},{"ArrowUp",38,L""},{"ArrowDown",40,L""},{"ArrowLeft",37,L""},{"ArrowRight",39,L""},{"Home",36,L""},{"End",35,L""},{"PageUp",33,L""},{"PageDown",34,L""}};
@@ -297,20 +370,30 @@ void Perform(const SpacePtr& s,const std::string& op,const SJ& args,const RunPtr
         DeferAfter(static_cast<UINT>(Number(args,"timeout",15,1,300)*1000),[w=std::weak_ptr<Run>(run)]{if(auto r=w.lock())r->End(No("attente","La condition attendue n'est pas arrivée : relis la page (read)."));});WaitFor(run,t,c);return;}
     if(const auto* d=args.Get("dialog")){if(d->IsString())run->answer=EP::Widen(d->string);else if(d->IsBool()&&d->boolean)run->answer=L"";}
     const auto* target=Text(args,"target");
+    // Where the page is after `op`, with what that did.
+    auto after=[=](UINT ms,SJ said){DeferAfter(ms,[=]{if(!run->over)Settled(run,t,0,[=]{InPage(run,t,"where",SJ::Arr(),[=](const SJ& w){SJ o=said;for(const char* k:{"title","url"})if(const auto* v=w.Get(k))o.Set(k,*v);o.Set("page",SJ::Str(PageName(t)));Answer a;a.value=o;run->End(a);});});});};
+    if(op=="shot"){Say(s,Label(args,TR(hermes_label_shot)));Settled(run,t,0,[=]{Shot(run,t);});return;}
+    if(op=="scroll"){const auto* to=Text(args,"to");const auto* by=args.Get("by");if((to&&*to!="top"&&*to!="bottom")||(by&&!by->IsNumber())){run->End(No("defilement","« to » vaut top ou bottom ; « by » est un nombre d'écrans, négatif pour remonter."));return;}
+        SJ how=SJ::Obj();if(target&&!target->empty())how.Set("target",SJ::Str(*target));if(to)how.Set("to",SJ::Str(*to));if(by)how.Set("by",*by);SJ l=SJ::Arr();l.Push(how);
+        Say(s,Label(args,TR(hermes_label_scroll)));Settled(run,t,0,[=]{Stage(t);data[t->serial].acting=run;InPage(run,t,"scroll",l,[=](const SJ& r){after(400,r);});});return;}   // the time for what loads « when seen » to start
+    if(op=="upload"){std::vector<std::wstring> files;if(auto no=FilesArg(args,files)){run->End(*no);return;}
+        SJ names=SJ::Arr();for(auto& f:files)names.Push(SJ::Str(Utf8(f.substr(f.find_last_of(L'\\')+1))));SJ l=SJ::Arr();l.Push(target&&!target->empty()?SJ::Str(*target):SJ());l.Push(SJ::Int(static_cast<int>(files.size())));
+        const std::wstring label=TRF(hermes_label_upload,EP::Widen(Short(files[0].substr(files[0].find_last_of(L'\\')+1),40)))+(files.size()>1?L" +"+std::to_wstring(files.size()-1):L"");   // the name itself, whatever Hermès would rather say
+        Settled(run,t,0,[=]{InPage(run,t,"attach",l,[=](const SJ& r){const auto *x=r.Get("x"),*y=r.Get("y");ShowGhost(s,t,x?x->number:-1,y?y->number:-1,label,[=]{if(!run->over)Attach(run,t,r,files,[=]{after(300,Object({{"attached",names}}));});});});});return;}
     auto point=[](const SJ& v,const char* k){const auto* n=v.Get(k);return n?n->number:-1;};auto name=[](const SJ& v){const auto* n=Text(v,"name");return n?EP::Widen(Short(EP::Widen(*n),40)):std::wstring();};
     if(op=="press"){const auto* key=Text(args,"key");const KeyInfo* k=nullptr;for(auto& i:Keys)if(key&&*key==i.name)k=&i;if(!k){std::string l;for(auto& i:Keys)l+=(l.empty()?"":", ")+std::string(i.name);run->End(No("touche","Touches possibles : "+l));return;}
         Say(s,Label(args,TRF(hermes_label_press,EP::Widen(k->name))));Settled(run,t,0,[=]{if(!target||target->empty()){Wake(t);Press(run,t,*k);return;}SJ l=SJ::Arr();l.Push(SJ::Str(*target));InPage(run,t,"focus",l,[=](const SJ&){Press(run,t,*k);});});return;}
-    if(!target||target->empty()){run->End(No("cible",op=="click"||op=="fill"?"Il manque la cible : un repère « @N » ou le nom visible.":"Action inconnue : "+Short(EP::Widen(op),40)));return;}
+    if(!target||target->empty()){run->End(No("cible",op=="click"||op=="fill"||op=="hover"?"Il manque la cible : un repère « @N » ou le nom visible.":"Action inconnue : "+Short(EP::Widen(op),40)));return;}
     SJ list=SJ::Arr();list.Push(SJ::Str(*target));
     if(op=="fill"){const auto* v=args.Get("value");if(!v||v->IsNull()||v->IsArray()||v->IsObject()){run->End(No("valeur","Il manque la valeur (value)."));return;}list.Push(*v);
         Settled(run,t,0,[=]{data[t->serial].acting=run;InPage(run,t,"fill",list,[=](const SJ& r){const auto* now=r.Get("value");Answer a;a.value=Object({{"filled",SJ::Str(Utf8(name(r)))},{"value",now?*now:SJ()}});ShowGhost(s,t,point(r,"x"),point(r,"y"),Label(args,TRF(hermes_label_fill,name(r))),[=]{run->End(a);});});});return;}
+    if(op=="hover"){list.Push(SJ::Bool(true));Settled(run,t,0,[=]{Stage(t);InPage(run,t,"aim",list,[=](const SJ& r){const double x=point(r,"x"),y=point(r,"y");
+        ShowGhost(s,t,x,y,Label(args,TRF(hermes_label_hover,name(r))),[=]{if(run->over)return;data[t->serial].acting=run;Stage(t);Mouse(t,L"mouseMoved",x,y,nullptr);after(350,Object({{"hovered",SJ::Str(Utf8(name(r)))}}));});});});return;}   // the time for a menu to unfold
     if(op=="click"){Settled(run,t,0,[=]{InPage(run,t,"aim",list,[=](const SJ& r){const double x=point(r,"x"),y=point(r,"y");
         auto press=[=](double x,double y){
-            data[t->serial].acting=run;Mouse(t,L"mouseMoved",x,y,nullptr);   // a page out of sight never answers this one: not waited for
-            // Stopped between the two: the button goes up away from the target, which is then not clicked.
-            Mouse(t,L"mousePressed",x,y,[=](const std::wstring&){const bool off=run->over;Mouse(t,L"mouseReleased",off?-1:x,off?-1:y,[=](const std::wstring&){if(run->over)return;
+            Hit(run,t,x,y,[=]{
                 if(t->closed){Answer a;a.value=Object({{"clicked",SJ::Str(Utf8(name(r)))}});run->End(a);return;}
-                Settled(run,t,0,[=]{InPage(run,t,"where",SJ::Arr(),[=](const SJ& w){SJ o=w;o.Set("clicked",SJ::Str(Utf8(name(r))));o.Set("page",SJ::Str(PageName(t)));Answer a;a.value=o;run->End(a);});});});});};
+                Settled(run,t,0,[=]{InPage(run,t,"where",SJ::Arr(),[=](const SJ& w){SJ o=w;o.Set("clicked",SJ::Str(Utf8(name(r))));o.Set("page",SJ::Str(PageName(t)));Answer a;a.value=o;run->End(a);});});});};
         // The cursor took its time to get there: the page may have moved or changed. The same thing is looked for again.
         const ULONGLONG aimed=GetTickCount64();
         ShowGhost(s,t,x,y,Label(args,TRF(hermes_label_click,name(r))),[=]{if(run->over)return;

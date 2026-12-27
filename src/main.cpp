@@ -285,7 +285,7 @@ struct Tab { unsigned serial=NextTabSerial(); Com<ICoreWebView2Controller> contr
     bool homeFocus=false;
     // (src/hermes-space.h) the space of Hermès this tab belongs to (0: the person's); Hermès opened it; the
     // person has not looked at it yet.
-    int hermesSpace=0;bool hermesOpened=false,hermesUnseen=false;
+    int hermesSpace=0;bool hermesOpened=false,hermesUnseen=false,hermesStaged=false;   // staged: drawn beside the window while an action needs its picture
     // (src/fae-tools.h) the page is darkened; its video is in its own window; its translation (`run` changes
     // with each document or request: a late answer is dropped); the last address cleaned of its tracking parameters.
     // (src/tab-memory.h) its page shares the screen (until it navigates); its page refused to go, asked again
@@ -826,8 +826,8 @@ void ApplyPages(){if(WorkspaceParked())return; /* a hidden profile's event: the 
         else show=(t==active&&PageShown(*t))||SettingsHolds(*t); // a home tab shows only when it carries the « Calme » page (not the blank one)
         if(t->hermesSpace&&!InFullscreen())bounds.top=std::min<LONG>(bounds.bottom,bounds.top+S(HermesBarHeight));   // the task's band above its page
         if(t->unloaded&&(show||t==active))PlumeRevive(t);   // « Mode Plume »: an unloaded tab wanted on screen starts again (a home tab too: it shows once loaded)
-        const bool drawing=show&&!t->revealed&&!t->home&&!t->popupSetup&&t->uri.rfind(L"http",0)==0;if(drawing&&t->contentId&&t->contentId==t->errorPage.startingId)StartEarlyReveal(t);   // its first picture is drawn out of sight, then it shows
-        show=show&&t->revealed;
+        bool drawing=show&&!t->revealed&&!t->home&&!t->popupSetup&&t->uri.rfind(L"http",0)==0;if(drawing&&t->contentId&&t->contentId==t->errorPage.startingId)StartEarlyReveal(t);   // its first picture is drawn out of sight, then it shows
+        show=show&&t->revealed;if(!show&&t->hermesStaged)drawing=true;
         if(show)PlumeShown(t);
         if(!show&&t->shown)t->hiddenAt=now;
         if(show&&t->sleeping){t->sleeping=false;Com<ICoreWebView2_3> v3;if(t->view.p&&SUCCEEDED(t->view->QueryInterface(IID_ICoreWebView2_3,(void**)&v3.p))&&v3.p)v3->Resume();}

@@ -4,7 +4,10 @@
 //
 // HermesPageLib evaluates to an object kept for the document's life:
 //   read({from,max})      the page as compact text; what can be acted on carries a mark « @N »
-//   aim(target)           where to click it (brought into view, checked not to be covered)
+//   aim(target, hover)    where to click it (brought into view, checked not to be covered); hover: any visible text will do
+//   scroll({target,to,by}) brings something into view, or moves the page (or the panel that holds the target)
+//   attach(target, count) the file field meant, or the button that opens one; el(mark) gives the field itself to Fae
+//   veil(on)              hides what the secret fields hold while the page's picture is taken
 //   fill(target, value)   sets a field, a list, a box
 //   focus(target)         gives it the page's focus (before a key)
 //   check({text,gone,selector,url})   the conditions of `wait`
@@ -62,7 +65,7 @@ const describe=(e,k)=>{
   if(k==='case'||k==='option')s+=(t==='input'?e.checked:e.getAttribute('aria-checked')==='true')?' [x]':' [ ]';
   if(k==='champ'){const v=e.isContentEditable?clean(e.innerText):t==='input'||t==='textarea'?e.value:clean(e.innerText);if(v)s+=secret(e)?' = ••••':` = « ${cut(clean(v),300)} »`}
   if(k==='liste'){const o=[...e.options].map(x=>clean(x.label||x.text)),c=[...e.selectedOptions].map(x=>clean(x.label||x.text)).join(', ');s+=` = « ${c} » (${o.slice(0,12).join(' | ')}${o.length>12?` | … ${o.length} choix`:''})`}
-  if(k==='fichier')s+=' (à passer à l’utilisateur)';
+  if(k==='fichier')s+=(e.files.length?` = « ${cut([...e.files].map(f=>clean(f.name)).join(', '),200)} »`:'')+' (à joindre : upload)';
   if(e.required||e.getAttribute('aria-required')==='true')s+=' requis';
   if(e.getAttribute('aria-invalid')==='true')s+=' invalide';
   if(e.matches(':disabled')||e.getAttribute('aria-disabled')==='true')s+=' désactivé';else if(e.readOnly)s+=' lecture seule';
@@ -109,6 +112,20 @@ const find=(target,fill)=>{
   for(const test of [n=>n===want,n=>n.replace(/[\s*:]+$/,'')===want,n=>n.startsWith(want),n=>n.includes(want)]){const hit=all.filter(a=>test(a[2]));
     if(hit.length===1)return hit[0][0];if(hit.length>1)stop('ambigu',`Plusieurs « ${clean(target)} » : `+hit.slice(0,8).map(([e,k])=>describe(e,k)).join(' '))}
   stop('introuvable',`Rien ne s'appelle « ${clean(target)} » dans la page : relis-la (read).`)};
+// Anything visible, by its text: what only reacts to the pointer has no mark in a reading.
+const deep=(f)=>{const go=n=>{for(const c of kidsOf(n)){if(c.nodeType!==1){f(c);continue}const t=tag(c);if(t==='iframe'){const d=frameDoc(c);if(d&&d.body)go(d.body);continue}if(['script','style','svg','template','noscript'].includes(t))continue;f(c);go(c)}};if(document.body)go(document.body)};
+const seek=target=>{
+  try{return find(target,false)}catch(x){if(x.code!=='introuvable')throw x;
+    const want=fold(target),all=[];deep(n=>{const e=n.parentElement;if(n.nodeType===3&&e&&n.data.trim()&&shown(e))all.push([e,fold(n.data)])});
+    for(const test of [n=>n===want,n=>n.startsWith(want),n=>n.includes(want)]){const hit=[...new Set(all.filter(a=>test(a[1])).map(a=>a[0]))];
+      if(hit.length===1)return hit[0];if(hit.length>1)stop('ambigu',`Plusieurs « ${clean(target)} » : `+hit.slice(0,8).map(e=>describe(e,'texte')).join(' '))}
+    throw x}};
+const slides=e=>e.scrollHeight-e.clientHeight>4&&/auto|scroll|overlay/.test(css(e).overflowY);
+const slider=()=>{ // the page itself, else its largest panel that scrolls
+  const d=document.scrollingElement||document.documentElement,shut=[document.documentElement,document.body].some(e=>e&&/hidden|clip/.test(css(e).overflowY));if(!shut&&d.scrollHeight-d.clientHeight>4)return d;
+  let best=null,size=0;deep(e=>{if(e.nodeType===1&&slides(e)&&shown(e)){const a=e.clientWidth*e.clientHeight;if(a>size){best=e;size=a}}});return best||d};
+const boxes=()=>{const l=[];deep(e=>{if(e.nodeType===1&&tag(e)==='input'&&e.type==='file')l.push(e)});return l};
+const veiled=new Map();let unveil=0;
 const box=e=>{let r=[...e.getClientRects()].find(r=>r.width>0&&r.height>0);if(!r&&e.labels)for(const l of e.labels){r=[...l.getClientRects()].find(r=>r.width>0&&r.height>0);if(r)return[l,r]}return[e,r]};
 const spot=e=>{const[at,r]=box(e);if(!r)return null;const w=e.ownerDocument.defaultView;
   const x0=Math.max(r.left,0),x1=Math.min(r.right,w.innerWidth),y0=Math.max(r.top,0),y1=Math.min(r.bottom,w.innerHeight);let x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
@@ -125,9 +142,10 @@ const api={
   where(){return{title:clean(document.title),url:location.href}},
   read({from=0,max=40000}={}){const l=text();let s='',i=from;for(;i<l.length;i++){if(s&&s.length+l[i].length>max)break;s+=l[i]+'\n'}
     return{title:clean(document.title),url:location.href,text:s,next:i<l.length?i:null,lines:l.length}},
-  aim(target){const e=find(target,false);free(e);const t=tag(e);
-    if(t==='select')stop('utilise_fill','Une liste se règle avec fill, pas avec click.');
-    if(t==='input'&&['file','color'].includes(e.type))stop('utilise_handoff','Ce champ ouvre une fenêtre de Windows : passe la main à l’utilisateur (handOff).');
+  aim(target,hover){const e=hover?seek(target):find(target,false),t=tag(e);if(!hover)free(e);
+    if(!hover&&t==='select')stop('utilise_fill','Une liste se règle avec fill, pas avec click.');
+    if(!hover&&t==='input'&&e.type==='file')stop('utilise_upload','Un fichier se joint avec upload, pas avec click.');
+    if(!hover&&t==='input'&&e.type==='color')stop('utilise_handoff','Ce champ ouvre une fenêtre de Windows : passe la main à l’utilisateur (handOff).');
     const p=place(e);if(!p)stop('invisible',`« ${cut(nameOf(e),80)} » n'a pas de place dans la page.`);
     if(!p.ok){const h=p.hit;stop('couvert',`« ${cut(nameOf(e),80)} » est couvert par ${h?`${tag(h)} « ${cut(clean(words(h,h)),80)} »`:'autre chose'} : ferme-le d'abord, puis relis la page.`)}
     return info(e,p)},
@@ -137,18 +155,34 @@ const api={
     else if(t==='select'){const w=fold(value),o=[...e.options];const x=o.find(o=>o.value===String(value))||o.find(o=>fold(o.label||o.text)===w)||o.find(o=>fold(o.label||o.text).includes(w)&&w);
       if(!x)stop('choix',`Pas de choix « ${clean(value)} » : ${o.slice(0,30).map(o=>clean(o.label||o.text)).join(' | ')}`);if(x.disabled)stop('desactive',`Le choix « ${clean(x.text)} » est désactivé.`);
       e.focus({preventScroll:true});x.selected=true;fire(e,'input');fire(e,'change');now=clean(x.label||x.text)}
-    else if(t==='input'||t==='textarea'){if(e.type==='file')stop('utilise_handoff','Un fichier se choisit avec l’utilisateur (handOff).');if(e.readOnly)stop('lecture_seule',`« ${cut(nameOf(e),80)} » est en lecture seule.`);
+    else if(t==='input'||t==='textarea'){if(e.type==='file')stop('utilise_upload','Un fichier se joint avec upload.');if(e.readOnly)stop('lecture_seule',`« ${cut(nameOf(e),80)} » est en lecture seule.`);
       const v=String(value);e.focus({preventScroll:true});native(e,v);fire(e,'input',{data:v});fire(e,'change');now=e.value;if(v&&!now)stop('format',`Le champ (${e.type}) refuse « ${secret(e)?'••••':v} » : vérifie le format (date : AAAA-MM-JJ).`)}
     else if(e.isContentEditable){e.focus({preventScroll:true});const d=e.ownerDocument,s=d.getSelection();s.selectAllChildren(e);String(value)?d.execCommand('insertText',false,String(value)):d.execCommand('delete');now=clean(e.innerText)}
     else stop('cible',`« ${cut(nameOf(e),80)} » ne se remplit pas.`);
     return{...info(e,p),value:secret(e)?(now?'••••':''):typeof now==='string'?cut(now,300):now}},
+  scroll({target,to,by}={}){let b;
+    if(target!=null){const e=seek(target);if(to==null&&by==null){e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return{seen:cut(nameOf(e)||clean(words(e,e)),80)}}
+      for(b=e;b&&!slides(b);)b=b.parentElement||b.getRootNode().host;b=b||slider()}
+    else b=slider();
+    const was=b.scrollTop,end=()=>Math.max(0,b.scrollHeight-b.clientHeight);
+    b.scrollTo({top:to==='top'?0:to==='bottom'?end():was+(by??1)*b.clientHeight*.9,behavior:'instant'});return{moved:Math.round(b.scrollTop-was),y:Math.round(b.scrollTop),left:Math.max(0,Math.round(end()-b.scrollTop))}},
+  attach(target,count){let e;const all=boxes();
+    if(target==null){const l=all.filter(x=>!x.matches(':disabled'));if(!l.length)stop('introuvable','La page n’a pas de champ de fichier : donne le bouton qui l’ouvre (target).');if(l.length>1)stop('ambigu','Plusieurs champs de fichier : '+l.slice(0,8).map(x=>describe(x,'fichier')).join(' '));e=l[0]}
+    else{const m=/^@?(\d+)$/.exec(String(target).trim()),want=fold(target),named=m?[els.get(+m[1])?.deref()].filter(x=>x&&x.isConnected&&all.includes(x)):all.filter(x=>fold(nameOf(x))===want); // most pages hide the real field behind a button or a label
+      e=named.length===1?named[0]:find(target,false);const l=e.closest('label');if(l&&all.includes(l.control))e=l.control}
+    free(e);if(!all.includes(e)){const p=place(e);if(!p||!p.ok)stop(p?'couvert':'invisible',`« ${cut(nameOf(e),80)} » ne se laisse pas cliquer.`);return{...info(e,p),field:false}}
+    if(e.webkitdirectory)stop('utilise_handoff','Ce champ demande un dossier : passe la main à l’utilisateur (handOff).');if(count>1&&!e.multiple)stop('un_seul_fichier','Ce champ ne prend qu’un fichier.');return{mark:mark(e),field:true}},
+  veil(on){const off=()=>{clearTimeout(unveil);for(const[e,[v,p,had]]of veiled){v?e.style.setProperty('-webkit-text-security',v,p):e.style.removeProperty('-webkit-text-security');if(!had&&!e.getAttribute('style'))e.removeAttribute('style')}veiled.clear()};off();if(!on)return{};
+    deep(e=>{if(e.nodeType===1&&['input','textarea'].includes(tag(e))&&secret(e)&&e.type!=='password'&&e.value){veiled.set(e,[e.style.getPropertyValue('-webkit-text-security'),e.style.getPropertyPriority('-webkit-text-security'),e.hasAttribute('style')]);e.style.setProperty('-webkit-text-security','disc','important')}});
+    if(veiled.size)unveil=setTimeout(off,40000);return{veiled:veiled.size}},
   check({text:want,gone,selector,url}){
     const page=()=>{let s='';const go=d=>{s+=' '+(d.body?d.body.innerText:'');for(const f of d.querySelectorAll('iframe')){const x=frameDoc(f);if(x)go(x)}};go(document);return fold(s)};let p;
     const has=t=>{const m=/^@(\d+)$/.exec(t);if(m){const e=els.get(+m[1])?.deref();return!!e&&e.isConnected&&shown(e)}p??=page();return p.includes(fold(t))};
     if(want!=null&&!has(String(want)))return{met:false};if(gone!=null&&has(String(gone)))return{met:false};
     if(selector!=null){let l;try{l=[...document.querySelectorAll(selector)]}catch{stop('selecteur',`Sélecteur invalide : ${clean(selector)}`)}if(!l.some(shown))return{met:false}}
     if(url!=null&&!location.href.includes(String(url)))return{met:false};return{met:true}}};
-return(base,op,...args)=>{next=Math.max(next,base);let r;try{r={ok:true,value:api[op](...args)}}catch(e){r=e&&e.code&&e.error?{ok:false,code:e.code,error:e.error}:{ok:false,code:'page',error:cut(clean(e&&e.message||e),300)}}r.next=next;return r}
+const run=(base,op,...args)=>{next=Math.max(next,base);let r;try{r={ok:true,value:api[op](...args)}}catch(e){r=e&&e.code&&e.error?{ok:false,code:e.code,error:e.error}:{ok:false,code:'page',error:cut(clean(e&&e.message||e),300)}}r.next=next;return r};
+run.el=n=>els.get(n)?.deref();return run
 })())JS";
 
 // The empty page that runs a script of Hermès: no network, no address, and one way out, a message to Fae per action.
@@ -166,8 +200,10 @@ return{call,
  read:o=>call('read',{...o}).then(r=>r.text),
  fill:async(t,v,o)=>{if(t&&typeof t==='object'){const r={};for(const[k,x]of Object.entries(t))r[k]=(await call('fill',{...v,target:k,value:x})).value;return r}return(await call('fill',{...o,target:t,value:v})).value},
  click:(target,o)=>call('click',{...o,target}),press:(key,o)=>call('press',{...o,key}),wait:(c,o)=>call('wait',{...o,...typeof c==='string'?{text:c}:c}),
+ scroll:o=>call('scroll',{...typeof o==='string'?{target:o}:typeof o==='number'?{by:o}:o}),hover:(target,o)=>call('hover',{...o,target}),
+ upload:(target,files,o)=>call('upload',{...o,target,files:[files].flat()}),
  handOff:(reason,o)=>call('handOff',{...o,reason}),waitForControl:o=>call('waitForControl',{...o}),
  log:(...a)=>{if(log.length<200)log.push(a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' '))},
  __run:f=>f().then(v=>post({end:true,ok:true,value:plain(v),log}),e=>post({end:true,ok:false,code:e&&e.code||'script',error:String(e&&e.message||e),log}))}})();
-const {call,tabs,open,goto,close,read,fill,click,press,wait,handOff,waitForControl,log}=fae;
+const {call,tabs,open,goto,close,read,fill,click,press,wait,scroll,hover,upload,handOff,waitForControl,log}=fae;
 )JS";
