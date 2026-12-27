@@ -424,6 +424,8 @@ inline void ConfigureFullClientFrame(HWND window){DWMNCRENDERINGPOLICY policy=DW
 inline constexpr float windowCornerRadius=8,nativeCornerRadius=windowCornerRadius;
 // D2D1::RoundedRect under the theme's radii (Design::Radius::Cap).
 inline D2D1_ROUNDED_RECT Rounded(D2D1_RECT_F r,float rx,float ry){const float w=r.right-r.left,h=r.bottom-r.top;return D2D1::RoundedRect(r,NativeChrome::Design::Radius::Cap(rx,w,h),NativeChrome::Design::Radius::Cap(ry,w,h));}
+// What is typed in a field: white, or the text of the theme there is (a light one's is dark).
+inline COLORREF EditText(){namespace D=NativeChrome::Design;return D::Palette::Current().ramp.empty()||D::Palette::PrivateNight()?RGB(255,255,255):static_cast<COLORREF>(D::NativeGray(1));}
 // A floating window's own corner and outline: never rounder than « radius.popup ».
 inline float PopupRadius(float r){return std::min(r,NativeChrome::Design::Radius::popup);}
 // Windows has three corners for a window, square, small (4) and round (8), and none in between: the nearest to « radius.popup ».

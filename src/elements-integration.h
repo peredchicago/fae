@@ -968,6 +968,11 @@ std::wstring PageTheme(){
     namespace S=NativeChrome::Design::Surface;std::wstring out;
     for(const auto& [name,level]:{std::pair<const wchar_t*,float>{L"piece",S::piece},{L"cadre",S::canvas},{L"creux",S::field},{L"trait",S::line},{L"survol",S::hover},{L"appui",S::pressed}}){
         const auto c=NativeChrome::Design::NativeGray(level);wchar_t b[32];swprintf(b,32,L"--%ls:#%02X%02X%02X;",name,(unsigned)GetRValue(c),(unsigned)GetGValue(c),(unsigned)GetBValue(c));out+=b;}
+    namespace D=NativeChrome::Design;const auto& live=D::Palette::Current();if(D::Palette::PrivateNight())return out;
+    auto add=[&](const wchar_t* name,D::Rgb c){wchar_t b[40];auto n=[](float v){return (unsigned)std::lround(std::clamp(v,0.f,1.f)*255);};swprintf(b,40,L"--%ls:#%02X%02X%02X;",name,n(c.r),n(c.g),n(c.b));out+=b;};
+    if(!live.ramp.empty()){add(L"texte",D::ToneRgb(1));add(L"texte2",D::ToneRgb(179/255.f));}   // a light theme: dark words
+    if(live.lavender>=0)add(L"lavande",D::Hex((unsigned long)live.lavender));
+    if(live.peach>=0){const auto s=D::Accent::StatesOf(D::Hex((unsigned long)live.peach));add(L"accent",s.rest);add(L"accent-survol",s.hover);add(L"accent-appui",s.pressed);add(L"accent-encre",D::Accent::OnFill(s.rest));}
     return out;
 }
 // A site not found, next to one the person knows: that site, their last pages there (this PC's own history; a private window

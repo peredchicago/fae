@@ -146,7 +146,7 @@ private:
     COLORREF FieldColor() const {
         return Design::NativeGray(Design::Surface::field);
     }
-    COLORREF TextColor(float alpha) const { auto f = FieldColor(); auto c = [&](int b) { return static_cast<int>(std::lround(b + (255 - b) * alpha)); }; return RGB(c(GetRValue(f)), c(GetGValue(f)), c(GetBValue(f))); }
+    COLORREF TextColor(float alpha) const { const auto f = FieldColor(), t = NativeUI::EditText(); auto c = [&](int b, int to) { return static_cast<int>(std::lround(b + (to - b) * alpha)); }; return RGB(c(GetRValue(f), GetRValue(t)), c(GetGValue(f), GetGValue(t)), c(GetBValue(f), GetBValue(t))); }
     void RefreshField() {
         const COLORREF color = FieldColor();
         if (!fieldBrush_ || color != fieldColor_) { if (fieldBrush_) DeleteObject(fieldBrush_); fieldBrush_ = CreateSolidBrush(color); fieldColor_ = color; if (edit_) InvalidateRect(edit_, nullptr, FALSE); }

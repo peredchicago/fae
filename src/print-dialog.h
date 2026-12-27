@@ -670,7 +670,7 @@ private:
     void DestroyRange() { if (range_ && IsWindow(range_)) DestroyWindow(range_); range_ = nullptr; field_.edit = nullptr; if (field_.brush) DeleteObject(field_.brush); field_.brush = nullptr; rangeFocus_ = false; }
     void RefreshCaret() {   // state 1: a 1 x 16 white caret
         if (!range_ || GetFocus() != range_) return;
-        field_.caret.Apply(range_, field_.color, RGB(255, 255, 255), std::max(1, Px(1)), Px(Board::caretHeight));
+        field_.caret.Apply(range_, field_.color, NativeUI::EditText(), std::max(1, Px(1)), Px(Board::caretHeight));
     }
     void SetRangeText(const std::wstring& s) {   // thumbnails -> field (the field's EN_CHANGE updates the state)
         if (range_) { SetWindowTextW(range_, s.c_str()); SendMessageW(range_, EM_SETSEL, s.size(), s.size()); }
@@ -921,7 +921,7 @@ private:
         case WM_CTLCOLOREDIT: {
             if (reinterpret_cast<HWND>(l) != range_ || !range_) break;
             HDC dc = reinterpret_cast<HDC>(w); NativeUI::EditBuffer::Clip(range_, dc);
-            SetTextColor(dc, RGB(255, 255, 255)); SetBkColor(dc, field_.color); SetBkMode(dc, OPAQUE);
+            SetTextColor(dc, NativeUI::EditText()); SetBkColor(dc, field_.color); SetBkMode(dc, OPAQUE);
             return reinterpret_cast<LRESULT>(field_.brush);
         }
         case WM_COMMAND: if (reinterpret_cast<HWND>(l) == range_ && HIWORD(w) == EN_CHANGE) RangeEdited(); return 0;

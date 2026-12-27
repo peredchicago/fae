@@ -217,9 +217,9 @@ public:
             auto mix = [f](int a, int z) { return static_cast<BYTE>(std::lround(a + (z - a) * f)); };
             const COLORREF c = RGB(mix(GetRValue(from), GetRValue(to)), mix(GetGValue(from), GetGValue(to)), mix(GetBValue(from), GetBValue(to)));
             if (!errorBrush_ || errorBrushColor_ != c) { if (errorBrush_) DeleteObject(errorBrush_); errorBrush_ = CreateSolidBrush(c); errorBrushColor_ = c; }
-            SetTextColor(dc, RGB(255, 255, 255)); SetBkColor(dc, c); result = reinterpret_cast<LRESULT>(errorBrush_); return true;
+            SetTextColor(dc, NativeUI::EditText()); SetBkColor(dc, c); result = reinterpret_cast<LRESULT>(errorBrush_); return true;
         }
-        SetTextColor(dc, RGB(255, 255, 255)); SetBkColor(dc, FieldGround()); result = reinterpret_cast<LRESULT>(editBrush_); return true;
+        SetTextColor(dc, NativeUI::EditText()); SetBkColor(dc, FieldGround()); result = reinterpret_cast<LRESULT>(editBrush_); return true;
     }
     // The native edits repaint their own background (CtlColor) while a field turns to / from its error fill.
     void RepaintEdits() const { if (name_) InvalidateRect(name_, nullptr, TRUE); if (hex_) InvalidateRect(hex_, nullptr, TRUE); }

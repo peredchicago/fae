@@ -2177,7 +2177,7 @@ a:focus-visible{outline:2px solid #FFA98Ae6;outline-offset:3px}
 .r{animation:rise 260ms cubic-bezier(.2,.8,.2,1) both}.r2{animation-delay:30ms}.r3{animation-delay:60ms}.r4{animation-delay:90ms}
 .card,.tile{transition:transform 150ms ease-out,background-color 150ms ease-out,border-color 150ms ease-out}.card:hover{transform:translateY(-2px)}.tile:hover{transform:translateY(-3px)}
 @media (prefers-reduced-motion:reduce){.r{animation:none}.card,.tile{transition:none}.card:hover,.tile:hover{transform:none}}
-)CSS")
+)CSS")+HomeCalmStyle()
         +L"</style><body class=\""+pair.cls+L"\"><main>"
         +L"<p class=\"hello r\" id=\"g\" data-m=\""+HtmlEscape(TR(newtab_greet_morning))+L"\" data-a=\""+HtmlEscape(TR(newtab_greet_afternoon))+L"\" data-e=\""+HtmlEscape(TR(newtab_greet_evening))+L"\">"+HtmlEscape(greet)+L"</p>"
         +L"<div class=\"clock r\" id=\"h\">"+hm+L"</div><div class=\"date r\" id=\"d\">"+HtmlEscape(day)+L"</div>";

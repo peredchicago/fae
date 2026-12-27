@@ -323,3 +323,15 @@ std::wstring HomeExtrasInject(std::wstring html) {
     std::wstring add = L"<style>" + css + L"</style><script" + (nonce.empty() ? L"" : L" nonce=\"" + nonce + L"\"") + L">(" + js + L")(" + HomeJs(HomeToken()) + L")</script>";
     return html.insert(end, add);
 }
+// « Calme » in the theme: its words, its plates and its glow, once the page or the text is not Nuit violette's.
+std::wstring HomeCalmStyle() {
+    namespace D = NativeChrome::Design; using P = D::Rgba;
+    if (privateWindow || D::Palette::Current().ramp.size() < 2) return L"";
+    const std::wstring piece = HomeExtrasHex(D::Surface::piece), text = HomeExtrasHex(D::Text::primary);
+    if (piece == HomeExtrasInk(P(D::HexA(D::Palette::piece))) && text == HomeExtrasInk(P(D::HexA(D::Palette::text)))) return L"";
+    const auto veil = [](const wchar_t* share) { return std::wstring(L"color-mix(in srgb,var(--t) ") + share + L",transparent)"; };
+    return L":root{--t:" + text + L";--t2:" + HomeExtrasHex(D::Text::muted) + L";--a:" + HomeExtrasInk(D::Peach()) + L";--bg:radial-gradient(90% 70% at 50% 108%,color-mix(in srgb,var(--a) 24%," + piece + L") 0,color-mix(in srgb,var(--a) 8%," + piece + L") 45%," + piece + L" 80%) " + piece
+        + L"}body,.clock,.t,.search input,.ic.small .l{color:var(--t)}.date,.rh,.m,.search,.search input::placeholder,.search kbd{color:var(--t2)}.hello{color:var(--a)}.search input{caret-color:var(--a)}"
+          L".search,.search:focus-within,.card,.ci,.dock{background-color:" + veil(L"5%") + L"}.card:hover,.tile:hover{background-color:" + veil(L"9%") + L"}.card,.dock,.search kbd{border-color:" + veil(L"12%") + L"}.sep{background:" + veil(L"12%")
+        + L"}.search,.search:hover{box-shadow:inset 0 0 0 1px " + veil(L"14%") + L"}.search:focus-within{box-shadow:inset 0 0 0 1px var(--a)}.dock{box-shadow:none}a:focus-visible{outline-color:var(--a)}";
+}

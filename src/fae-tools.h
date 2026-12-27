@@ -111,8 +111,9 @@ void ToggleTranslate(){
 // ---- Reading mode ----------------------------------------------------------------------------------------------------
 void ToggleReader(){
     auto t=Active();if(!WebPage(t))return;namespace D=NativeChrome::Design;auto word=[](const wchar_t* k,const std::wstring& v){return std::wstring(L",\"")+k+L"\":"+Vault::JsonString(v);};
-    const std::wstring colours=L"{\"piece\":"+Vault::JsonString(Reader::Css(D::ToneRgb(D::Surface::panel)))+word(L"hollow",Reader::Css(D::ToneRgb(D::Surface::raised)))+word(L"hover",Reader::Css(D::ToneRgb(D::Surface::hover)))+word(L"press",Reader::Css(D::ToneRgb(D::Surface::pressed)))+word(L"line",Reader::Css(D::ToneRgb(D::Surface::line)))
-        +word(L"text",Reader::Css(D::Hex(D::Palette::text)))+word(L"label",Reader::Css(D::Hex(D::Palette::text2)))+word(L"lavender",Reader::Css(D::Hex(D::Palette::LavenderInk())))+word(L"sans",PageFontWeight(400))+word(L"bold",PageFontWeight(600))+word(L"serif",PageTitleFont())
+    const bool themed=!D::Palette::Current().ramp.empty()&&!D::Palette::PrivateNight();   // a light theme: dark words
+    const std::wstring colours=L"{\"piece\":"+Vault::JsonString(Reader::Css(D::ToneRgb(D::Surface::panel)))+word(L"hollow",Reader::Css(D::ToneRgb(D::Surface::raised)))+word(L"hover",Reader::Css(D::ToneRgb(D::Surface::hover)))+word(L"press",Reader::Css(D::ToneRgb(D::Surface::pressed)))+word(L"line",Reader::Css(D::ToneRgb(D::Surface::line)))+word(L"rc",std::to_wstring(std::lround(D::Radius::control))+L"px")+word(L"rf",std::to_wstring(std::lround(D::Radius::field))+L"px")
+        +word(L"text",Reader::Css(themed?D::ToneRgb(1):D::Hex(D::Palette::text)))+word(L"label",Reader::Css(themed?D::ToneRgb(179/255.f):D::Hex(D::Palette::text2)))+word(L"lavender",Reader::Css(D::Hex(D::Palette::LavenderInk())))+word(L"sans",PageFontWeight(400))+word(L"bold",PageFontWeight(600))+word(L"serif",PageTitleFont())
         +word(L"name",TR(tools_reader))+word(L"leave",TR(reader_leave))+word(L"smaller",TR(reader_smaller))+word(L"larger",TR(reader_larger))+word(L"minutes",TR(reader_minutes))+L"}";
     RunInPage(t,std::wstring(Reader::Script)+L"("+colours+L")",[](const std::wstring& r){Log(L"READER "+r.substr(0,20));if(r!=L"\"on\""&&r!=L"\"off\"")Tell(L"ReaderToast",TR(reader_none));});
 }

@@ -538,7 +538,10 @@ public:
     void DrawFavicon(int index,D2D1_RECT_F slot,float opacity=1){if(opacity<=0)return;auto image=index<(int)favicons.size()?favicons[index]:nullptr;if(!image){if(index>=0&&index<(int)homeTabs.size()&&homeTabs[index]==2)Icon(L"reg",slot,16,opacity);else if(index>=0&&index<(int)homeTabs.size()&&homeTabs[index])FaeLogo::Draw(target,factory,slot,Design::Brand::tabMarkSize,opacity);else Icon(L"favicon",slot,16,opacity);return;}auto& bitmap=faviconBitmaps[image];if(!bitmap){++faviconUploads;auto properties=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));target->CreateBitmap(D2D1::SizeU(image->width,image->height),image->pixels.data(),image->stride,properties,&bitmap);}if(bitmap){float factor=std::min((slot.right-slot.left)/image->width,(slot.bottom-slot.top)/image->height),w=image->width*factor,h=image->height*factor;float x=(slot.left+slot.right-w)/2,y=(slot.top+slot.bottom-h)/2;target->DrawBitmap(bitmap,{x,y,x+w,y+h},opacity);}else Icon(L"favicon",slot,16,opacity);}
     // Hosts that paint their own surfaces (the downloads popover) reuse the fonts,
     // icons and helpers through these; SwapTarget redirects them to an offscreen layer.
-    ID2D1RenderTarget* RenderTarget()const{return target;}
+    // Every surface opens its frame here: its ink, kept between frames, is the look's text again when the look changed
+    // (a light theme's panels wrote white on white).
+    void FollowLook()const{if(const unsigned look=Design::Palette::Generation();inkLook!=look){inkLook=look;ink=Design::Tone(1);}}
+    ID2D1RenderTarget* RenderTarget()const{FollowLook();return target;}
     // Draws into `t` (a compatible render target: it shares this one's brushes and bitmaps) until restored.
     void Redirect(ID2D1RenderTarget* t){target=t;}
     ID2D1SolidColorBrush* SolidBrush()const{return brush;}
@@ -954,7 +957,7 @@ public:
     }
     // Text colour (alpha unused: Text's opacity applies). White everywhere except
     // where a surface sets it around a call (danger text, dark monograms).
-    D2D1_COLOR_F ink=Design::Tone(1);   // the text white of the night ramp (#F1ECF6)
+    mutable unsigned inkLook=0; mutable D2D1_COLOR_F ink=Design::Tone(1);   // the text white of the night ramp (#F1ECF6)
     // Keyboard key caps (menus) use their own variant set; set around the call like `ink`.
     bool keycap=false;
     // Weight 600 (Geist SemiBold) instead of `medium`: set around the call like `ink` (#138 picker header).
@@ -2613,7 +2616,7 @@ public:
     // Smoke diagnostics: why AssetsReady() is false (bitmap count, keys that failed to load, font families).
     std::wstring AssetsReport(){std::wstring s=L"bitmaps="+std::to_wstring(bitmaps.size())+L" fonts="+std::to_wstring(fonts?fonts->GetFontFamilyCount():0)+L" missing=";for(auto& b:bitmaps)if(!b.second)s+=b.first+L";";return s;}
     // `dirty`: client DIP.
-    void Paint(const std::vector<std::wstring>& titles,int selected,const std::wstring& uri,bool editing,int hover,int focus,const D2D1_RECT_F* dirty=nullptr,Motion::Time now=Motion::Now()){(void)uri;/* the field reads `address`, set by the host */if(!target||!brush)return;++textPass;Build((int)titles.size(),selected,&titles,now);target->BeginDraw();target->PushAxisAlignedClip(dirty?*dirty:D2D1::RectF(0,0,ClientWidth(),height),D2D1_ANTIALIAS_MODE_ALIASED);target->Clear(Design::Tone(Design::Surface::canvas));if(!contentOnly&&!sidebar&&!floating&&!themeFrameImage.empty())DrawThemeArt();
+    void Paint(const std::vector<std::wstring>& titles,int selected,const std::wstring& uri,bool editing,int hover,int focus,const D2D1_RECT_F* dirty=nullptr,Motion::Time now=Motion::Now()){(void)uri;/* the field reads `address`, set by the host */if(!target||!brush)return;FollowLook();++textPass;Build((int)titles.size(),selected,&titles,now);target->BeginDraw();target->PushAxisAlignedClip(dirty?*dirty:D2D1::RectF(0,0,ClientWidth(),height),D2D1_ANTIALIAS_MODE_ALIASED);target->Clear(Design::Tone(Design::Surface::canvas));if(!contentOnly&&!sidebar&&!floating&&!themeFrameImage.empty())DrawThemeArt();
         if(!contentOnly){if(floating){DrawSplit();DrawChatFrame();if(panelLive)DrawPanel(titles,selected,editing,hover,focus,dirty,now);}
             else if(sidebar){DrawGlidePieces(glideUnder);if(liveSide.empty())PaintSidebar(titles,selected,editing,hover,focus,now);else InGlidePieces(liveSide,[&]{PaintSidebar(titles,selected,editing,hover,focus,now);});DrawGlidePieces(glideOver);DrawGlideButtons(hover,focus,now);}
             else{ID2D1Layer* live=nullptr;if((liveAlpha<1||liveClip>=0)&&SUCCEEDED(target->CreateLayer(nullptr,&live)))target->PushLayer(D2D1::LayerParameters(liveClip>=0?D2D1::RectF(0,0,ClientWidth(),liveClip):D2D1::InfiniteRect(),nullptr,D2D1_ANTIALIAS_MODE_ALIASED,D2D1::IdentityMatrix(),std::clamp(liveAlpha,0.f,1.f)),live);

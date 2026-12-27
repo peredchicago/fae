@@ -313,7 +313,7 @@ inline void DrawPlaceholder(const EditField& f, HWND h, HDC dc, const RECT& clie
     if (f.placeholder.empty() || GetWindowTextLengthW(h) != 0) return;
     RECT rc = client;
     HFONT font = reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0)); auto old = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, NativeUI::AccentCaret::Mix(f.color, RGB(255, 255, 255), .5f)); // #FFFFFF80
+    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, NativeUI::AccentCaret::Mix(f.color, NativeUI::EditText(), .5f)); // #FFFFFF80
     DrawTextW(dc, f.placeholder.c_str(), -1, &rc, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(dc, old);
 }
@@ -1441,7 +1441,7 @@ private:
             HDC dc = reinterpret_cast<HDC>(w); const int i = EditIndex(reinterpret_cast<HWND>(l));
             if (i < 0) break;
             NativeUI::EditBuffer::Clip(reinterpret_cast<HWND>(l), dc);
-            SetTextColor(dc, RGB(255, 255, 255)); SetBkColor(dc, edits_[static_cast<size_t>(i)].color); SetBkMode(dc, OPAQUE);
+            SetTextColor(dc, NativeUI::EditText()); SetBkColor(dc, edits_[static_cast<size_t>(i)].color); SetBkMode(dc, OPAQUE);
             return reinterpret_cast<LRESULT>(edits_[static_cast<size_t>(i)].brush);
         }
         case WM_COMMAND: if (HIWORD(w) == EN_CHANGE) Revalidate(); if (HIWORD(w) == EN_SETFOCUS || HIWORD(w) == EN_KILLFOCUS) InvalidateRect(h, nullptr, FALSE); return 0;
