@@ -69,8 +69,8 @@ struct Spec {
 };
 namespace Layout {
 inline constexpr float inset = 14, radius = 8, statusWidth = 360, cardWidth = 269;
-inline constexpr float cardPad = 16, cardGap = 16, headerGap = 6, cardButton = 32, buttonRadius = 8;
-inline constexpr float padY = 8, padLeft = 12, padRight = 8, briefRight = 16, gap = 10, action = 32, actionPad = 10, close = 24, closeRadius = 4, closeGlyph = 14;
+inline constexpr float cardPad = 16, cardGap = 16, headerGap = 6, cardButton = 32; inline constexpr Design::Radius::Corner buttonRadius{8};
+inline constexpr float padY = 8, padLeft = 12, padRight = 8, briefRight = 16, gap = 10, action = 32, actionPad = 10, close = 24, closeGlyph = 14; inline constexpr Design::Radius::Corner closeRadius{4};
 inline constexpr float cardCloseTop = 14, cardCloseRight = 12;
 inline constexpr float longWidth = 420, narrowest = 160; inline constexpr int maxLines = 3;
 inline constexpr float lineHeight = 40, lineText = 420;   // Adresse 17: the one-line toast, its text at most 420 (then « … » and the tooltip)
@@ -252,8 +252,8 @@ private:
     void DrawIcon(D2D1_RECT_F box) {
         Chrome& chrome_ = *surface_;
         switch (spec_.icon) {
-        case Icon::Info: glyphs_.Draw(chrome_, PopupKit::Glyphs::info, box, 16, PopupKit::White(.5f)); break;
-        case Icon::Success: { const auto k = Design::Accent::Ink(); glyphs_.Draw(chrome_, PopupKit::Glyphs::checkCircle, box, 16, D2D1::ColorF(k.r, k.g, k.b, 1)); break; }   // the window's profile ink (was the legacy #7D98FF)
+        case Icon::Info: { const long i = Design::Palette::Current().info; glyphs_.Draw(chrome_, PopupKit::Glyphs::info, box, 16, i >= 0 ? D2D1_COLOR_F(Design::HexA(i)) : PopupKit::White(.5f)); break; }
+        case Icon::Success: { const long ok = Design::Palette::Current().success; const auto k = ok >= 0 ? Design::Hex(ok) : Design::Accent::Ink(); glyphs_.Draw(chrome_, PopupKit::Glyphs::checkCircle, box, 16, D2D1::ColorF(k.r, k.g, k.b, 1)); break; }   // the window's profile ink (was the legacy #7D98FF)
         case Icon::Error: glyphs_.Draw(chrome_, PopupKit::Glyphs::warningCircle, box, 16, PopupKit::Danger()); break;
         case Icon::Link: glyphs_.Draw(chrome_, PopupKit::Glyphs::link, box, 16, PopupKit::White(0xB3 / 255.f)); break;
         case Icon::Trash: chrome_.Icon(L"trash", box, 16, 1); break;   // as the bookmarks' toast drew it (white 50 %)
@@ -321,9 +321,9 @@ private:
             if (HasAction()) {   // raised #292929, radius 8, 14/18 Medium white; focus: inset #FFFFFF80 (keyboard)
                 const auto b = ActionBox(); const auto v = motion_.Visual(ActionHit, now); const bool focused = focusShown && focus_ == ActionHit && keyboard_;
                 const float lit = std::max(v.hover, v.press);
-                PopupKit::Fill(chrome_, b, 8, PopupKit::Gray(static_cast<int>(std::lround(0x29 + (0x33 - 0x29) * lit + (0x3E - 0x33) * v.press))));
+                PopupKit::Fill(chrome_, b, Design::Radius::Of(8), PopupKit::Gray(static_cast<int>(std::lround(0x29 + (0x33 - 0x29) * lit + (0x3E - 0x33) * v.press))));
                 PopupKit::DrawText(chrome_, spec_.action, {b.left, b.top + 7, b.right, b.bottom}, {14, 18, -.14f, true}, PopupKit::White(1), false, DWRITE_TEXT_ALIGNMENT_CENTER);
-                if (focused) PopupKit::InsetRing(chrome_, b, 8);
+                if (focused) PopupKit::InsetRing(chrome_, b, Design::Radius::Of(8));
             }
         } else if (spec_.kind == Kind::Card) {
             const float x = 1 + cardPad, y = 1 + cardPad;

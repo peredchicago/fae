@@ -243,7 +243,7 @@ static void Client(){
     Expect(WaitFor([]{int d=0;OnUi([&]{d=contextMenu.Depth();});return d==1;}),"bookmark context menu opens");
     OnUi([&]{menu=contextMenu.LevelWindow(0);Capture(menu,L"menu-context");});
     {auto m=Tree(menu);std::vector<std::wstring> rows;for(auto& i:m)if(i.type==UIA_MenuItemControlTypeId)rows.push_back(i.name);
-        const std::vector<std::wstring> expected{L"Ouvrir dans un nouvel onglet",L"Modifier…",L"Dupliquer",L"Copier le lien",L"Supprimer",L"Nouveau dossier…",L"Ajouter un séparateur",L"Déplacer vers",L"Masquer la barre de favoris"};
+        const std::vector<std::wstring> expected{L"Ouvrir dans un nouvel onglet",L"Ouvrir dans un conteneur",L"Modifier…",L"Dupliquer",L"Copier le lien",L"Supprimer",L"Nouveau dossier…",L"Ajouter un séparateur",L"Déplacer vers",L"Masquer la barre de favoris"};
         Expect(rows==expected,"context menu order is the user's (Ouvrir… / Modifier… Dupliquer Copier / Supprimer / Nouveau dossier… Déplacer vers Masquer)");Free(m);}
     PostMessageW(menu,WM_KEYDOWN,VK_ESCAPE,0);WaitFor([]{int d=1;OnUi([&]{d=contextMenu.Depth();});return d==0;});
 

@@ -37,7 +37,7 @@ namespace NativeChrome {
 namespace FullscreenHint {
 namespace Layout {
 inline constexpr float top = 24, height = 40, radius = 8, padLeft = 16, padRight = 8, gap = 8, separator = 16;
-inline constexpr float keyHeight = 24, keyPad = 8, keyRadius = 4, trailing = 8;
+inline constexpr float keyHeight = 24, keyPad = 8, trailing = 8; inline constexpr Design::Radius::Corner keyRadius{4};
 inline constexpr float slide = 8, enterMs = 160, visibleMs = 3000, exitMs = 200, holdMs = 1500;
 inline constexpr float revealBand = 4, keepBand = 88;            // DIP from the top of the monitor, invisible
 inline constexpr int revealDelayMs = 300, foldDelayMs = 600, watchMs = 50;
@@ -54,7 +54,7 @@ inline constexpr float border = 0x14 / 255.f, text = 0xB3 / 255.f, strong = 0xE6
 // Only the button takes the mouse: a non-activating window over it, all but invisible (alpha
 // 1/255), the pill itself staying click-through; the pill draws the button.
 namespace ExitButton {
-inline constexpr float size = 32, radius = 12, glyph = 16, lead = 4, padRight = 4, tipGap = 8;
+inline constexpr float size = 32, glyph = 16, lead = 4, padRight = 4, tipGap = 8; inline constexpr Design::Radius::Corner radius{12};
 inline constexpr float rest = 0xB3 / 255.f;
 inline const wchar_t* label() { return TR(fullscreen_exit); }
 inline constexpr const char* icon = PopupKit::Glyphs::cornersIn;

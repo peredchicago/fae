@@ -95,7 +95,7 @@ int main() {
     // #121 sheet B on « connexion refusée »: Code (mono, copy) / Adresse / Essai, hidden until « Détails techniques ».
     Require(Has(refused, L"<div id=\"details\" class=\"sheet\" hidden>") && TextAfter(refused, L"class=\"v code\"") == L"ERR_CONNECTION_REFUSED" && Has(refused, L"data-action=\"copy\" aria-label=\"Copier le code\""), "refused: sheet with the code and its copy button");
     Require(Has(refused, L">Adresse</span><span class=\"v\">localhost:3000</span>") && Has(refused, L">Essai</span><span class=\"v\" id=\"essai\">2e tentative · 14:32</span>"), "refused: Adresse and Essai rows");
-    Require(Has(refused, L".sheet{width:340px;max-width:100%;box-sizing:border-box;border-radius:14px 4px;background:var(--creux)") && Has(refused, L".row{display:flex;align-items:center;gap:12px;padding:12px}") && Has(refused, L".sep{display:block;flex:none;height:1px;margin:0 12px;background:var(--trait)}"), "sheet: a hollow with Fae's corners, its rows and hairlines");
+    Require(Has(refused, L".sheet{width:340px;max-width:100%;box-sizing:border-box;border-radius:var(--rf);background:var(--creux)") && Has(refused, L".row{display:flex;align-items:center;gap:12px;padding:12px}") && Has(refused, L".sep{display:block;flex:none;height:1px;margin:0 12px;background:var(--trait)}"), "sheet: a hollow with Fae's corners, its rows and hairlines");
     Require(!Has(refused, L"<svg width=\"48\""), "no page carries an icon: the title says it");
     Require(ErrorPages::AddressOf(L"https://www.lemonde.fr/planete/") == L"www.lemonde.fr:443" && ErrorPages::AddressOf(L"http://user:pw@[::1]:8080/x") == L"[::1]:8080" && ErrorPages::AddressOf(L"http://exemple.test") == L"exemple.test:80" && ErrorPages::AddressOf(L"pas une adresse").empty(), "Adresse: the authority tried, with its port, never credentials");
     Require(ErrorPages::TriesText(1, L"09:05") == L"1re tentative · 09:05" && ErrorPages::TriesText(3, L"") == L"3e tentative", "Essai: attempt and time");
@@ -148,15 +148,20 @@ int main() {
     {   // Copy button states: 20 x 20 zone, radius 4, in the 16 x 18 slot; hover #FFFFFF14 / icon CC, pressed and
         // « Copié » #FFFFFF24 / icon FF, check glyph for 1.5 s after main's « copied »; focus: the owner's A1 inset ring.
         const auto p = ErrorPages::Html(Kind::Refused, L"http://localhost:3000", token, false, ex);
-        Require(Has(p, L".cp{position:relative;flex:none;width:16px;height:18px") && Has(p, L".sheet button{flex:none;width:20px;height:20px;padding:0;border-radius:4px"), "copy: 20 x 20 radius 4 in the board's 16 x 18 slot");
-        Require(Has(p, L".sheet button:hover{background:#F7F3FC14}") && Has(p, L".sheet button:active,.sheet button.done{background:#F7F3FC24}") && Has(p, L".sheet button svg path{fill:#F7F3FC80}"), "copy: rest / hover / pressed / copied colours");
+        Require(Has(p, L".cp{position:relative;flex:none;width:16px;height:18px") && Has(p, L".sheet button{flex:none;width:20px;height:20px;padding:0;border-radius:calc(var(--rc)*.4)"), "copy: 20 x 20 radius 4 in the board's 16 x 18 slot");
+        Require(Has(p, L".sheet button:hover{background:color-mix(in srgb,var(--texte) 7.84%,transparent)}") && Has(p, L".sheet button:active,.sheet button.done{background:color-mix(in srgb,var(--texte) 14.12%,transparent)}") && Has(p, L".sheet button svg path{fill:color-mix(in srgb,var(--texte) 50.2%,transparent)}"), "copy: rest / hover / pressed / copied colours");
         Require(Has(p, L"<svg class=\"cc\"") && Has(p, L"<svg class=\"ok\"") && Has(p, L"M232.49,80.49"), "copy: copy and check glyphs");
         Require(Has(p, L"if(e.data!==\"copied\")return") && Has(p, L"setTimeout(()=>C.classList.remove(\"done\"),1500)"), "copy: « Copié » only on main's answer, 1.5 s");
-        Require(Has(p, L"<span class=\"tip\" aria-hidden=\"true\">Copier le code</span>") && Has(p, L"transition-delay:600ms") && Has(p, L"top:calc(100% + 6px)") && Has(p, L"border-radius:10px 3px;background:var(--appui)"), "copy: C5 tooltip after 600 ms, 6 px under");
+        Require(Has(p, L"<span class=\"tip\" aria-hidden=\"true\">Copier le code</span>") && Has(p, L"transition-delay:600ms") && Has(p, L"top:calc(100% + 6px)") && Has(p, L"border-radius:var(--rc);background:var(--appui)"), "copy: C5 tooltip after 600 ms, 6 px under");
         Require(Has(p, L"button:focus-visible{outline:1.5px solid var(--lavande);outline-offset:2px}"), "keyboard focus: the lavender");
     }
+    {   // the theme's corners reach the page; without one, the design's
+        namespace R = Design::Radius; Require(Has(offline, L"--rc:10px;--rf:14px;--rp:12px;"), "corners: the design's by default");
+        R::control = 0; R::field = 20; const auto p = ErrorPages::Html(Kind::Refused, L"https://a.test", token, false); R::control = 10; R::field = 14;
+        Require(Has(p, L"--rc:0px;--rf:20px;"), "corners: the theme's");
+    }
     // #121 layout: 16 between icon / title+text / buttons / sheet, 8 between title and text; no margins left.
-    Require(Has(offline, L"h1{margin:0;font-family:\"Instrument Serif\"") && Has(offline, L"p{margin:0;font-size:14px;line-height:20px;color:#CFC5DE"), "layout: the serif title, one paragraph");
+    Require(Has(offline, L"h1{margin:0;font-family:\"Instrument Serif\"") && Has(offline, L"p{margin:0;font-size:14px;line-height:20px;color:var(--texte2)"), "layout: the serif title, one paragraph");
     Require(Has(offline, L".status{display:flex;align-items:center;gap:8px") && Has(ErrorPages::Html(Kind::TimedOut, L"https://a.test", token, false), L"font-feature-settings:\"tnum\""), "status and countdown: tabular figures");
     // One action row for every variant, in the boards' order (2026-11-23, #121): the primary action left, the other right
     // (certificate: « Retour » is the primary one, then « Réessayer »); DOM = Tab order; never wrapped (a long DNS label

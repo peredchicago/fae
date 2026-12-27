@@ -86,7 +86,10 @@ class Fae:
                     self.cdp = CDP(info['webSocketDebuggerUrl']); break
                 except OSError: time.sleep(.5)
             assert self.cdp, 'no DevTools endpoint'
-            w = windows(self.p.pid)
+            for _ in range(60):   # the engine may answer before the window is shown
+                w = windows(self.p.pid)
+                if w: break
+                time.sleep(.5)
             assert w, 'no window'; self.window = w[0][0]
             self.size(1280, 800); self.home()
         except BaseException:
@@ -358,6 +361,39 @@ def step_toggles():
     finally: f.close()
 
 
+# What the page centres and writes, against the widgets: how many pixels of one lie on the other.
+OVERLAP = '''(()=>{const box=e=>e.getBoundingClientRect(),seen=e=>e&&e.offsetParent!==null||e&&getComputedStyle(e).position==='fixed'&&getComputedStyle(e).display!=='none';
+const w=document.querySelector('#fx-widgets'),out=[];if(!w||!w.offsetHeight)return JSON.stringify({shown:false,out});const a=box(w);
+for(const s of ['.recherche','.search','.heure','.clock','.date','.hello','.resume','.dock','#fx-cog']){const e=document.querySelector(s);if(!seen(e)||getComputedStyle(e).visibility==='hidden')continue;const b=box(e);
+const x=Math.min(a.right,b.right)-Math.max(a.left,b.left),y=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);if(x>0&&y>0&&b.width&&b.height)out.push([s,Math.round(x),Math.round(y)])}
+const f=document.querySelector('.recherche,.search'),q=f&&box(f),d=document.querySelector('.heure');
+if(q&&seen(d)&&getComputedStyle(d).visibility!=='hidden'){const b=box(d);if(Math.min(q.right,b.right)>Math.max(q.left,b.left)&&Math.min(q.bottom,b.bottom)+4>Math.max(q.top,b.top))out.push(['date/search',Math.round(b.top-q.bottom)])}
+return JSON.stringify({shown:true,strip:!!document.querySelector('.fx-strip'),out,inside:a.left>=0&&a.right<=innerWidth&&a.top>=0&&a.bottom<=innerHeight,cut:[...w.querySelectorAll('.fx-cell')].some(c=>c.scrollWidth>c.clientWidth+1),field:!!q&&q.top>=0&&q.bottom<=innerHeight,page:[innerWidth,innerHeight]})})()'''
+
+
+def started():
+    """Fae, started again when the engine did not answer in time (a PC short of memory): a start is not what is measured."""
+    for left in (2, 1, 0):
+        try: return Fae()
+        except (OSError, AssertionError) as e:
+            print('     start failed:', e, flush=True); time.sleep(5)
+            if not left: raise
+
+
+def step_layout():
+    for page, base in (('ascii', BASE), ('calme', BASE.replace(b'new-tab-page=blank', b'new-tab-page=calm'))):
+        for name, on in (('all', 'weather=1\ntimer=1\npomodoro=1\n'), ('one', 'pomodoro=1\n')):
+            clean(base); (APP / 'home-extras').write_text(on + 'place=Lyon\nlat=45.75\nlon=4.85\n'); f = started()
+            try:
+                for w, h in ((1600, 900), (1280, 800), (1100, 760), (1000, 700), (960, 640), (820, 900), (720, 700), (720, 600), (560, 700)):
+                    f.size(w, h); time.sleep(1); r = json.loads(f.js(OVERLAP)); label = f'{page} {name} {w}x{h}'
+                    check(r['shown'] and not r['out'] and r['inside'] and not r['cut'] and r['field'], f'{label}: nothing under the widgets {r}')
+                    if (w, h) in ((1280, 800), (960, 640), (720, 700), (720, 600), (560, 700)): f.shot(f'60-{page}-{name}-{w}x{h}')
+                f.size(1280, 800); f.panel(); time.sleep(1); r = json.loads(f.js(OVERLAP)); check(not r['out'], f'{page} {name}, sheet open: {r}'); f.shot(f'61-{page}-{name}-sheet')
+                f.close_panel(); time.sleep(1); r = json.loads(f.js(OVERLAP)); check(not r['strip'] and not r['out'], f'{page} {name}: beside the search again {r}')
+            finally: f.close()
+
+
 def step_security():
     clean(); (APP / 'home-extras').write_text('timer=0\n'); picture(APP / 'home-wallpaper.jpg')
 
@@ -392,9 +428,8 @@ def step_security():
 
 THEMES = {
     'light': {"colors": {"frame": "#e9e7ef", "active_tab": "#fbfaff", "field": "#ffffff", "text": "#1d1a2b"}},
-    'parasite': {"colors": {"frame": "#0a0a12", "active_tab": "#12121f", "panel": "#12121f", "field": "#0a0a12", "text": "#e8e6f0", "accent": "#ff2d7a", "folder": "#00e5ff", "line": "#2a2a3f"} , "radius": {"control": 0, "field": 0, "panel": 0, "popup": 0}},
+    'square': {"colors": {"frame": "#101318", "active_tab": "#181c24", "panel": "#181c24", "field": "#101318", "text": "#e6e9ee", "accent": "#f05a8c", "folder": "#8fc7ff", "line": "#2c3040"}, "radius": {"control": 0, "field": 0, "panel": 0, "popup": 0}},
 }
-THEMES['parasite']['colors'].pop('line')   # not a key on this branch
 THEMES['override'] = {"colors": {"home_field_from": "#00ff00", "home_field_to": "#00ff00", "home_name_from": "#ffd93d", "home_name_to": "#ffd93d"}}
 
 
@@ -408,11 +443,11 @@ def step_themes():
             for name, theme in THEMES.items():
                 if calm and name == 'override': continue
                 (APP / 'fae-theme.json').write_text(json.dumps(theme)); f.reload_wait(); time.sleep(5); f.shot(f'50-{page}-{name}')
-                if name == 'parasite':
+                if name == 'square':
                     check(f.js('getComputedStyle(document.querySelector(".fx-cell button")).borderRadius') == '0px', f'{page}: theme applied live, square corners')
                     check(f.js('getComputedStyle(document.querySelector(".fx-cell")).paddingTop') == '16px', f'{page}: cells padded')
                     if not calm: check(f.wait('typeof window.faeHome==="function" && document.querySelector("#champ").width>600'), 'the themed ASCII drawing runs')
-                    if not calm: check(f.js('getComputedStyle(document.documentElement).getPropertyValue("--peche").trim().toUpperCase()') == '#FF2D7A', 'ASCII inks follow the theme')
+                    if not calm: check(f.js('getComputedStyle(document.documentElement).getPropertyValue("--peche").trim().toUpperCase()') == '#F05A8C', 'ASCII inks follow the theme')
                     f.panel(); f.shot(f'51-{page}-{name}-sheet'); f.close_panel()
             (APP / 'fae-theme.json').unlink(); f.reload_wait()
             source = OUT / 'source-picture.png'; picture(source)
@@ -421,7 +456,7 @@ def step_themes():
         finally: f.close()
 
 
-STEPS = {'wallpaper': step_wallpaper, 'timer': step_timer, 'pomodoro': step_pomodoro, 'weather': step_weather, 'toggles': step_toggles, 'security': step_security, 'themes': step_themes}
+STEPS = {'wallpaper': step_wallpaper, 'timer': step_timer, 'pomodoro': step_pomodoro, 'weather': step_weather, 'toggles': step_toggles, 'layout': step_layout, 'security': step_security, 'themes': step_themes}
 OUT.mkdir(parents=True, exist_ok=True)
 for name in (sys.argv[3:] or STEPS):
     print('== ' + name, flush=True)

@@ -30,7 +30,7 @@ enum class Mode { Complete, Compact };
 // glyph 12 drawn with a 1.8 / 24 stroke in white 70 % (#FFFFFFB3). « Page web »: the page, its four corners 8.
 namespace Zone {
 inline constexpr float inset = 4, bar = 40, compactBar = 32, buttonW = 32, buttonH = 28, buttonGap = 4, buttonRight = inset + 2;
-inline constexpr float glyph = 12, glyphStroke = 1.8f * glyph / 24, glyphAlpha = 0xB3 / 255.f, pageRadius = 8;
+inline constexpr float glyph = 12, glyphStroke = 1.8f * glyph / 24, glyphAlpha = 0xB3 / 255.f; inline constexpr Design::Radius::Corner pageRadius{8};
 // Docked drawers start at the page's level, right under the window bar: 40 in the complete layout (07 « Tiroir »),
 // 32 in the compact one (24 nov.: design 11's 25 put « Historique » against the bar; the drawer keeps its own padding).
 inline constexpr float drawerTop = 40, compactDrawerTop = compactBar;
@@ -101,7 +101,7 @@ inline constexpr float barPad = 4, navGap = 6, addressLead = 0, addressW = 360, 
 // The compact « » » popover; its foot (« Favoris · compact · Gérer les favoris (tiroir) »): 8 under the grid, a
 // 1 DIP #262626 divider, 6, then the row (28, #242424, radius 6, padding 6 / 4, gap 8: folder 16 #B3B3B3, label 13/20
 // white, the shortcut 12/16 #808080).
-namespace Popover { inline constexpr float width = 248, pad = 8, radius = 8, border = 1, borderAlpha = 0x0F / 255.f, gapX = 4;
+namespace Popover { inline constexpr float width = 248, pad = 8, border = 1, borderAlpha = 0x0F / 255.f, gapX = 4; inline constexpr Design::Radius::Corner radius{8};
 inline constexpr float footGap = 8, divider = 1, dividerGap = 6, manage = 28, managePadL = 6, managePadR = 4, manageGap = 8, manageIcon = 16;
 inline constexpr int columns = 5; }   // five per row in its 230 (tiles 41.2), as the design draws it
 // Back / Forward: two 32 halves 3 from a 1 x 10 hairline (white 10 %); Reload 32.
@@ -124,7 +124,7 @@ inline constexpr float textFade = 12;
 static_assert(Complete::minimumLayout == 194, "the « Haut » row: 8 + 32 + 6 + 71 + 6 + 32 + 3 + 28 + 8");
 // The complete column over the page (03 « Panneau déplié par-dessus »): + a 1 DIP right border white 12 %
 // (#FFFFFF1F), right corners 12, the window's whole height.
-namespace Overlay { inline constexpr float border = 1, borderAlpha = 0x1F / 255.f, radius = 12; }
+namespace Overlay { inline constexpr float border = 1, borderAlpha = 0x1F / 255.f; inline float &radius = Design::Radius::panel; }
 // Rows and tiles (01, 02, 04, 05): fills and text opacities.
 namespace Look {
 inline constexpr float tabHover = 0x0A / 255.f;                     // white 4 %
@@ -161,7 +161,7 @@ inline float Width(Mode m, float panel = Complete::width) { return m == Mode::Co
 // release keeps it (the setting becomes « Panneau compact »); back past 160 it opens again at 220. Double-click: 248
 // (from compact too). The width is remembered per profile (« side-width » in the profile's settings file).
 namespace Resize {
-inline constexpr float minimum = 220, maximum = 360, snap = 160, handle = 6, line = 2, arc = 9, fade = 12;
+inline constexpr float minimum = 220, maximum = 360, snap = 160, handle = 6, line = 2, fade = 12;
 inline constexpr unsigned hover = 0x6B6B6B, drag = Design::Palette::lavender;
 inline float Clamp(float w) { return std::clamp(w, minimum, maximum); }
 struct State { Mode mode; float width; };
@@ -225,7 +225,7 @@ inline constexpr const char* more = "fae:suite";
 // Membership is the top bar's (Chrome::tabGroups; Chrome::DrawTabs): tab n joins tab n + 1 when both have the same non-zero
 // group; a run of joined tabs is one block (a member away from the others is a block of one).
 namespace Split {
-inline constexpr float pad = 2, radius = 8, joint = 1, lineW = 10, lineH = 1, outlineW = 1;
+inline constexpr float pad = 2, joint = 1, lineW = 10, lineH = 1, outlineW = 1; inline constexpr Design::Radius::Corner radius{8};
 inline constexpr float compactMember = 34;   // a compact member tab: 36 x 34 (radius 6) inside the 40-wide block
 inline constexpr float fill = 29 / 255.f, line = 0x54 / 255.f, outline = 0x8C / 255.f;   // #262626, #545454, #8C8C8C
 // Frozen (the retouch, « Repos » / « Sélectionné »): the block is a 1 DIP #262626 outline without fill around its

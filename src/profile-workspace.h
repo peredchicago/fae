@@ -140,7 +140,7 @@ void MakeCold(Workspace& w) {
     if (w.cold || &w == activeWorkspace) return;
     popups.CancelOwner(&w);   // forced cold (never through the LRU while pending): its window.open requests settled first
     WorkspaceScope scope(&w);
-    SaveSession();
+    SaveSession(); ExtensionIconsClose();
     for (auto& t : pages) if (t) { t->closed = true; t->favicon.Close(); if (t->controller.p) t->controller->Close(); }
     ReleaseEngineWhenExited();
     DropDownloadOps(&w);   // its engine is released: no live operation left (a busy workspace is never made cold)
@@ -176,7 +176,7 @@ void DisposeWorkspace(Workspace& w, bool keepSession = true) {
         WorkspaceScope scope(&w);
         SaveSession();
         for (auto& p : pendingDownloads) { if (p->args.p) p->args->put_Cancel(FALSE); if (p->deferral.p) p->deferral->Complete(); }   // the engine decides: never a silent cancel
-        pendingDownloads.clear();
+        pendingDownloads.clear(); ExtensionIconsClose();
         for (auto& t : pages) if (t) { t->closed = true; t->favicon.Close(); if (t->controller.p) t->controller->Close(); }
         ReleaseEngineWhenExited();   // at close the process exits: the lease's dead holder is pruned anyway
         DropDownloadOps(&w);         // its own operations only (its engine closes with it)

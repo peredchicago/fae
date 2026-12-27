@@ -31,7 +31,7 @@ inline void ThemeTile(Chrome& c, D2D1_RECT_F r, const Design::Palette::Theme& t,
         }
         g->Release();
     }
-    brush->SetColor(D2D1::ColorF(.965f, .95f, 1.f, 1)); c.FillRadii({x, page, right, bottom}, 0, 0, 3, 3);
+    brush->SetColor(D2D1::ColorF(.965f, .95f, 1.f, 1)); c.FillRadii({x, page, right, bottom}, 0, 0, Design::Radius::Of(3), Design::Radius::Of(3));
     if (chosen) { brush->SetColor(Design::Lavender()); c.StrokeCorners({r.left - 1, r.top - 1, r.right + 1, r.bottom + 1}, Design::Radius::field + 1, 2); }
     else { brush->SetColor(Hex(t.press, .55f + .45f * s.hover)); c.StrokeCorners(r, Design::Radius::field, 1); }
     if (s.focus) c.FocusRing({r.left - 4, r.top - 4, r.right + 4, r.bottom + 4}, Design::Radius::field + 4);
@@ -44,7 +44,7 @@ inline void LayoutTile(Chrome& c, D2D1_RECT_F r, int layout, bool chosen, Kit::S
     c.FillBox(r, Design::Radius::field, Hex(t.frame));
     const float x = r.left + 7, right = r.right - 7, w = right - x, top = r.top + 7, bottom = r.bottom - 6, tab = 5;
     auto bar = [&](float l, float y, float width, float h, bool open) { c.FillBox({l, y, l + width, y + h}, h / 2, open ? D2D1_COLOR_F(Design::Lavender()) : D2D1_COLOR_F(Hex(t.press))); };
-    auto page = [&](float l, float y) { brush->SetColor(D2D1::ColorF(.965f, .95f, 1.f, 1)); c.FillRadii({l, y, right, bottom}, 3, 3, 3, 3); };
+    auto page = [&](float l, float y) { brush->SetColor(D2D1::ColorF(.965f, .95f, 1.f, 1)); c.FillRadii({l, y, right, bottom}, Design::Radius::Of(3), Design::Radius::Of(3), Design::Radius::Of(3), Design::Radius::Of(3)); };
     if (layout == 0) { for (int i = 0; i < 3; ++i) bar(x + i * w * .25f, top, w * .22f, tab, i == 0); bar(x + w * .22f, top + 10, w * .56f, tab, false); page(x, top + 20); }
     else if (layout == 1) { bar(x, top, w * .42f, tab, false); for (int i = 0; i < 3; ++i) bar(x + w * (.48f + i * .18f), top, w * .15f, tab, i == 0); page(x, top + 10); }
     else {
@@ -59,7 +59,7 @@ inline void LayoutTile(Chrome& c, D2D1_RECT_F r, int layout, bool chosen, Kit::S
 // ---- The caps of a shortcut, right-aligned on `right` -----------------------------------------------------------------
 inline float CapWidth(Chrome& c, const std::wstring& key) { return std::max(24.f, std::ceil(c.TextWidth(key, 13, true)) + 16); }
 inline void Cap(Chrome& c, D2D1_RECT_F r, const std::wstring& key, bool lit) {
-    c.FillBox(r, 8, lit ? D2D1_COLOR_F(Design::Lavender()) : D2D1_COLOR_F(Design::Tone(Design::Surface::selected)));
+    c.FillBox(r, Design::Radius::Of(8), lit ? D2D1_COLOR_F(Design::Lavender()) : D2D1_COLOR_F(Design::Tone(Design::Surface::selected)));
     Kit::Centred(c, key, {r.left - 4, r.top, r.right + 4, r.bottom}, lit ? D2D1_COLOR_F(Design::HexA(Design::Palette::onLavender)) : D2D1_COLOR_F(Design::Tone(1)), true, 13);
 }
 // Returns where the caps start. `keys`: a null one is « ou ».

@@ -14,12 +14,12 @@ namespace NativeChrome { namespace FocusMode {
 
 // ---- design values (DIP) -----------------------------------------------------------------------------------
 // « Mode Focus – Activé »: « Zone de page » padding 4 on all sides, the page's four corners 6.
-inline constexpr float pageInset = 4, pageRadius = 8;
+inline constexpr float pageInset = 4; inline constexpr NativeChrome::Design::Radius::Corner pageRadius{8};
 // « Hover en haut (Hitbox) »: client (0, 0), the client's width, 14 high.
 inline constexpr float hitHeight = 14;
 // « Hover en haut »: the panel. top 4, x 4 .. W-4, 1 px border, radius 4: the top bar's own rows inside (the
 // direction's: src/design-system.h Vertical), without its lower hairline. No shadow.
-inline constexpr float panelInset = 4, panelRadius = 8, border = 1;
+inline constexpr float panelInset = 4, border = 1; inline constexpr NativeChrome::Design::Radius::Corner panelRadius{8};
 inline constexpr float panelFoot = 6;                         // the frame seen under the piece
 inline constexpr float borderAlpha = 20 / 255.f;             // #FFFFFF14
 inline float PanelHeight(bool band) { return 2 * border + NativeChrome::Design::Vertical::ContentTop(band) + panelFoot; }   // Classic 92 / 122
@@ -45,7 +45,7 @@ inline constexpr float drawerBottom = pageInset;
 // under the banner (top banner + 4) over the page's width only, and its hover strip is the 14 DIP right under the
 // banner: the banner and the chat stay whole while it shows.
 inline constexpr float bannerInset = pageInset;                       // x 4, width W - 8
-inline constexpr float chatInset = 4, chatGap = 4, chatRadius = 8, chatBorder = 1;
+inline constexpr float chatInset = 4, chatGap = 4, chatBorder = 1; inline constexpr NativeChrome::Design::Radius::Corner chatRadius{8};
 inline constexpr unsigned chatBorderRgb = 0x262626;
 // Where the page starts: under the banner, or the 4 DIP inset. While the banner slides in or out (its visible height
 // 0 .. 32, src/annotation-mode.h BandIn / BandOut) the page moves from the first frame to the last: its top goes from the

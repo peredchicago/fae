@@ -3,6 +3,8 @@
 // It is read again as soon as it is saved. Order: this file > the Chrome theme (Réglages › Apparence › Thème)
 // > Nuit violette. Every key is optional: remove the « // » in front of a line to use it. Comments (// and /* */)
 // and a trailing comma are allowed. Colours: "#RRGGBB" (or [r, g, b]).
+// A key Fae does not know is ignored, and so is a value it cannot use: the rest of the file still applies (the log names
+// it). A key that starts with « _ » is a note. A private window keeps its own look.
 // To start again: delete this file (Fae goes back to the theme, or to Nuit violette).
 {
   "colors": {
@@ -26,6 +28,13 @@
     // "icon": "#CFC6DA",           // the toolbar's icons
     // "accent": "#F7C9A8",         // focus ring, caret, progress, the Fae mark, the filled star
     // "folder": "#C9B6FF",         // folders and file icons
+    // "line": "#352D4B",           // separators and thin borders
+    // "selected": "#504472",       // the chosen row or segment
+    // "neon": "#FFA98A",           // a line on the open tab, the ring of the address field; lights the ASCII home page
+    // "success": "#8FE3B0",        // a switch that is on, the success mark
+    // "warning": "#FFC66B",        // "not secure" in the address field
+    // "info": "#8FC7FF",           // the information mark
+    // "danger": "#FF968A",         // errors, a refused certificate, what deletes
 
     // --- The ASCII home page's drawing (absent: derived from the theme's text, accent and folder) --------------
     // "home_field_from": "#A994E6", // the wind, at one end
@@ -40,17 +49,21 @@
     // "family": "Segoe UI",        // any font installed on Windows; empty or absent: Geist (bundled)
     // "scale": 1.0,                // every text size × this (0.5 to 2); the bars keep their height
   },
+  // Corners, 0 (square) to 24. What is round by nature (avatars, dots, spinners) stays round.
   "radius": {
-    // "control": 8,                // tabs and buttons (0 to 24)
-    // "field": 8,                  // the address field
-    // "panel": 12,                 // panels and menus
-    // "popup": 12,                 // popups
+    // "control": 10,               // tabs, buttons, switches, small plates
+    // "field": 14,                 // the address field and the other fields, cards
+    // "panel": 12,                 // panels, menus, the page's corners
+    // "popup": 12,                 // popups, extensions' popups and the window: Windows draws these, in three steps only
+                                    // (0: square, under 6: slightly round, 6 or more: round)
   },
   "size": {
     // "pinned": 32,                // a pinned tab's tile, 28 to 64 (absent: 46 on top, 48 or more in the side column; the compact column stops at 40)
   },
-  // "sleeping": "struck",         // an unloaded tab: "dimmed", "greyed", "struck" or "normal" (absent: the setting's)
+  // An unloaded tab: "dimmed", "greyed", "struck" (dimmed too) or "normal"; or a list, whose marks add up:
+  // ["greyed", "struck"], ["struck"] alone for a line and no fading. Absent: the setting's.
+  // "sleeping": ["greyed", "struck"],
   "images": {
-    // "frame": "C:/Users/me/Pictures/bar.png",   // an image tiled under the top bar (like a Chrome theme's theme_frame)
+    // "frame": "C:/Users/me/Pictures/bar.png",   // an image tiled under the top bar (like a Chrome theme's theme_frame); "bar.png" alone: beside this file
   },
 }

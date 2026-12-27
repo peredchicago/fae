@@ -213,7 +213,7 @@ public:
             target->PopAxisAlignedClip();
             if (removable) {
                 const auto box = removeBox;
-                if (hoverRemove_) { brush->SetColor(Design::Tone(pressRemove_ ? Design::Surface::pressed : Design::Surface::selected)); c.FillCorners(box, 8); }
+                if (hoverRemove_) { brush->SetColor(Design::Tone(pressRemove_ ? Design::Surface::pressed : Design::Surface::selected)); c.FillCorners(box, Design::Radius::Of(8)); }
                 c.Icon(L"close", box, 14, .8f);
             }
         };

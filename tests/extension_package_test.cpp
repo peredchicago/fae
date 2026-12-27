@@ -96,6 +96,10 @@ int main() {
         Check(!Exists(w + L"\\fae-known.txt"), "a new install is not known yet"); std::ofstream(std::filesystem::path(w + L"\\js\\fae-tabs.js")) << "old"; WorkerKnown(w);
         Check(ReadFile(w + L"\\js\\fae-tabs.js", t) && t == WorkerTabs && Exists(w + L"\\fae-known.txt"), "known: its worker file is up to date");
         Check(ReadManifest(w, m, error) && Str(m.json.Get("background")->Get("service_worker")) == "js/fae-worker.js" && ReadFile(w + L"\\js\\fae-worker.js", t) && t == "import './fae-tabs.js';\nimport './bg.js';\n", "known: never wrapped twice");
+        Check(!WorkerSettled(w) && ReadFile(w + L"\\fae-known.txt", t) && t == "1", "no version in the manifest: left as it is");
+        std::filesystem::remove(std::filesystem::path(w + L"\\fae-known.txt")); std::ofstream(std::filesystem::path(w + L"\\manifest.json"), std::ios::binary | std::ios::trunc) << "{\"name\":\"n\",\"version\":\"2.1\",\"manifest_version\":3}";
+        Check(!IsKnown(w) && WorkerSettled(w) && IsKnown(w) && ReadFile(w + L"\\fae-known.txt", t) && t == "2.1", "settled: the version its welcome was shown for, without a worker too");
+        Check(!WorkerSettled(w) && (WorkerKnown(w), ReadFile(w + L"\\fae-known.txt", t)) && t == "2.1", "settled once; a start does not forget the version");
     }
 
     // Refusals.

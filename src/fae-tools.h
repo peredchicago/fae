@@ -12,7 +12,7 @@
 #include "reader.h"
 #include "profile-backup.h"
 
-enum FaeItem{ToolTranslate=0x11000,ToolPip,ToolDark,ToolPanel,ToolApp,ToolAppShortcut,ToolTasks,ToolCleanLinks,ToolBackupNow,ToolCopyLink,ToolAdBlock,ToolReader,ToolBackupBase=0x11100};
+enum FaeItem{ToolTranslate=0x11000,ToolPip,ToolDark,ToolPanel,ToolApp,ToolAppShortcut,ToolTasks,ToolCleanLinks,ToolBackupNow,ToolCopyLink,ToolAdBlock,ToolReader,ToolSiteData,ToolBackupBase=0x11100};
 void Tell(const wchar_t* id,const std::wstring& message,const std::wstring& detail=L"",bool error=false){
     namespace CT=NativeChrome::ContextToast;CT::Spec s;s.automationId=id;s.subject=L"tools";s.icon=error?CT::Icon::Error:CT::Icon::Info;s.error=error;s.message=message;s.detail=detail;s.durationMs=error?8000:5000;
     contextToast.Show(s,PageScreenRect(),[](bool){});
@@ -111,8 +111,9 @@ void ToggleTranslate(){
 // ---- Reading mode ----------------------------------------------------------------------------------------------------
 void ToggleReader(){
     auto t=Active();if(!WebPage(t))return;namespace D=NativeChrome::Design;auto word=[](const wchar_t* k,const std::wstring& v){return std::wstring(L",\"")+k+L"\":"+Vault::JsonString(v);};
-    const std::wstring colours=L"{\"piece\":"+Vault::JsonString(Reader::Css(D::ToneRgb(D::Surface::panel)))+word(L"hollow",Reader::Css(D::ToneRgb(D::Surface::raised)))+word(L"hover",Reader::Css(D::ToneRgb(D::Surface::hover)))+word(L"press",Reader::Css(D::ToneRgb(D::Surface::pressed)))+word(L"line",Reader::Css(D::ToneRgb(D::Surface::line)))
-        +word(L"text",Reader::Css(D::Hex(D::Palette::text)))+word(L"label",Reader::Css(D::Hex(D::Palette::text2)))+word(L"lavender",Reader::Css(D::Hex(D::Palette::LavenderInk())))+word(L"sans",PageFontWeight(400))+word(L"bold",PageFontWeight(600))+word(L"serif",PageTitleFont())
+    const bool themed=!D::Palette::Current().ramp.empty()&&!D::Palette::PrivateNight();   // a light theme: dark words
+    const std::wstring colours=L"{\"piece\":"+Vault::JsonString(Reader::Css(D::ToneRgb(D::Surface::panel)))+word(L"hollow",Reader::Css(D::ToneRgb(D::Surface::raised)))+word(L"hover",Reader::Css(D::ToneRgb(D::Surface::hover)))+word(L"press",Reader::Css(D::ToneRgb(D::Surface::pressed)))+word(L"line",Reader::Css(D::ToneRgb(D::Surface::line)))+word(L"rc",std::to_wstring(std::lround(D::Radius::control))+L"px")+word(L"rf",std::to_wstring(std::lround(D::Radius::field))+L"px")
+        +word(L"text",Reader::Css(themed?D::ToneRgb(1):D::Hex(D::Palette::text)))+word(L"label",Reader::Css(themed?D::ToneRgb(179/255.f):D::Hex(D::Palette::text2)))+word(L"lavender",Reader::Css(D::Hex(D::Palette::LavenderInk())))+word(L"sans",PageFontWeight(400))+word(L"bold",PageFontWeight(600))+word(L"serif",PageTitleFont())
         +word(L"name",TR(tools_reader))+word(L"leave",TR(reader_leave))+word(L"smaller",TR(reader_smaller))+word(L"larger",TR(reader_larger))+word(L"minutes",TR(reader_minutes))+L"}";
     RunInPage(t,std::wstring(Reader::Script)+L"("+colours+L")",[](const std::wstring& r){Log(L"READER "+r.substr(0,20));if(r!=L"\"on\""&&r!=L"\"off\"")Tell(L"ReaderToast",TR(reader_none));});
 }
@@ -124,7 +125,7 @@ void PipWatch(std::weak_ptr<Tab> weak){DeferAfter(3000,[weak]{auto t=weak.lock()
 void PipFrame(std::weak_ptr<Tab> weak){
     auto t=weak.lock();UINT32 pid=0;if(!t||!t->view.p||FAILED(t->view->get_BrowserProcessId(&pid))||!pid)return;
     EnumWindows([](HWND h,LPARAM p)->BOOL{DWORD id=0;wchar_t c[32]{};GetWindowThreadProcessId(h,&id);if(id!=(DWORD)p||!IsWindowVisible(h)||!(GetWindowLongW(h,GWL_EXSTYLE)&WS_EX_TOPMOST)||!GetClassNameW(h,c,32)||wcsncmp(c,L"Chrome_WidgetWin",16)!=0)return TRUE;
-        const auto e=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const COLORREF edge=RGB(std::lround(e.r*255),std::lround(e.g*255),std::lround(e.b*255));const DWORD round=2;DwmSetWindowAttribute(h,33,&round,sizeof round);DwmSetWindowAttribute(h,34,&edge,sizeof edge);DwmSetWindowAttribute(h,35,&edge,sizeof edge);return TRUE;},(LPARAM)pid);
+        const auto e=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::line);const COLORREF edge=RGB(std::lround(e.r*255),std::lround(e.g*255),std::lround(e.b*255));const DWORD round=NativeUI::WindowCorner();DwmSetWindowAttribute(h,33,&round,sizeof round);DwmSetWindowAttribute(h,34,&edge,sizeof edge);DwmSetWindowAttribute(h,35,&edge,sizeof edge);return TRUE;},(LPARAM)pid);
 }
 void TogglePip(){
     auto t=Active();if(!WebPage(t))return;std::weak_ptr<Tab> weak=t;
@@ -177,6 +178,7 @@ void SiteNotification(const std::shared_ptr<Tab>& t,ICoreWebView2NotificationRec
 // StartTabEngine: a new WebView has none of this on.
 void ToolsTabStarted(const std::shared_ptr<Tab>& t){
     t->translation={};t->dark=false;t->pip=false;t->cleaned={};const EngineTab weak(t);Com<ICoreWebView2_24> v;EventRegistrationToken token{};
+    if(FAILED(t->view->AddScriptToExecuteOnDocumentCreated(PressScript,nullptr)))Log(L"POPUP press script not added");
     WatchUserScripts(t);if(settings.youtubeCap)AddYouTubeCap(t);
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_24,(void**)&v.p))||!v.p){Log(L"NOTIFICATION ICoreWebView2_24 unavailable: the engine's own");return;}
     auto got=Callback<ICoreWebView2NotificationReceivedEventHandler,ICoreWebView2*,ICoreWebView2NotificationReceivedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2NotificationReceivedEventArgs* a)->HRESULT{SiteNotification(weak.lock(),a);return S_OK;});
@@ -229,7 +231,7 @@ std::vector<CM::Item> SiteItems(const std::shared_ptr<Tab>& t){
     const bool ads=web&&!PrivateContext()&&settings.adBlock&&!AdHosts::HostOf(t->uri).empty();
     std::vector<CM::Item> v{CM::Command(ToolAdBlock,TR(tools_ad_block),L"",ads,ads&&!AdSiteOff(t->uri)),CM::Command(ToolDark,TR(tools_dark),L"",web,web&&DarkSite(t->uri)),CM::Command(ToolPanel,TR(tools_side_panel),L"",web)};
     if(web&&AppLinks::Local(t->uri)){v.push_back(CM::Command(ToolApp,TR(tools_app_window)));v.push_back(CM::Command(ToolAppShortcut,TR(tools_app_shortcut)));}
-    return v;
+    v.push_back(CM::Command(ToolSiteData,TR(site_data_clear),L"",web));return v;   // the padlock's own row: the padlock is not reached with the keyboard
 }
 CM::Item TranslateItem(const std::shared_ptr<Tab>& t){return CM::With(CM::Command(ToolTranslate,t&&t->translation.on?TR(translate_undo):TR(translate_page),L"",WebPage(t)),L"texte");}
 CM::Item ReaderItem(const std::shared_ptr<Tab>& t){return CM::With(CM::Command(ToolReader,TR(tools_reader),L"",WebPage(t)),L"livre");}
@@ -245,12 +247,14 @@ std::vector<CM::Item> GearToolsItems(){
         for(size_t i=0;i<backupsListed.size();++i)b.children.push_back(CM::Command(ToolBackupBase+(int)i,TRF(backup_restore_item,ProfileBackup::Label(backupsListed[i]))));v.push_back(b);}
     return v;
 }
+void AskClearSiteData();   // src/site-data.h
 bool RunTool(int id){
     switch(id){
     case ToolTranslate:ToggleTranslate();return true;case ToolPip:TogglePip();return true;case ToolReader:ToggleReader();return true;case ToolDark:ToggleDark();return true;case ToolAdBlock:ToggleAdSite();return true;
     case ToolPanel:if(auto t=Active();WebPage(t))SidePanel::Open(t->uri,t->title);return true;
     case ToolApp:if(auto t=Active();WebPage(t))AppLinks::Open(t->uri);return true;
     case ToolAppShortcut:if(auto t=Active();WebPage(t)){if(AppLinks::Shortcut(t->uri,t->title))Tell(L"AppToast",TR(tools_app_shortcut_done));else Tell(L"AppToast",TR(tools_not_saved),L"",true);}return true;
+    case ToolSiteData:AskClearSiteData();return true;
     case ToolTasks:OpenTasks();return true;case ToolBackupNow:BackupNow(true);return true;
     case ToolCleanLinks:settings.cleanLinks=!settings.cleanLinks;SaveSettings();Log(settings.cleanLinks?L"LINKS cleaning on":L"LINKS cleaning off");return true;
     }

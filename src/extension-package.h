@@ -223,26 +223,45 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
 }
 // WebView2 gives every tab an engine window of its own: in a service worker, « the active tab of the current window » is
 // the first tab ever opened (measured, engine 159). The worker is started through a file of ours that points that query
-// at the tab last shown. Any doubt: the package stays as it came.
+// at the tab on screen. Any doubt: the package stays as it came.
+// The tab on screen is the last one shown, but a tab made behind it counts as shown when it is made (measured: a
+// password manager then filled that one). When the engine's last focused window disagrees, the page itself says whether
+// it is visible; an extension that may not ask it follows the focus.
 // An extension that closes a window holding a web tab takes the whole engine down (engine 159): only windows of its
 // own pages may be removed.
 #define FAE_WINDOW_GUARD "(()=>{const W=globalThis.chrome&&chrome.windows;if(!W||!W.remove)return;const rm=W.remove.bind(W),mine='chrome-extension://'+chrome.runtime.id+'/';" \
     "W.remove=(id,cb)=>{const p=W.get(id,{populate:true}).then(w=>(w.tabs||[]).every(t=>(t.url||t.pendingUrl||'').startsWith(mine))?rm(id):undefined);" \
     "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p}})();\n"
-inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T),mine='chrome-extension://'+chrome.runtime.id+'/';
+// chrome.action's changes (icon, badge, title) are told on a channel of the extension's own: its page in
+// src/extension-icons.h hears them. The icon itself is kept, as the engine has no way to read it back.
+#define FAE_ACTION_TOLD "(()=>{const A=globalThis.chrome&&chrome.action;if(!A||!globalThis.BroadcastChannel)return;const C=new BroadcastChannel('fae-action'),icons=new Map,here=location.href;" \
+    "const url=p=>new URL(p,here).href,urls=p=>typeof p==='string'?url(p):Object.fromEntries(Object.entries(p).map(([k,v])=>[k,url(v)]));" \
+    "const note={setIcon:d=>{const at=d.tabId||0,icon=d.imageData?{image:d.imageData}:d.path?{path:urls(d.path)}:null;if(!icon)return;icons.delete(at);icons.set(at,icon);if(icons.size>64)icons.delete([...icons.keys()].find(k=>k));C.postMessage({at,icon})}};" \
+    "for(const k of ['setIcon','setBadgeText','setBadgeBackgroundColor','setBadgeTextColor','setTitle']){const own=A[k]&&A[k].bind(A);if(!own)continue;" \
+    "const told=d=>{try{(note[k]||(()=>C.postMessage({})))(d||{})}catch(_){}};" \
+    "A[k]=(d,cb)=>{if(typeof cb==='function')return own(d,(...r)=>{told(d);cb(...r)});const p=own(d);if(p&&p.then)p.then(()=>told(d),()=>{});return p}}" \
+    "C.onmessage=e=>{if(e.data&&e.data.hello)for(const [at,icon] of icons)C.postMessage({at,icon})}})();\n"
+// The tab on screen, for the worker and for the extension's page of src/extension-icons.h; `own` asks the engine. That
+// page (of any extension) is on its manifest.json and is no tab of the person's.
+#define FAE_ACTIVE_TAB "globalThis.__faeRelay=t=>{const u=t.url||t.pendingUrl||'';return u.startsWith('chrome-extension://')&&u.endsWith('/manifest.json')};" \
+    "globalThis.__faeActive=async own=>{const mine='chrome-extension://'+chrome.runtime.id+'/',all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)&&!__faeRelay(t)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));" \
+    "if(all.length<2)return all[0];const w=await chrome.windows.getLastFocused().catch(()=>null),f=w&&all.find(t=>t.windowId===w.id);if(f===all[0])return f;" \
+    "const seen=id=>Promise.race([new Promise(r=>setTimeout(r,400,false)),(async()=>(await chrome.scripting.executeScript({target:{tabId:id},injectImmediately:true,func:()=>document.visibilityState}))[0].result==='visible')().catch(()=>false)]);" \
+    "const on=(await Promise.all(all.slice(0,8).map(t=>seen(t.id)))).indexOf(true);return on<0?f||all[0]:all[on]};\n"
+inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD FAE_ACTION_TOLD FAE_ACTIVE_TAB R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=q=>T0(q).then(l=>l.filter(t=>!__faeRelay(t))),T0=T.query.bind(T);
 const pick=async q=>{if(!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);
 const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;
-const all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
-return all.length?(await own(r)).filter(t=>t.id===all[0].id):own(q)};
+const at=await __faeActive(own);return at?(await own(r)).filter(t=>t.id===at.id):own(q)};
 T.query=(q,cb)=>{const p=pick(q);if(typeof cb==='function'){p.then(cb,()=>cb([]));return}return p}})();
 (()=>{const R=globalThis.chrome&&chrome.runtime;if(!R||!R.onInstalled)return;let known=null,until=0;
-R.onInstalled.addListener(d=>{if(!d||d.reason!=='install')return;until=Date.now()+60000;known=fetch(R.getURL('fae-known.txt')).then(r=>r.ok,()=>false)});
+R.onInstalled.addListener(d=>{const fresh=d&&d.reason==='install';if(!fresh&&(!d||d.reason!=='update'))return;until=Date.now()+60000;
+known=fetch(R.getURL('fae-known.txt')).then(async r=>r.ok&&(fresh||(await r.text()).trim()===R.getManifest().version),()=>false)});
 const hush=(o,k,none)=>{if(!o||!o[k])return;const own=o[k].bind(o);o[k]=(...a)=>{if(!known||Date.now()>until)return own(...a);
 const cb=typeof a[a.length-1]==='function'?a.pop():null,p=known.then(y=>y?none:own(...a));if(cb){p.then(cb,()=>cb());return}return p}};
 hush(chrome.tabs,'create',{id:-1,windowId:-1,index:-1});hush(chrome.windows,'create',{id:-1,tabs:[]});hush(R,'openOptionsPage')})();
 )JS";
-// The end of WorkerTabs: the « Privé » container installs the person's extensions again each time, and each would show
-// its welcome page. `fae-known.txt` (WorkerKnown) says the extension was welcomed already.
+// The end of WorkerTabs: a container installs the person's extensions again, and each would show its welcome page (or
+// « what's new »). `fae-known.txt` says the profile itself has had them: there (WorkerKnown), and its version (WorkerSettled).
 inline void WrapWorker(const std::wstring& folder){
     Manifest m;std::string error,text;if(!ReadManifest(folder,m,error)||!ReadFile(folder+L"\\manifest.json",text,1u<<20))return;
     const auto* b=m.json.Get("background");if(!b||!b->IsObject())return;const std::string worker=Str(b->Get("service_worker")),clean=Clean(worker);std::wstring rel;
@@ -257,11 +276,20 @@ inline void WrapWorker(const std::wstring& folder){
 }
 // An extension the person already has: wrapped if an older Fae installed it, Fae's worker file up to date, marked known.
 inline void WorkerKnown(const std::wstring& folder){
+    if(GetFileAttributesW((folder+L"\\fae-known.txt").c_str())==INVALID_FILE_ATTRIBUTES)std::ofstream(std::filesystem::path(folder+L"\\fae-known.txt"),std::ios::binary)<<"1";
     auto worker=[&]{Manifest m;std::string error;if(!ReadManifest(folder,m,error))return std::string();const auto* b=m.json.Get("background");return b&&b->IsObject()?Str(b->Get("service_worker")):std::string();};
     auto wrapped=[](const std::string& w){const std::string n="fae-worker.js";return w.size()>=n.size()&&w.compare(w.size()-n.size(),n.size(),n)==0;};
     std::string w=worker();if(w.empty())return;if(!wrapped(w)){WrapWorker(folder);w=worker();if(!wrapped(w))return;}
-    std::wstring rel;if(!SafeRelative(w,rel))return;const std::wstring tabs=folder+L"\\"+rel.substr(0,rel.size()-13)+L"fae-tabs.js",known=folder+L"\\fae-known.txt";
+    std::wstring rel;if(!SafeRelative(w,rel))return;const std::wstring tabs=folder+L"\\"+rel.substr(0,rel.size()-13)+L"fae-tabs.js";
     auto put=[](const std::wstring& p,const std::string& want){std::string has;if(ReadFile(p,has,1u<<20)&&has==want)return;std::ofstream(std::filesystem::path(p),std::ios::binary|std::ios::trunc)<<want;};
-    put(tabs,WorkerTabs);put(known,"1");
+    put(tabs,WorkerTabs);
+}
+inline bool IsKnown(const std::wstring& folder){return GetFileAttributesW((folder+L"\\fae-known.txt").c_str())!=INVALID_FILE_ATTRIBUTES;}
+// Once the profile's own copy has run: its welcome, or this version's page, is behind it. True when it was not known yet.
+inline bool WorkerSettled(const std::wstring& folder){
+    const bool fresh=!IsKnown(folder);Manifest m;std::string error,had;if(!ReadManifest(folder,m,error))return false;
+    WorkerKnown(folder);const std::wstring file=folder+L"\\fae-known.txt";
+    if(!m.version.empty()&&(!ReadFile(file,had,4096)||had!=m.version))std::ofstream(std::filesystem::path(file),std::ios::binary|std::ios::trunc)<<m.version;
+    return fresh;
 }
 }

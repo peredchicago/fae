@@ -968,6 +968,11 @@ std::wstring PageTheme(){
     namespace S=NativeChrome::Design::Surface;std::wstring out;
     for(const auto& [name,level]:{std::pair<const wchar_t*,float>{L"piece",S::piece},{L"cadre",S::canvas},{L"creux",S::field},{L"trait",S::line},{L"survol",S::hover},{L"appui",S::pressed}}){
         const auto c=NativeChrome::Design::NativeGray(level);wchar_t b[32];swprintf(b,32,L"--%ls:#%02X%02X%02X;",name,(unsigned)GetRValue(c),(unsigned)GetGValue(c),(unsigned)GetBValue(c));out+=b;}
+    namespace D=NativeChrome::Design;const auto& live=D::Palette::Current();if(D::Palette::PrivateNight())return out;
+    auto add=[&](const wchar_t* name,D::Rgb c){wchar_t b[40];auto n=[](float v){return (unsigned)std::lround(std::clamp(v,0.f,1.f)*255);};swprintf(b,40,L"--%ls:#%02X%02X%02X;",name,n(c.r),n(c.g),n(c.b));out+=b;};
+    if(!live.ramp.empty()){add(L"texte",D::ToneRgb(1));add(L"texte2",D::ToneRgb(179/255.f));}   // a light theme: dark words
+    if(live.lavender>=0)add(L"lavande",D::Hex((unsigned long)live.lavender));
+    if(live.peach>=0){const auto s=D::Accent::StatesOf(D::Hex((unsigned long)live.peach));add(L"accent",s.rest);add(L"accent-survol",s.hover);add(L"accent-appui",s.pressed);add(L"accent-encre",D::Accent::OnFill(s.rest));}
     return out;
 }
 // A site not found, next to one the person knows: that site, their last pages there (this PC's own history; a private window
@@ -1085,7 +1090,7 @@ struct FullscreenState { bool page=false,browser=false; RECT rect{}; WINDOWPLACE
 bool InFullscreen(){return fullscreen.page||fullscreen.browser;}
 RECT MonitorScreenRect(){MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&mi);return mi.rcMonitor;}
 // DWM rounds the window (RoundNatively) unless it is maximized: square while it covers its monitor.
-void FullscreenCorners(bool square){if(!window)return;const int corner=square?1/*DWMWCP_DONOTROUND*/:2/*DWMWCP_ROUND*/;DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&corner,sizeof(corner));}
+void FullscreenCorners(bool square){if(!window)return;const int corner=square?1/*DWMWCP_DONOTROUND*/:NativeUI::WindowCorner();DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&corner,sizeof(corner));}
 // The taskbar steps below the window while it is fullscreen, said to the shell rather than left to its guess (a
 // maximized window now stays maximized in fullscreen); Chromium's FullscreenHandler does the same. Kept for the
 // process's life (never released: no COM call after CoUninitialize).
@@ -2122,6 +2127,7 @@ bool CrashPageMessage(const std::shared_ptr<Tab>& t,const std::wstring& source,c
     else{Log(L"CRASH PAGE « Fermer l'onglet »");Defer([weak]{auto tab=weak.lock();if(!tab||tab->closed)return;const int i=TabIndexOf(tab);if(i>=0)CloseAt(i);});}
     return true;
 }
+bool PagePressMessage(const std::wstring& message);   // src/open-behind.h
 HRESULT PageMessage(const std::shared_ptr<Tab>& t,ICoreWebView2WebMessageReceivedEventArgs* a){
     if(halted||!t||t->closed||!a)return S_OK;
     if(!t->https.shown.empty())return InterstitialMessage(t,a);
@@ -2134,6 +2140,7 @@ HRESULT PageMessage(const std::shared_ptr<Tab>& t,ICoreWebView2WebMessageReceive
     if(HomePageMessage(t,source,message))return S_OK; // the « Calme » page's search field (main.cpp)
     if(AudioPageMessage(t,message,source))return S_OK; // per-site audio reports (audio-integration.h)
     if(ScrollbarMessageFrom(t,message))return S_OK; // overlay scrollbar metrics (viewport-scrollbar-host.h)
+    if(PagePressMessage(message))return S_OK; // the press that may open a tab behind (open-behind.h)
     if(PrintPageMessage(t,message))return S_OK; // window.print() of the top document (print-integration.h)
     if(VaultCapture(t,source,message))return S_OK;
     if(CrashPageMessage(t,source,message))return S_OK;

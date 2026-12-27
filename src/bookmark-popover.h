@@ -261,7 +261,7 @@ class Popover {
         case WM_CTLCOLOREDIT: {
             HDC dc = reinterpret_cast<HDC>(w); const bool danger = reinterpret_cast<HWND>(l) == url_ && error_ && shownError_;
             NativeUI::EditBuffer::Clip(reinterpret_cast<HWND>(l), dc);
-            SetTextColor(dc, danger ? RGB(0xFF, 0x7B, 0x6E) : RGB(255, 255, 255)); SetBkColor(dc, FieldGray()); SetBkMode(dc, OPAQUE);
+            SetTextColor(dc, danger ? RGB(0xFF, 0x7B, 0x6E) : NativeUI::EditText()); SetBkColor(dc, FieldGray()); SetBkMode(dc, OPAQUE);
             return reinterpret_cast<LRESULT>(fieldBrush_);
         }
         case WM_COMMAND: if (reinterpret_cast<HWND>(l) == url_ && HIWORD(w) == EN_CHANGE) Validate(); if (HIWORD(w) == EN_SETFOCUS || HIWORD(w) == EN_KILLFOCUS) InvalidateRect(h, nullptr, FALSE); return 0;

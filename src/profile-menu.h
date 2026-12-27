@@ -72,8 +72,8 @@ struct Choice { Action action = Action::None; std::wstring profile, session; int
 
 namespace Layout {
 inline constexpr float width = 296, previewWidth = 296, pad = 7, row = 34, previewRow = 34, separator = 17;   // as the menus (context-menu.h)
-inline constexpr float radius = 8, rowRadius = 10, padX = 10, gap = 10, glyph = 18, countLane = 36, checkLane = 16, countIcon = 14, countGap = 4;
-inline constexpr float tile = 16, tileRadius = 4, previewGap = 4, chevron = 12;
+inline constexpr float radius = 8, padX = 10, gap = 10, glyph = 18, countLane = 36, checkLane = 16, countIcon = 14, countGap = 4; inline float &rowRadius = Design::Radius::control;
+inline constexpr float tile = 16, previewGap = 4, chevron = 12; inline constexpr Design::Radius::Corner tileRadius{4};
 inline constexpr int maxPreview = 6;
 inline constexpr UINT openDelayMs = 400, closeDelayMs = 300;
 // menu in opacity + 6 DIP down 180 ms, out the same path 150 ms; preview in/out opacity + 4 DIP

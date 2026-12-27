@@ -44,7 +44,7 @@ inline constexpr char sliders[] = "fae:reg";
 namespace Layout {
 inline constexpr float width = 320, border = 1, pad = 6, gap = 2, radius = 8;
 inline constexpr float footerSize = 14, footerLine = 18;
-inline constexpr float infoRow = 36, accountRow = 48, footerRow = 32, rowRadius = 8, rowLeft = 8, infoRight = 4, slot = 24, rowGap = 10;
+inline constexpr float infoRow = 36, accountRow = 48, footerRow = 32, rowLeft = 8, infoRight = 4, slot = 24, rowGap = 10; inline constexpr Design::Radius::Corner rowRadius{8};
 inline constexpr float icon = 18, remove = 28, removeIcon = 12;
 inline constexpr float textSize = 14, textLine = 18, textTracking = 0, dotsSize = 13, dotsLine = 16, dotsTracking = 1.12f, columnGap = 2;   // Geist 14, as every row of the menus
 inline constexpr float separatorInset = 8, anchorGap = 8;                     // 8 DIP under the field (board: y 290 under 249.6 + 32)
@@ -52,7 +52,7 @@ inline constexpr unsigned surface = 0x1D1D1D;   // a neutral level, drawn on the
 inline constexpr float borderAlpha = 0x14 / 255.f, iconAlpha = 0x99 / 255.f, restAlpha = 0xB3 / 255.f;
 inline constexpr float dotsAlpha = 0x80 / 255.f, separatorAlpha = 0x0D / 255.f;
 inline constexpr float removeHover = 0x1A / 255.f, removePressed = 0x29 / 255.f;
-inline constexpr float capHeight = 20, capPad = 6, capRadius = 4, capSize = 12, capLine = 16, capPlate = 0x14 / 255.f, capText = 0xB3 / 255.f;
+inline constexpr float capHeight = 20, capPad = 6, capSize = 12, capLine = 16, capPlate = 0x14 / 255.f, capText = 0xB3 / 255.f; inline constexpr Design::Radius::Corner capRadius{4};
 }
 // What the list shows. Selectable rows, in this order: accounts, infos, the footer (the host and the isolated world
 // count them the same way: Count()).

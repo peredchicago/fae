@@ -52,7 +52,14 @@ inline constexpr float r4=4, join=8, leafFrom=7;
 inline constexpr float Sharp(float round){return round;}   // the four corners are the same
 // A radius written as a number: never rounder than a theme that sharpened its corners (all four at 0: square). A circle
 // (`w`, `h` given) stays a circle. Nuit violette's own 14 caps nothing.
-inline float Cap(float r,float w=0,float h=0){if(w>0&&std::fabs(w-h)<1&&r>=h/2-1)return r;const float m=std::max({control,field,panel,popup});return m>=14?r:std::min(r,m);} }
+inline float Cap(float r,float w=0,float h=0){if(w>0&&std::fabs(w-h)<1&&r>=h/2-1)return r;const float m=std::max({control,field,panel,popup});return m>=14?r:std::min(r,m);}
+// A corner whose design number is none of the four (8 on a small button, 4 on a key cap): that number while `control` is the
+// design's 10, else as much sharper or rounder as `control` is. A shape round by nature (a dot, an avatar, a scroll bar, a
+// progress line) is written as a plain number instead: it stays round.
+inline float Of(float written){return control*written/10;}
+struct Corner{float written;constexpr explicit Corner(float w):written(w){}operator float()const{return Of(written);}};
+// The same four for Fae's own pages (their :root): `--rc` controls, `--rf` fields and pictures, `--rp` panels.
+inline std::wstring Css(){auto px=[](const wchar_t* k,float v){return k+std::to_wstring(std::lround(v))+L"px;";};return px(L"--rc:",control)+px(L"--rf:",field)+px(L"--rp:",panel);} }
 namespace Size {
 inline constexpr float control=32, compact=24, icon=16, windowIcon=10;
 inline constexpr float glyph=20, glyphSmall=18;   // Fae's icons (src/fae-icons.h): the bars and menus, the buttons
@@ -89,7 +96,8 @@ inline constexpr float focusStroke=1;
 namespace AddressLoading { inline constexpr float opacity=.08f; }
 // Danger tone (#FF968A): an invalid certificate,
 // "Effacer les données…". Always paired with an icon and a label, never alone.
-namespace Danger { inline constexpr unsigned long windowClose=0xC42B1C; inline constexpr float r=1, g=.588f, b=.541f, plate=.14f; }
+namespace Danger { inline constexpr unsigned long windowClose=0xC42B1C; inline float r=1, g=.588f, b=.541f; inline constexpr float plate=.14f;   // r, g, b: fae-theme.json « danger » (Set)
+inline void Set(long rgb){r=rgb<0?1.f:(rgb>>16&255)/255.f;g=rgb<0?.588f:(rgb>>8&255)/255.f;b=rgb<0?.541f:(rgb&255)/255.f;} }
 // Accent (design --color-browser-accent #3E67FF): the text caret of every native field,
 // later the user-chosen highlight. One accessor so a future "Couleur d'accentuation"
 // setting only calls SetAccent (the value persists in `settings` as accent=#RRGGBB).
@@ -143,8 +151,9 @@ constexpr Rgb Ramp(const RampTable& t,float level){return RampOf(t.a,anchorCount
 // The look in use when it is not one of Fae's own themes (src/chrome-theme.h builds it): a Chrome theme and/or
 // fae-theme.json give their own ramp (same levels, levels strictly increasing) and inks; -1 / empty: Fae's own.
 // Never in a private window (its own night).
-struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1; };
+struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1, neon=-1, success=-1, warning=-1, info=-1, danger=-1; };   // the last five: fae-theme.json only
 inline Live& Current(){static Live live;return live;}
+inline unsigned& Generation(){static unsigned n=0;return n;}   // counts the looks laid (ApplyLook): what keeps a colour from one frame to the next reads it again
 inline unsigned long IconInk(){return Current().icon>=0?(unsigned long)Current().icon:icon;}
 inline unsigned long LavenderInk(){return Current().lavender>=0?(unsigned long)Current().lavender:lavender;}
 inline unsigned long PeachInk(){return Current().peach>=0?(unsigned long)Current().peach:peach;}
@@ -197,8 +206,8 @@ inline float WhiteContrast(Rgb c){return 1.05f/(Luminance(c)+.05f);}
 inline Rgb Deepen(Rgb c,float k){k=std::clamp(k,0.f,1.f);return {c.r*(1-k),c.g*(1-k),c.b*(1-k)};}
 inline Rgb Mix(Rgb a,Rgb b,float t){t=std::clamp(t,0.f,1.f);return {a.r+(b.r-a.r)*t,a.g+(b.g-a.g)*t,a.b+(b.b-a.b)*t};}
 // A light fill (the default peach) carries dark text (OnFill): its states deepen by k only, never toward white text.
-inline bool LightFill(Rgb c){return WhiteContrast(c)<3;}
-inline Rgb Reach(Rgb fill,float k){Rgb c=Deepen(fill,k);if(LightFill(fill))return c;while(WhiteContrast(c)<minWhiteContrast&&k<.9f){k+=.01f;c=Deepen(fill,k);}return c;}
+inline bool LightFill(Rgb c){return WhiteContrast(c)<(Palette::Current().neon>=0?minWhiteContrast:3);}   // neon theme: dark ink as soon as white fails
+inline Rgb Reach(Rgb fill,float k){Rgb c=Deepen(fill,k);if(LightFill(fill)){if(Palette::Current().neon>=0)return {fill.r+(1-fill.r)*k,fill.g+(1-fill.g)*k,fill.b+(1-fill.b)*k};return c;}while(WhiteContrast(c)<minWhiteContrast&&k<.9f){k+=.01f;c=Deepen(fill,k);}return c;}
 // Text and glyphs drawn ON a filled accent: white on a profile fill (solved for white >= 4.6:1), the deep night ink
 // #2A1A12 on the light peach (>= 7:1 in every state).
 inline Rgb OnFill(Rgb fill){return LightFill(fill)?Hex(Palette::onPeach):Rgb{1,1,1};}
@@ -232,13 +241,13 @@ inline float DrawerTop(){return DrawerTopValue();}
 // field, the same lane as the suggestion icons; text starts at 32 DIP.
 namespace Address {
 inline constexpr float slotInset=Space::xs, slot=Size::compact, textInset=slotInset+slot+Space::xs; // 4, 24, 32
-inline constexpr float chipRadius=4, chipIcon=14, chipPadLeft=Space::xs, chipPadRight=Space::md, chipPlate=.06f;
+inline constexpr float chipIcon=14, chipPadLeft=Space::xs, chipPadRight=Space::md, chipPlate=.06f; inline constexpr Radius::Corner chipRadius{4};
 inline constexpr float divider=Space::md, fade=24, primary=Text::primary, secondary=Text::secondary;
 // « Local » pill (AddressBar::Security::Local):
 // 20 high, padding-inline 5, radius 4, gap 4, Phosphor « monitor » (bold) 14, « Local » 13/16 regular; in the field it sits
 // 6 after the field's edge, then 6, the 1 × 10 divider, 6, the address. Its colours follow the profile: src/local-pill.h
 // (LocalPill::For(ink, inField)), solid, for the #292929 field and for #127's compact bar on #171717 (its row: padding 10).
-inline constexpr float localHeight=20,localPad=5,localRadius=4,localGap=4,localIcon=14,localText=13,localLead=Space::sm,localDivider=Space::sm;
+inline constexpr float localHeight=20,localPad=5,localGap=4,localIcon=14,localText=13,localLead=Space::sm,localDivider=Space::sm; inline constexpr Radius::Corner localRadius{4};
 // Phosphor « monitor » (bold), 256 view box.
 inline constexpr char monitorPath[]="fae:ecran";
 }

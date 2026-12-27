@@ -41,7 +41,7 @@ namespace FindBar {
 namespace Layout {
 inline constexpr float width = 456, height = 54, inset = 0;
 inline constexpr float fieldLeft = 12, fieldTop = 10, fieldBottom = 44, fieldPad = 12, fieldGap = 9, middle = 27;
-inline constexpr float button = 32, buttonRadius = 8, icon = 18;
+inline constexpr float button = 32, icon = 18; inline constexpr Design::Radius::Corner buttonRadius{8};
 inline constexpr float textLine = 18, textSize = 14, counterSize = 12, enterMs = 160, exitMs = 150, slide = 0;
 inline constexpr float danger = 0x14 / 255.f, text = 1, counter = Design::Text::label, placeholder = Design::Text::label, off = Design::Text::label, disabled = .32f;
 inline constexpr float tooltipMargin = 16; // C1: tooltip 16 DIP inside the page's right edge
@@ -146,7 +146,7 @@ private:
     COLORREF FieldColor() const {
         return Design::NativeGray(Design::Surface::field);
     }
-    COLORREF TextColor(float alpha) const { auto f = FieldColor(); auto c = [&](int b) { return static_cast<int>(std::lround(b + (255 - b) * alpha)); }; return RGB(c(GetRValue(f)), c(GetGValue(f)), c(GetBValue(f))); }
+    COLORREF TextColor(float alpha) const { const auto f = FieldColor(), t = NativeUI::EditText(); auto c = [&](int b, int to) { return static_cast<int>(std::lround(b + (to - b) * alpha)); }; return RGB(c(GetRValue(f), GetRValue(t)), c(GetGValue(f), GetGValue(t)), c(GetBValue(f), GetBValue(t))); }
     void RefreshField() {
         const COLORREF color = FieldColor();
         if (!fieldBrush_ || color != fieldColor_) { if (fieldBrush_) DeleteObject(fieldBrush_); fieldBrush_ = CreateSolidBrush(color); fieldColor_ = color; if (edit_) InvalidateRect(edit_, nullptr, FALSE); }

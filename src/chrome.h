@@ -189,11 +189,13 @@ public:
         if(split.paintHandles)for(int i=0;i<(int)split.handles.size();++i){if(i!=split.hotHandle&&i!=split.focusedHandle)continue;auto h=split.handles[i];
             const bool row=h.bottom-h.top>h.right-h.left;const float cx=(h.left+h.right)/2,cy=(h.top+h.bottom)/2;
             D2D1_RECT_F pill=row?D2D1_RECT_F{cx-4,cy-18,cx+4,cy+18}:D2D1_RECT_F{cx-18,cy-4,cx+18,cy+4};
-            Color(47/255.f);target->FillRoundedRectangle(NativeUI::Rounded(pill,4,4),brush);
-            if(i==split.focusedHandle){brush->SetColor(Design::FocusInk(true));target->DrawRoundedRectangle(NativeUI::Rounded({pill.left-2,pill.top-2,pill.right+2,pill.bottom+2},6,6),brush,2);}}
+            Color(47/255.f);target->FillRoundedRectangle(NativeUI::Rounded(pill,Design::Radius::Of(4),Design::Radius::Of(4)),brush);
+            if(i==split.focusedHandle){brush->SetColor(Design::FocusInk(true));target->DrawRoundedRectangle(NativeUI::Rounded({pill.left-2,pill.top-2,pill.right+2,pill.bottom+2},Design::Radius::Of(6),Design::Radius::Of(6)),brush,2);}}
     }
     // Rectangle with a radius per corner (top-left, top-right, bottom-right, bottom-left).
     ID2D1PathGeometry* CornerBox(D2D1_RECT_F r,float tl,float tr,float br,float bl,bool filled=false){tl=Design::Radius::Cap(tl);tr=Design::Radius::Cap(tr);br=Design::Radius::Cap(br);bl=Design::Radius::Cap(bl);
+        // Corners that would meet share the side (a theme's 20 on a 20 DIP switch: a pill).
+        const float w=r.right-r.left,h=r.bottom-r.top,across=std::max(tl+tr,bl+br),along=std::max(tl+bl,tr+br),fit=std::min(across>w?w/across:1.f,along>h?h/along:1.f);if(fit<1){tl*=fit;tr*=fit;br*=fit;bl*=fit;}
         ID2D1PathGeometry* g=nullptr;if(!factory||FAILED(factory->CreatePathGeometry(&g)))return nullptr;ID2D1GeometrySink* s=nullptr;if(FAILED(g->Open(&s))){g->Release();return nullptr;}
         auto arc=[&](D2D1_POINT_2F to,float radius){if(radius>0)s->AddArc(D2D1::ArcSegment(to,{radius,radius},0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));else s->AddLine(to);};
         s->BeginFigure({r.left+tl,r.top},filled?D2D1_FIGURE_BEGIN_FILLED:D2D1_FIGURE_BEGIN_HOLLOW);s->AddLine({r.right-tr,r.top});arc({r.right,r.top+tr},tr);s->AddLine({r.right,r.bottom-br});arc({r.right-br,r.bottom},br);
@@ -513,6 +515,7 @@ public:
     void SetFavicons(std::vector<std::shared_ptr<const FaviconImage>> images){favicons=std::move(images);
         auto kept=[&](const std::shared_ptr<const FaviconImage>& image){if(image==editFavicon||std::find(favicons.begin(),favicons.end(),image)!=favicons.end())return true;
             for(auto& item:bandItems){if(item.image==image)return true;}
+            for(auto& e:extensionButtons){if(e.image==image)return true;}
             for(auto& snap:tabSnapshots){if(snap.second.favicon==image)return true;}
             return false;};
         for(auto it=faviconBitmaps.begin();it!=faviconBitmaps.end();){if(!kept(it->first)){Drop(it->second);it=faviconBitmaps.erase(it);}else ++it;}}
@@ -536,7 +539,10 @@ public:
     void DrawFavicon(int index,D2D1_RECT_F slot,float opacity=1){if(opacity<=0)return;auto image=index<(int)favicons.size()?favicons[index]:nullptr;if(!image){if(index>=0&&index<(int)homeTabs.size()&&homeTabs[index]==2)Icon(L"reg",slot,16,opacity);else if(index>=0&&index<(int)homeTabs.size()&&homeTabs[index])FaeLogo::Draw(target,factory,slot,Design::Brand::tabMarkSize,opacity);else Icon(L"favicon",slot,16,opacity);return;}auto& bitmap=faviconBitmaps[image];if(!bitmap){++faviconUploads;auto properties=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));target->CreateBitmap(D2D1::SizeU(image->width,image->height),image->pixels.data(),image->stride,properties,&bitmap);}if(bitmap){float factor=std::min((slot.right-slot.left)/image->width,(slot.bottom-slot.top)/image->height),w=image->width*factor,h=image->height*factor;float x=(slot.left+slot.right-w)/2,y=(slot.top+slot.bottom-h)/2;target->DrawBitmap(bitmap,{x,y,x+w,y+h},opacity);}else Icon(L"favicon",slot,16,opacity);}
     // Hosts that paint their own surfaces (the downloads popover) reuse the fonts,
     // icons and helpers through these; SwapTarget redirects them to an offscreen layer.
-    ID2D1RenderTarget* RenderTarget()const{return target;}
+    // Every surface opens its frame here: its ink, kept between frames, is the look's text again when the look changed
+    // (a light theme's panels wrote white on white).
+    void FollowLook()const{if(const unsigned look=Design::Palette::Generation();inkLook!=look){inkLook=look;ink=Design::Tone(1);}}
+    ID2D1RenderTarget* RenderTarget()const{FollowLook();return target;}
     // Draws into `t` (a compatible render target: it shares this one's brushes and bitmaps) until restored.
     void Redirect(ID2D1RenderTarget* t){target=t;}
     ID2D1SolidColorBrush* SolidBrush()const{return brush;}
@@ -576,13 +582,13 @@ public:
         for(auto& item:tabFrame.items)if(item.index==i)x=Design::TabStrip::Left()+item.slot-tabFrame.scroll+Design::Space::tabGap;
         const float cy=(Design::TabStrip::top+Design::TabStrip::bottom)/2;return {x-w-Design::Space::tabGap,cy-10,x-Design::Space::tabGap,cy+10};}
     void DrawChip(int group,D2D1_RECT_F r,int focusId,int focus){
-        const auto& g=labels.at(group);FillBox(r,6,Design::HexA(TabGroups::Rgb(g.colour),1.f));
+        const auto& g=labels.at(group);FillBox(r,Design::Radius::Of(6),Design::HexA(TabGroups::Rgb(g.colour),1.f));
         if(!g.name.empty()){IDWriteTextLayout* layout=nullptr;TextMeasure m;const float size=Design::Type::label.size,w=std::ceil(TextWidth(g.name,size,false,true));
             const D2D1_RECT_F slot{r.left+std::max(8.f,(r.right-r.left-w)/2),r.top,r.right-4,r.bottom};
             if(SUCCEEDED(CachedTextLayout(g.name,slot,size,false,true,0,&layout,m))){brush->SetColor(Design::HexA(0x1A1522,1.f));   // dark ink on every group colour
                 target->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);EmojiText::Draw(target,D2D1::Point2F(slot.left,m.originY),layout,brush,D2D1::ColorF(0x1A1522),m.emoji);target->PopAxisAlignedClip();Drop(layout);}}
-        if(group==dropGroup){brush->SetColor(Design::HexA(0xF7F3FC,1.f));StrokeCorners({r.left-2,r.top-2,r.right+2,r.bottom+2},8);}   // the drag lands here
-        if(focus==focusId)FocusRing(r,6);}
+        if(group==dropGroup){brush->SetColor(Design::HexA(0xF7F3FC,1.f));StrokeCorners({r.left-2,r.top-2,r.right+2,r.bottom+2},Design::Radius::Of(8));}   // the drag lands here
+        if(focus==focusId)FocusRing(r,Design::Radius::Of(6));}
     // The multi-selection's mark, and while dragging the ring in the colour of the group the drop joins (none: it leaves).
     void DrawPicked(int i,D2D1_RECT_F r,float radius){
         if(Picked(i)){FillBox(r,radius,Design::HexA(0xC9B6FF,.16f));brush->SetColor(Design::HexA(0xC9B6FF,.9f));StrokeCorners(r,radius);}
@@ -952,7 +958,7 @@ public:
     }
     // Text colour (alpha unused: Text's opacity applies). White everywhere except
     // where a surface sets it around a call (danger text, dark monograms).
-    D2D1_COLOR_F ink=Design::Tone(1);   // the text white of the night ramp (#F1ECF6)
+    mutable unsigned inkLook=0; mutable D2D1_COLOR_F ink=Design::Tone(1);   // the text white of the night ramp (#F1ECF6)
     // Keyboard key caps (menus) use their own variant set; set around the call like `ink`.
     bool keycap=false;
     // Weight 600 (Geist SemiBold) instead of `medium`: set around the call like `ink` (#138 picker header).
@@ -997,7 +1003,7 @@ public:
     }
     // The extensions in the toolbar (host-set): the pinned ones' icons, then the puzzle that opens their menu,
     // 24 DIP buttons 6 apart, just left of History; the address field and Audio / Annotate move left by their width.
-    struct ExtensionButton{std::wstring icon,tip,letter;};
+    struct ExtensionButton{std::wstring icon,tip,letter,badge;std::shared_ptr<const FaviconImage> image;/* drawn by the extension: before `icon` */static constexpr unsigned Own=0xFFFFFFFF;unsigned badgeBack=Own,badgeInk=Own;/* 0xRRGGBB; Own: Fae's */};
     std::vector<ExtensionButton> extensionButtons;bool extensionsButton=false;
     // The tools of the top bar, left to right, 32 DIP each, 4 apart (DESIGN.md « Barre d'outils »): the same list gives
     // their places, their focus order and the room the address (or the single row's tabs) has left.
@@ -1046,8 +1052,22 @@ public:
         const float size=style.iconSize*Motion::PressScale(state.press,motion&&motion->ReducedMotion(),!state.disabled);
         if(id==ExtensionsMenuId){Icon(L"ext",box,size,style.iconOpacity);return;}
         const int k=id-ExtensionButtonBase;if(k<0||k>=(int)extensionButtons.size())return;
-        if(auto* b=FileBitmap(extensionButtons[k].icon)){const float side=size*.9f,x=(box.left+box.right-side)/2,y=(box.top+box.bottom-side)/2;target->DrawBitmap(b,D2D1::RectF(x,y,x+side,y+side),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);return;}
-        Text(extensionButtons[k].letter,box,13,style.iconOpacity,false,true);
+        const auto& e=extensionButtons[k];const float side=size*.9f;
+        if(!DrawSiteImage(e.image,box,1,side)){
+            if(auto* b=FileBitmap(e.icon)){const float x=(box.left+box.right-side)/2,y=(box.top+box.bottom-side)/2;target->DrawBitmap(b,D2D1::RectF(x,y,x+side,y+side),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);}
+            else{const float w=TextWidth(e.letter,13,true);Text(e.letter,{(box.left+box.right-w)/2,box.top,box.right,box.bottom},13,style.iconOpacity,false,true);}}
+        if(!e.badge.empty())DrawBadge(e,box);
+    }
+    // An extension's badge (« FR », « 12 ») on its icon's lower right corner, inside its button. The ink it did not choose
+    // is the one that reads on its colour.
+    void DrawBadge(const ExtensionButton& e,D2D1_RECT_F box){
+        constexpr float size=9,high=12;const float text=std::ceil(TextWidth(e.badge,size,true)),wide=std::min(box.right-box.left,std::max(high,text+6)),right=std::min(box.right,(box.left+box.right)/2+std::max(wide/2,12.f));
+        const unsigned back=e.badgeBack==ExtensionButton::Own?Design::Palette::LavenderInk():e.badgeBack;
+        const bool light=((back>>16&255)*299+(back>>8&255)*587+(back&255)*114)/1000>140;const auto tone=D2D1::ColorF(e.badgeInk==ExtensionButton::Own?light?0x1A1522:0xFFFFFF:e.badgeInk);
+        const D2D1_RECT_F plate{right-wide,box.bottom-high-2,right,box.bottom-2};FillBox(plate,4,D2D1::ColorF(back));
+        const D2D1_RECT_F slot{plate.left+std::max(2.f,(wide-text)/2),plate.top,plate.right,plate.bottom};IDWriteTextLayout* layout=nullptr;TextMeasure m;
+        if(FAILED(CachedTextLayout(e.badge,slot,size,false,true,0,&layout,m)))return;
+        target->PushAxisAlignedClip(plate,D2D1_ANTIALIAS_MODE_ALIASED);EmojiText::Draw(target,D2D1::Point2F(slot.left,m.originY),layout,brush,tone,m.emoji);target->PopAxisAlignedClip();Drop(layout);
     }
     // Fae's icons in the palette's icon ink at `opacity`; folders in the lavender.
     void Icon(const wchar_t* name,D2D1_RECT_F rect,float size=16,float opacity=1){if(opacity<=0)return;
@@ -1091,7 +1111,13 @@ public:
     bool keyboardModality=true;
     // The address field's outline while it has the focus (#5): white 5 % after a
     // click, in the three layouts; reached from the keyboard (Ctrl+L, F6, Tab) it keeps the focus ring's 50 % (WCAG 2.4.7).
-    void AddressRing(D2D1_RECT_F box,float radius){brush->SetColor(Design::Lavender(keyboardModality?1.f:.55f));StrokeCorners(box,radius,1);}
+    void AddressRing(D2D1_RECT_F box,float radius){const long neon=Design::Palette::Current().neon;brush->SetColor(neon>=0?D2D1_COLOR_F(Design::HexA(neon)):D2D1_COLOR_F(Design::Lavender(keyboardModality?1.f:.55f)));StrokeCorners(box,radius,1);}
+    // fae-theme.json « neon »: a 2 DIP line on what is selected (left edge of a row, top of a tab). Absent: nothing.
+    void NeonLine(D2D1_RECT_F r,bool top,float opacity=1){const long neon=Design::Palette::Current().neon;if(neon<0)return;brush->SetColor(Design::HexA(neon,opacity));
+        const float in=std::min(Design::Radius::control,(top?r.right-r.left:r.bottom-r.top)/3);   // between the rounded corners
+        target->FillRectangle(top?D2D1::RectF(r.left+in,r.top,r.right-in,r.top+2):D2D1::RectF(r.left,r.top+in,r.left+2,r.bottom-in),brush);}
+    // Under « neon » the address field also keeps a thin edge at rest.
+    void NeonEdge(D2D1_RECT_F box,float radius){if(Design::Palette::Current().neon<0)return;brush->SetColor(Design::Tone(Design::Surface::line));StrokeCorners(box,radius,1);}
     void FocusRing(D2D1_RECT_F box,float radius){brush->SetColor(Design::FocusInk(keyboardModality));StrokeCorners(box,radius,keyboardModality?2.f:Design::Size::focusStroke);}
     // Back / Forward: ghosts like the other tools; the glyph rides the travel spring, the surface never moves.
     void DrawNavButton(int id,const wchar_t* icon,D2D1_RECT_F box,Design::ButtonState state,Motion::Time now){
@@ -1331,7 +1357,7 @@ public:
             const float cy=(box.top+box.bottom)/2;Icon(L"star",{box.left+8,cy-8,box.left+24,cy+8},16,1);
             const float tw=TextWidth(TR(chrome_bookmarks_add_page),Design::Type::label.size,true,false,Design::Type::label.tracking);
             Text(TR(chrome_bookmarks_add_page),{box.left+30,box.top,box.left+30+tw+2,box.bottom},Design::Type::label.size,Design::Text::secondary+.5f*v.hover,false,true,Design::Type::label.tracking);
-            float x=box.left+30+tw+16;for(const wchar_t* key:{L"Ctrl",L"D"}){const float w=TextWidth(key,14,false,true)+12;FillBox({x,cy-10,x+w,cy+10},4,Design::Tone(Design::Surface::field));keycap=true;Text(key,{x+5,cy-10,x+w,cy+10},14,Design::Text::disabled,true);keycap=false;x+=w+2;}
+            float x=box.left+30+tw+16;for(const wchar_t* key:{L"Ctrl",L"D"}){const float w=TextWidth(key,14,false,true)+12;FillBox({x,cy-10,x+w,cy+10},Design::Radius::Of(4),Design::Tone(Design::Surface::field));keycap=true;Text(key,{x+5,cy-10,x+w,cy+10},14,Design::Text::disabled,true);keycap=false;x+=w+2;}
         }
     }
     // ---- Address field (issue #20) -------------------------------------------------
@@ -1480,7 +1506,7 @@ public:
     // The zoom of the page's site when it has its own (« 125 % »), in the top bar's field before Copy; a click
     // puts the site back to the default zoom (main.cpp ResetSiteZoom). Empty: no pill. Hidden while the address is edited.
     std::wstring zoomText;static constexpr int ZoomPillId=913;
-    struct ZoomPillLayout{static constexpr float radius=4,pad=7,textSize=13,gap=4,plate=0x14/255.f,hoverPlate=0x24/255.f,ink=0xCC/255.f,hoverInk=1;};
+    struct ZoomPillLayout{static constexpr float pad=7,textSize=13,gap=4,plate=0x14/255.f,hoverPlate=0x24/255.f,ink=0xCC/255.f,hoverInk=1; static constexpr Design::Radius::Corner radius{4};};
     void DrawZoomPill(D2D1_RECT_F box,float hover,bool focused){
         using P=ZoomPillLayout;const float h=std::clamp(hover,0.f,1.f),ink=P::ink+(P::hoverInk-P::ink)*h;
         FillBox(box,P::radius,Design::Tone(1, P::plate+(P::hoverPlate-P::plate)*h));
@@ -1489,7 +1515,7 @@ public:
     }
     bool vaultKey=false;int vaultKeyCount=0;static constexpr int VaultKeyId=906;   // not a character id: 'W' is Ctrl+W (close tab)
     static constexpr const char* VaultKeyGlyph="M160,12A84.09,84.09,0,0,0,79.43,119.53L23.51,175.51A12,12,0,0,0,20,184v40a12,12,0,0,0,12,12H72a12,12,0,0,0,12-12V212H96a12,12,0,0,0,12-12V188h12a12,12,0,0,0,8.49-3.51l7.93-7.94A84,84,0,1,0,160,12Zm0,144a59.66,59.66,0,0,1-24.43-5.18,12,12,0,0,0-13.48,2.45L115,164H96a12,12,0,0,0-12,12v12H72a12,12,0,0,0-12,12v12H44V189l58.73-58.73a12,12,0,0,0,2.45-13.48A60,60,0,1,1,160,156Zm36-76a16,16,0,1,1-16-16A16,16,0,0,1,196,80Z";
-    struct VaultPillLayout{static constexpr float lead=2,height=24,radius=4,padLeft=6,padRight=7,icon=14,gap=4,textSize=13,trail=8,requestGap=4,plate=0x14/255.f,hoverPlate=0x24/255.f,ink=0xCC/255.f,hoverInk=1;};
+    struct VaultPillLayout{static constexpr float lead=2,height=24,padLeft=6,padRight=7,icon=14,gap=4,textSize=13,trail=8,requestGap=4,plate=0x14/255.f,hoverPlate=0x24/255.f,ink=0xCC/255.f,hoverInk=1; static constexpr Design::Radius::Corner radius{4};};
     std::wstring VaultKeyCountText()const{return std::to_wstring(std::max(1,vaultKeyCount));}
     // Shown whenever the host says so (VaultKeyVisible), as the key was before #121: also after a leading chip (« Non
     // sécurisé » on a page whose certificate error was accepted, #127 « Local » on a project of this computer), right after
@@ -1621,6 +1647,7 @@ public:
             if(sideChip)glyph={plate.left+SideChip::pad,cy-SideChip::icon/2,plate.left+SideChip::pad+SideChip::icon,cy+SideChip::icon/2};
             if(danger)TintedIcon(address.icon(),glyph,A::chipIcon,DangerColor());else Icon(address.icon(),glyph,A::chipIcon,A::secondary);
             if(danger)ink=DangerColor();
+            if(const long warn=Design::Palette::Current().warning;warn>=0&&address.security==Security::Insecure)ink=Design::HexA(warn);
             if(sideChip)Text(chip,{glyph.right+SideChip::gap,line.top,plate.right,line.bottom},SideChip::font,danger?1.f:SideChip::text,false,false,0);
             else Text(chip,{glyph.right+Design::Space::xs,line.top,plate.right,line.bottom},Design::Type::label.size,danger?1.f:A::secondary,false,true,Design::Type::label.tracking);
             ink=Design::Tone(1, 1);
@@ -1859,7 +1886,7 @@ public:
     bool addressHostOnly=false;float addressFadeSurface=Design::Surface::piece;float addressTextRight=1e9f;   // the drawn address at rest stops here (the column: before Copy)
     // The field's colour under the native EDIT while typing (WM_CTLCOLOREDIT): the top bar's field; the column's and the
     // compact bar's, the piece's own.
-    float EditSurface()const{return !sidebar||contentOnly?Design::FieldSurface():Design::Surface::piece;}
+    float EditSurface()const{return !sidebar||contentOnly?Design::FieldSurface():Design::Palette::Current().neon>=0?Design::Surface::field:Design::Surface::piece;}
     // Address metrics (the toolbar's by default; the column sets the design's: 14 / 12 DIP glyphs, text 28 in).
     float AddressTracking()const{return Design::Type::address.tracking*addressFont/Design::Type::address.size;}   // -0.01 em
     float addressGlyphOpacity=Design::Address::secondary;   // the column's glyphs are the design's #FFFFFF80 (the 50 % bitmap at 1)
@@ -1922,8 +1949,8 @@ public:
         const D2D1_RECT_F surface=shown?*shown:row;const float c=Design::Surface::canvas,base=c+(Design::Surface::tabHover-c)*std::clamp(h,0.f,1.f);
         // The frame's hover, then the piece over it (two colours blended, never a level between them). `plate`: the selection is the sliding object; a pair: its own (PaintSideSplit).
         const float under=pair||(plate&&!member&&i==selected)?c:c+(base-c)*fillFactor,open=pair||member||plate?0.f:emphasis*fillFactor,fill=open>.5f?Design::Surface::piece:under;
-        if(surface.bottom-surface.top>.5f){const float r=std::min(Design::Radius::control,(surface.bottom-surface.top)/2);if(under>c+.0001f)Round(surface,r,under);if(open>0)FillBox(surface,r,Design::Tone(Design::Surface::piece,open));}
-        DrawSideLabel(i,surface);DrawPicked(i,surface,Design::Radius::control);
+        if(surface.bottom-surface.top>.5f){const float r=std::min(Design::Radius::control,(surface.bottom-surface.top)/2);if(under>c+.0001f)Round(surface,r,under);if(open>0){FillBox(surface,r,Design::Tone(Design::Surface::piece,open));NeonLine(surface,false,open);}}
+        DrawSideLabel(i,surface,i==selected&&Design::Palette::Current().neon>=0?4.f:0.f);DrawPicked(i,surface,Design::Radius::control);
         if(shown)target->PushAxisAlignedClip(surface,D2D1_ANTIALIAS_MODE_ALIASED);
         alpha*=content;
         const Sidebar::Box rb{row.left,row.top,row.right,row.bottom};
@@ -1956,7 +1983,7 @@ public:
         else{selTop.Snap(row.top);selBottom.Snap(row.bottom);selLeft.Snap(row.left);selRight.Snap(row.right);}
         selPlateKey=key;
         const D2D1_RECT_F p{selLeft.Value(now),selTop.Value(now),selRight.Value(now),selBottom.Value(now)};
-        if(p.bottom-p.top>.5f&&p.right-p.left>.5f)Round(p,std::min(Design::Radius::control,(p.bottom-p.top)/2),Design::Surface::piece);
+        if(p.bottom-p.top>.5f&&p.right-p.left>.5f){Round(p,std::min(Design::Radius::control,(p.bottom-p.top)/2),Design::Surface::piece);NeonLine(p,false);}
     }
     // A closing row's ghost (the strip's DrawGhost on a row): drawn as it last looked, at full height in its old place,
     // into the shared ghost layer, then composited with the blur (0 -> 4 DIP) and opacity (1 -> 0) of the exit.
@@ -1984,11 +2011,11 @@ public:
     void DrawSideHead(const Sidebar::Layout& L,int i,float dy,int focus){
         if(i>=(int)L.heads.size()||L.heads[i].Empty())return;auto h=R(L.heads[i]);h.top+=dy;h.bottom+=dy;
         const int g=LabelOf(i);if(!g)return;int k=-1;for(int c=0;c<(int)groupChips.size();++c)if(groupChips[c]==g)k=c;const int id=k<0?-1:TabGroupBase+k;
-        if(L.mode!=Sidebar::Mode::Complete){const float cy=(h.top+h.bottom)/2;FillBox({h.left+6,cy-3,h.right-6,cy+3},3,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));if(focus==id)FocusRing(h,6);return;}
+        if(L.mode!=Sidebar::Mode::Complete){const float cy=(h.top+h.bottom)/2;FillBox({h.left+6,cy-3,h.right-6,cy+3},3,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));if(focus==id)FocusRing(h,Design::Radius::Of(6));return;}
         DrawChip(g,{h.left,h.top+2,std::min(h.right,h.left+(labels.at(g).name.empty()?40.f:ChipWidth(g))),h.bottom-2},id,focus);}
     // The row's group colour on its left edge.
-    void DrawSideLabel(int i,D2D1_RECT_F row){if(const unsigned jar=ContainerOf(i);jar&&row.bottom-row.top>14)FillBox({row.right-3,row.top+6,row.right,row.bottom-6},1.5f,Design::HexA(jar,1.f));
-        const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left,row.top+6,row.left+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
+    void DrawSideLabel(int i,D2D1_RECT_F row,float inset=0){if(const unsigned jar=ContainerOf(i);jar&&row.bottom-row.top>14)FillBox({row.right-3,row.top+6,row.right,row.bottom-6},1.5f,Design::HexA(jar,1.f));
+        const int g=LabelOf(i);if(g&&row.bottom-row.top>14)FillBox({row.left+inset,row.top+6,row.left+inset+2,row.bottom-6},1,Design::HexA(TabGroups::Rgb(labels.at(g).colour),1.f));}
     // Vue partagée dans la colonne (Sidebar::Split): each block's shared background
     // #262626 (radius 8) under its rows, the 10 x 1 #545454 line between joined rows. The rows paint over it (DrawSideTab).
     // Frozen look (the retouch): every block is a 1 DIP #262626 outline (no fill, radius 8) around its rows;
@@ -2144,7 +2171,7 @@ public:
             const auto& o=L.tabs[sidebarDrag];const float k=liftGrow.Value(now),cx=(o.left+o.right)/2,cy=sidebarDragY+o.Height()/2;
             D2D1_MATRIX_3X2_F keep;target->GetTransform(&keep);target->SetTransform(D2D1::Matrix3x2F::Scale(k,k,{cx,cy})*keep);
             const D2D1_RECT_F d{o.left,sidebarDragY,o.right,sidebarDragY+o.Height()};
-            Round(d,Design::Radius::control,Design::Surface::hover);Color(1,K::draggedBorder);target->DrawRoundedRectangle(NativeUI::Rounded({d.left+.5f,d.top+.5f,d.right-.5f,d.bottom-.5f},7.5f,7.5f),brush,1);
+            Round(d,Design::Radius::control,Design::Surface::hover);Color(1,K::draggedBorder);target->DrawRoundedRectangle(NativeUI::Rounded({d.left+.5f,d.top+.5f,d.right-.5f,d.bottom-.5f},Design::Radius::Of(7.5f),Design::Radius::Of(7.5f)),brush,1);
             const SB::Box db{d.left,d.top,d.right,d.bottom};DrawFavicon(sidebarDrag,R(SB::FaviconIn(db,L.mode)));
             if(full)Text(titles[sidebarDrag].empty()?std::wstring(TR(tab_new)):titles[sidebarDrag],R(SB::TitleIn(db,false)),Design::Type::label.size,labels,false,false,0);
             target->SetTransform(keep);}
@@ -2213,7 +2240,7 @@ public:
             Icon(L"star",{box.left+8,cy-8,box.left+24,cy+8},16,1);
             const float tw=TextWidth(TR(chrome_bookmarks_add_page),Design::Type::label.size,true,false,Design::Type::label.tracking);
             Text(TR(chrome_bookmarks_add_page),{box.left+30,box.top,std::min(box.right,box.left+30+tw+2),box.bottom},Design::Type::label.size,(Design::Text::secondary+.5f*hv)*labels,false,true,Design::Type::label.tracking);
-            float x=box.left+30+tw+16;for(const wchar_t* key:{L"Ctrl",L"D"}){const float w=TextWidth(key,14,false,true)+12;if(x+w>box.right-4)break;FillBox({x,cy-10,x+w,cy+10},4,Design::Tone(1, .06f*labels));keycap=true;Text(key,{x+5,cy-10,x+w,cy+10},14,Design::Text::disabled*labels,true);keycap=false;x+=w+2;}
+            float x=box.left+30+tw+16;for(const wchar_t* key:{L"Ctrl",L"D"}){const float w=TextWidth(key,14,false,true)+12;if(x+w>box.right-4)break;FillBox({x,cy-10,x+w,cy+10},Design::Radius::Of(4),Design::Tone(1, .06f*labels));keycap=true;Text(key,{x+5,cy-10,x+w,cy+10},14,Design::Text::disabled*labels,true);keycap=false;x+=w+2;}
             return;}
         if(full){const bool live=&L==&side;gridFadeOf=live&&gridFold.active?&L.grid:nullptr;gridFadeFrom=gridFold.freshFrom;gridFadeAlpha=GridFoldIn(now);
             DrawGridView(L.grid,K::tileRest,hover,focus,now,at);gridFadeOf=nullptr;
@@ -2291,7 +2318,8 @@ public:
     }
     void PaintSideAddressAt(const Sidebar::Layout& L,bool editing,int hover,int focus,Motion::Time now,float labels){
         namespace K=Sidebar::Look;const auto box=R(L.address);
-        if(L.addressPlate||editing)Round(box,Design::Radius::control,Design::Surface::piece);
+        if(Design::Palette::Current().neon>=0){Round(box,Design::Radius::field,Design::Surface::field);NeonEdge(box,Design::Radius::field);}
+        else if(L.addressPlate||editing)Round(box,Design::Radius::control,Design::Surface::piece);
         DrawLoading(box);   // the compact bar's field has no background (the retouch)
         if(editing||focus=='L')AddressRing(box,Design::Radius::control);   // #5: 5 % after a click, 50 % from the keyboard
         const auto keepBar=bar,keepEdit=edit;const float k1=addressFont,k2=addressGlyph,k3=addressTextInset,k4=addressSlotInset,k5=addressSlotSize,k7=addressFadeSurface,k9=sideChipInset,k10=addressTextRight;const bool k6=addressHostOnly,k8=sideChip;
@@ -2335,7 +2363,7 @@ public:
     static D2D1_COLOR_F EdgeColor(unsigned c,float a=1){return D2D1::ColorF(((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,a);}
     unsigned EdgeLineColor(bool focused)const{if(!sidebar||sidebarOverlay||side.page.Empty())return 0;if(sidebarEdge==2||focused)return 0x1000000|Sidebar::Resize::drag;if(sidebarEdge==1)return 0x1000000|Sidebar::Resize::hover;return 0;}
     void PaintSideEdge(bool focused){const unsigned c=EdgeLineColor(focused);if(!c||!factory||!target)return;namespace RZ=Sidebar::Resize;const float a=focused?1.f:EdgeAlpha(Motion::Now());if(a<=0)return;
-        const auto& P=side.page;const float x=P.left-RZ::line/2,r=RZ::arc,k=Sidebar::Zone::pageRadius,top=P.top-1,bottom=P.bottom+1;
+        const auto& P=side.page;const float x=P.left-RZ::line/2,k=Sidebar::Zone::pageRadius,r=k+1,top=P.top-1,bottom=P.bottom+1;
         ID2D1PathGeometry* g=nullptr;if(FAILED(factory->CreatePathGeometry(&g))||!g)return;ID2D1GeometrySink* s=nullptr;
         if(SUCCEEDED(g->Open(&s))&&s){s->BeginFigure({P.left+k,top},D2D1_FIGURE_BEGIN_HOLLOW);
             s->AddArc(D2D1::ArcSegment({x,P.top+k},D2D1::SizeF(r,r),0,D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
@@ -2497,7 +2525,8 @@ public:
         if(hover>0&&open<1)FillBox(r,std::min(Design::Radius::field,(r.right-r.left)/2),Design::Tone(Design::Surface::tabHover,hover));
         if(open<=0)return;
         brush->SetColor(Design::Tone(Design::Surface::piece,open));
-        if(Design::TabStrip::Attached())FillOpenTab(r,Design::Vertical::rowBottom);else FillCorners(r,std::min(Design::Radius::field,(r.right-r.left)/2));}
+        if(Design::TabStrip::Attached())FillOpenTab(r,Design::Vertical::rowBottom);else FillCorners(r,std::min(Design::Radius::field,(r.right-r.left)/2));
+        NeonLine(r,true,open);}
     // A pinned tab is a tile with its own plate and edge (both strips and the column): the site's icon, larger; the open
     // one is the piece, ringed in the accent. The corners are the theme's (radius 0: square).
     void DrawPinTile(int n,D2D1_RECT_F r,float hover,float emphasis,float opacity){
@@ -2561,7 +2590,7 @@ public:
             const float dim=SleepDim(n,selected,emphasis),selectedness=Motion::Clamp(emphasis),titleRest=Motion::TabSleep::Title(Design::Text::label,dim);
             if(keyed){auto& snap=tabSnapshots[item.key];if(n<(int)titles.size())snap.title=titles[n];snap.favicon=n<(int)favicons.size()?favicons[n]:nullptr;snap.hover=hoverFill;snap.open=open;snap.selected=n==selected;}
             if(focus==TabBase+n)FocusRing(tab,radius);
-            if(const unsigned jar=ContainerOf(n);jar&&tab.right-tab.left>20)FillBox({tab.left+10,tab.top,tab.right-10,tab.top+3},1.5f,Design::HexA(jar,1.f));   // the container's line on top
+            if(const unsigned jar=ContainerOf(n);jar&&tab.right-tab.left>20){const float y=tab.top+(n==selected&&Design::Palette::Current().neon>=0?2.f:0.f);FillBox({tab.left+10,y,tab.right-10,y+3},1.5f,Design::HexA(jar,1.f));}   // the container's line on top
             if(partial)target->PushAxisAlignedClip(tab,D2D1_ANTIALIAS_MODE_ALIASED);
             const float a=item.opacity;
             // Narrow selected tab: the close glyph cross-fades in over the favicon it replaces.
@@ -2578,7 +2607,7 @@ public:
             const float titleVeil=strip.Titled(n)&&strip.HasClose(n)&&closable&&!fixedClose?std::min(1.f,closeShown):0.f;
             if(keyed)tabSnapshots[item.key].veil=titleVeil;
             if(titleVeil>0)TitleVeil(close,title.right,surfaceColor,titleVeil);
-            if(closable&&closeShown>0){const auto cv=motion?motion->Visual(CloseBase+n,now):Motion::InteractionVisual{hover==CloseBase+n?1.f:0.f,0};const float press=cv.press;if(cv.hover>0)FillBox({close.left,close.top,close.right,close.bottom},8,Design::Tone(Design::Surface::hover,cv.hover));Icon(L"tab-close",{close.left,close.top,close.right,close.bottom},Design::Size::icon*Motion::PressScale(press,motion&&motion->ReducedMotion()),closeShown*a);}
+            if(closable&&closeShown>0){const auto cv=motion?motion->Visual(CloseBase+n,now):Motion::InteractionVisual{hover==CloseBase+n?1.f:0.f,0};const float press=cv.press;if(cv.hover>0)FillBox({close.left,close.top,close.right,close.bottom},Design::Radius::Of(8),Design::Tone(Design::Surface::hover,cv.hover));Icon(L"tab-close",{close.left,close.top,close.right,close.bottom},Design::Size::icon*Motion::PressScale(press,motion&&motion->ReducedMotion()),closeShown*a);}
             if(closable&&focus==CloseBase+n)FocusRing({close.left,close.top,close.right,close.bottom},Design::Radius::inset);
             if(partial)target->PopAxisAlignedClip();
             target->PopAxisAlignedClip();
@@ -2602,7 +2631,7 @@ public:
     // Smoke diagnostics: why AssetsReady() is false (bitmap count, keys that failed to load, font families).
     std::wstring AssetsReport(){std::wstring s=L"bitmaps="+std::to_wstring(bitmaps.size())+L" fonts="+std::to_wstring(fonts?fonts->GetFontFamilyCount():0)+L" missing=";for(auto& b:bitmaps)if(!b.second)s+=b.first+L";";return s;}
     // `dirty`: client DIP.
-    void Paint(const std::vector<std::wstring>& titles,int selected,const std::wstring& uri,bool editing,int hover,int focus,const D2D1_RECT_F* dirty=nullptr,Motion::Time now=Motion::Now()){(void)uri;/* the field reads `address`, set by the host */if(!target||!brush)return;++textPass;Build((int)titles.size(),selected,&titles,now);target->BeginDraw();target->PushAxisAlignedClip(dirty?*dirty:D2D1::RectF(0,0,ClientWidth(),height),D2D1_ANTIALIAS_MODE_ALIASED);target->Clear(Design::Tone(Design::Surface::canvas));if(!contentOnly&&!sidebar&&!floating&&!themeFrameImage.empty())DrawThemeArt();
+    void Paint(const std::vector<std::wstring>& titles,int selected,const std::wstring& uri,bool editing,int hover,int focus,const D2D1_RECT_F* dirty=nullptr,Motion::Time now=Motion::Now()){(void)uri;/* the field reads `address`, set by the host */if(!target||!brush)return;FollowLook();++textPass;Build((int)titles.size(),selected,&titles,now);target->BeginDraw();target->PushAxisAlignedClip(dirty?*dirty:D2D1::RectF(0,0,ClientWidth(),height),D2D1_ANTIALIAS_MODE_ALIASED);target->Clear(Design::Tone(Design::Surface::canvas));if(!contentOnly&&!sidebar&&!floating&&!themeFrameImage.empty())DrawThemeArt();
         if(!contentOnly){if(floating){DrawSplit();DrawChatFrame();if(panelLive)DrawPanel(titles,selected,editing,hover,focus,dirty,now);}
             else if(sidebar){DrawGlidePieces(glideUnder);if(liveSide.empty())PaintSidebar(titles,selected,editing,hover,focus,now);else InGlidePieces(liveSide,[&]{PaintSidebar(titles,selected,editing,hover,focus,now);});DrawGlidePieces(glideOver);DrawGlideButtons(hover,focus,now);}
             else{ID2D1Layer* live=nullptr;if((liveAlpha<1||liveClip>=0)&&SUCCEEDED(target->CreateLayer(nullptr,&live)))target->PushLayer(D2D1::LayerParameters(liveClip>=0?D2D1::RectF(0,0,ClientWidth(),liveClip):D2D1::InfiniteRect(),nullptr,D2D1_ANTIALIAS_MODE_ALIASED,D2D1::IdentityMatrix(),std::clamp(liveAlpha,0.f,1.f)),live);
@@ -2757,7 +2786,7 @@ public:
     }
     // « side-toolbar »: the field, then the buttons BuildToolbarRow placed.
     void PaintToolbarRow(bool editing,int hover,int focus,Motion::Time now){
-        Round(bar,Design::Radius::field,Design::Surface::piece);DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
+        Round(bar,Design::Radius::field,Design::Surface::piece);NeonEdge(bar,Design::Radius::field);DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
         if(!editing)DrawAddress(editing,hover=='I');
         for(size_t i=barFirst;i<barLast&&i<regions.size();++i)DrawBarRegion(regions[i].id,regions[i].rect,hover,focus,now);
         if(editing)DrawAddress(editing,hover=='I');
@@ -2766,7 +2795,7 @@ public:
         // Classic: the address and the bookmarks are one piece with the open tab (a Chrome theme's picture shows a little through it).
         if(Design::BarSurface()!=Design::Surface::canvas){brush->SetColor(Design::Tone(Design::BarSurface(),themeFrameImage.empty()||!lowerEdge?1.f:.92f));
             FillPiece(width-Design::Piece::left,lowerEdge?ContentTop():Design::Vertical::ContentTop(bandShown),!lowerEdge);}
-        Round(bar,Design::Radius::field,Design::FieldSurface());DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
+        Round(bar,Design::Radius::field,Design::FieldSurface());NeonEdge(bar,Design::Radius::field);DrawLoading(bar);if(focus=='L')AddressRing(bar,Design::Radius::field);
         if(!editing)DrawAddress(editing,hover=='I');   // under the key, the zoom and Copy
         // Skip controls wholly outside the dirty rectangle (4 DIP margin covers focus rings).
         auto visible=[&](D2D1_RECT_F b){return !dirty||(b.right+4>dirty->left&&b.left-4<dirty->right&&b.bottom+4>dirty->top&&b.top-4<dirty->bottom);};

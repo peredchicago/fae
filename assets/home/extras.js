@@ -27,8 +27,26 @@ T => {
   addEventListener("keydown", e => { if (e.key === "Escape" && open) { e.preventDefault(); show(false); cog.focus(); } }, true);
   document.body.append(root);
 
+  // The slab keeps to the right of what the page centres (search field, clock, dock). No room there: a strip under it,
+  // whose height the page leaves free (--fx-reserve: extras.css for « Calme », layout() for the ASCII drawing).
+  const SLAB = 288 + 24 + 16, SHEET = 420;
+  let reserve = 0;
+  const place = () => {
+    const centre = [...document.querySelectorAll(".recherche,.search,.clock,.dock")], some = widgets.childElementCount > 0;
+    const strip = some && centre.length > 0 && innerWidth / 2 + Math.max(...centre.map(e => e.offsetWidth)) / 2 > innerWidth - SLAB - (open ? SHEET : 0);
+    const page = document.documentElement;
+    root.classList.toggle("fx-strip", strip); page.classList.toggle("fx-has-slab", some && !strip);
+    const height = strip && widgets.offsetHeight ? widgets.offsetHeight + 16 : 0;
+    if (height === reserve) return;
+    reserve = height; page.classList.toggle("fx-has-strip", height > 0); page.style.setProperty("--fx-reserve", height + "px");
+    dispatchEvent(new Event("resize"));   // the drawing lays itself out again
+  };
+  addEventListener("resize", place);
+  const sized = new ResizeObserver(place);
+  for (const e of document.querySelectorAll(".recherche,.search,.clock,.dock")) sized.observe(e);
+
   const show = (on, keyboard, target) => {
-    open = on; panel.hidden = !on; root.classList.toggle("fx-open", on); cog.setAttribute("aria-expanded", on);
+    open = on; panel.hidden = !on; root.classList.toggle("fx-open", on); cog.setAttribute("aria-expanded", on); place();
     if (!on) return;
     panel.classList.toggle("fx-instant", !!keyboard || !!(S && S.reduce));
     drawPanel(); const f = (target && panel.querySelector(target)) || panel.querySelector("#fx-close"); if (f) f.focus();
@@ -71,7 +89,7 @@ T => {
       S.pomodoro && clockCell("pomo", [W.work, W.short, W.long][S.phase], Math.min(S.done + (S.phase === 0 ? 1 : 0), S.cycles) + " / " + S.cycles,
         S.pomo, [S.work, S.short, S.long][S.phase] * 1000, false)
     ].filter(Boolean));
-    document.documentElement.classList.toggle("fx-has-slab", widgets.childElementCount > 0);
+    place();
     if (keep) { const cellId = keep.split(":")[0]; const b = widgets.querySelector('[data-id="' + keep + '"]') || widgets.querySelector("#fx-" + cellId + " button"); if (b) b.focus(); }
   };
 

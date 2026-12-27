@@ -6,7 +6,7 @@
 //    icon; shown again it loads again, at its scroll position, with its Back / Forward and its sessionStorage.
 //  - Unloaded, the tab left longest ago first: past MemoryPlan::live tabs; past a memory budget; when Windows says memory
 //    is low (every preset). The tab left last always stays, and none goes before its grace has passed.
-//  - Never unloaded: a tab in use (TabInUse), pinned, in fullscreen, still starting, the sandbox. A page holding typed
+//  - Never unloaded: a tab in use (TabInUse), pinned, « Ne pas décharger » (Tab::keepLoaded), in fullscreen, still starting, the sandbox. A page holding typed
 //    text only sleeps, as one its address alone does not bring back (TabCannotReload); one that would ask « leave this
 //    page? » (an upload, an unsaved document) or holds a call, is left alone.
 // Logs name tabs by serial, never by address. The « PLUME » of the log lines is what the benches read.
@@ -46,7 +46,7 @@ bool TabInUse(const std::shared_ptr<Tab>& t){
 }
 // Why a tab out of sight keeps its WebView. (Asleep with plumeAsleep 1, its page was asked: it can go.)
 bool TabKept(const std::shared_ptr<Tab>& t,const std::shared_ptr<Tab>& active){
-    if(!t||t==active||t->closed||t->unloaded||t->shown||!t->controller.p||!t->view.p||t->pinned)return true;
+    if(!t||t==active||t->closed||t->unloaded||t->shown||!t->controller.p||!t->view.p||t->pinned||t->keepLoaded)return true;
     if((t->sleeping&&t->plumeAsleep!=1)||t->popupSetup||t->sandbox||t->sandboxPending||t->pageFullscreen||t->navigationHeld||t->hang.probing||t->hang.reloading)return true;
     return TabInUse(t);
 }
@@ -181,11 +181,11 @@ void TabDropEngine(const std::shared_ptr<Tab>& t){
     // What a closed tab gives back (its dialogs, find bar, forms world), without leaving the strip.
     ElementsTabClosed(t);FormsTabClosed(t);
     ++t->engineGen;t->unloaded=true;t->sleeping=false;t->plumeAsleep=0;t->plumeChecking=false;t->askAt=t->postNav=t->quietAt=0;t->fromPost=t->pip=t->sharing=t->leaveAsking=false;
-    if(!KeepControllerForDownloads(t))t->controller->Close();
+    if(t->controller.p&&!KeepControllerForDownloads(t))t->controller->Close();
     t->controller.set(nullptr);t->view.set(nullptr);t->faviconView.set(nullptr);
     // Engine-side state of the old page: the next WebView starts clean on the tab's real address.
     t->revealed=false;t->contentId=t->drawingId=0;t->placedVisible=-1;t->placed={};t->host=nullptr;t->frozen=false;t->navInFlight=0;t->status.clear();
-    t->loading.Clear();t->scroll={};t->errorPage={};t->https={};t->crash={};t->hang={};t->audio={};t->audioScript.clear();
+    t->navigationHeld=false;t->loading.Clear();t->scroll={};t->errorPage={};t->https={};t->crash={};t->hang={};t->audio={};t->audioScript.clear();
     t->favicon.closed=false;
 }
 void TabUnload(const std::shared_ptr<Tab>& t){
@@ -223,8 +223,49 @@ bool TabEngineFailed(const std::shared_ptr<Tab>& t,HRESULT hr){
     namespace CT=NativeChrome::ContextToast;CT::Spec s;s.automationId=L"TabEngineToast";s.icon=CT::Icon::Error;s.message=TR(tab_not_started);s.detail=TR(tab_not_started_detail);s.action=TR(tab_not_started_retry);s.durationMs=0;s.wrap=true;
     contextToast.Show(s,PageScreenRect(),[weak=std::weak_ptr<Tab>(t)](bool acted){auto tab=weak.lock();if(!acted||!tab)return;tab->engineFails=0;tab->engineRetryAt=0;PlumeRevive(tab);});return true;
 }
+// ---- A tab on screen always gets its page ---------------------------------------------------------------------------
+// Three ways it stayed empty for good, or on its picture, which looks like a frozen Fae: the engine never answered the
+// tab's start; its first load was stopped, so nothing ever showed it; and « Actualiser » had nothing to act on (no WebView)
+// or loaded about:blank again (the only document of a WebView whose first page never came).
+constexpr UINT TabWatchMs=10*1000,StoppedMs=300;
+constexpr ULONGLONG TabStartingMs=1500;   // « Actualiser » pressed again meanwhile: the start under way goes on
+// The tab starts over with a new WebView, on its own address, scroll position and sessionStorage.
+void TabRestart(const std::shared_ptr<Tab>& t){
+    const auto scroll=t->duplicateScroll;const bool shown=t->revealed;TabDropEngine(t);if(!shown)t->duplicateScroll=scroll;
+    t->engineRetryAt=0;t->engineFails=0;t->hiddenAt=GetTickCount64();PlumeRevive(t);
+}
+// Every start is looked at once (StartTabEngine). A site that is only slow is left alone: its bar goes on.
+void TabWatch(const std::shared_ptr<Tab>& t){
+    DeferAfter(TabWatchMs,[weak=EngineTab(t)]{
+        auto tab=weak.lock();if(!tab||tab->closed||halted||tab->unloaded||tab->revealed||tab->popupSetup)return;
+        if(tab->navInFlight){if(tab->snapshot){tab->snapshot.reset();if(window)InvalidateRect(window,nullptr,FALSE);}return;}   // an old picture that answers nothing looks frozen
+        if(tab->navigationHeld&&(adBlockHold||InPrivateJar(tab))){TabWatch(tab);return;}   // waits for the blocker, on purpose
+        Log(L"PLUME tab "+std::to_wstring(tab->serial)+(tab->controller.p?L" has no page: started again":L" got no answer: started again"));
+        TabDropEngine(tab);if(!tab->revivedAt)tab->revivedAt=GetTickCount64();TabEngineFailed(tab,HRESULT_FROM_WIN32(ERROR_TIMEOUT));});
+}
+// The first load of the tab was stopped: it shows as it is, an empty page at its address, not the picture of the old one.
+void TabLoadStopped(const std::shared_ptr<Tab>& t){
+    if(t->revealed||t->home||t->popupSetup)return;
+    DeferAfter(StoppedMs,[weak=EngineTab(t)]{   // not when another load replaced it (https:// instead of http://)
+        auto tab=weak.lock();if(!tab||tab->closed||halted||tab->revealed||tab->navInFlight||tab->navigationHeld)return;
+        tab->revealed=true;Log(L"NAVIGATION first load stopped: empty page shown");ApplyPages();if(tab==Active())Update();});
+}
+// « Actualiser » for a tab without a page. false: it has one, the engine reloads it.
+bool TabReloadEmpty(const std::shared_ptr<Tab>& t){
+    if(!t||t->closed||halted||t->settingsPage||t->popupSetup||t->sandbox||WorkspaceParked())return false;
+    if(!t->view.p||(t->revivedAt&&!t->revealed&&!t->navInFlight)){if(t->unloaded||GetTickCount64()-t->startedAt>=TabStartingMs)TabRestart(t);return true;}
+    if(t->home||t->loading.IsLoading()||!t->https.shown.empty()||OwnDocumentUri(t->uri))return false;
+    // Our error page is a document of its own: reloading it only drew it again, and a tab that came back without a network
+    // (after sleep) stayed on it however often Refresh was pressed. The address is asked again, as its « Réessayer » does.
+    if(CrashPageOn(t)){CrashPageReload(t);return true;}
+    if(!t->errorPage.shown.empty()){Log(L"ERROR PAGE refresh: address asked again");Navigate(t,t->uri);return true;}
+    LPWSTR s=nullptr;const bool empty=SUCCEEDED(t->view->get_Source(&s))&&s&&std::wstring(s)==L"about:blank";CoTaskMemFree(s);
+    if(empty)Navigate(t,t->uri);return empty;
+}
 #ifndef BROWSER_CHANNEL_RELEASE
 // Tests: the next n tabs that come back do not start (BROWSER_TEST_CONTROLLER_FAILS).
+// ... whose answer never comes (BROWSER_TEST_CONTROLLER_LOST).
+bool TestControllerLost(const std::shared_ptr<Tab>& t){static long left=TabTestNumber(L"BROWSER_TEST_CONTROLLER_LOST");return t->revivedAt&&left>0&&left--;}
 bool TestControllerFails(const std::shared_ptr<Tab>& t){static long left=TabTestNumber(L"BROWSER_TEST_CONTROLLER_FAILS");return t->revivedAt&&left>0&&left--;}
 #endif
 // Its first navigation is about to start: the page finds its sessionStorage, once (the script leaves with that page; it
@@ -232,11 +273,11 @@ bool TestControllerFails(const std::shared_ptr<Tab>& t){static long left=TabTest
 void TabSessionBack(const std::shared_ptr<Tab>& t){
     if(t->sessionLiteral.empty()||!t->view.p)return;
     const std::wstring script=L"(()=>{try{if(window!==top||sessionStorage.length)return;const [o,list]=JSON.parse("+t->sessionLiteral+L".slice(1));if(location.origin!==o)return;for(const [k,v] of list)sessionStorage.setItem(k,v)}catch(_){}})()";
-    t->sessionLiteral.clear();std::weak_ptr<Tab> weak=t;
+    std::weak_ptr<Tab> weak=t;   // the literal stays until a page took it (TabSessionDone): the first load may be stopped, or start again
     auto added=Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>([weak](HRESULT hr,LPCWSTR id)->HRESULT{auto tab=weak.lock();if(tab&&SUCCEEDED(hr)&&id)tab->sessionScript=id;return S_OK;});
     if(FAILED(t->view->AddScriptToExecuteOnDocumentCreated(script.c_str(),added)))Log(L"PLUME session script not added");added->Release();
 }
-void TabSessionDone(const std::shared_ptr<Tab>& t){if(t->sessionScript.empty())return;if(t->view.p)t->view->RemoveScriptToExecuteOnDocumentCreated(t->sessionScript.c_str());t->sessionScript.clear();}
+void TabSessionDone(const std::shared_ptr<Tab>& t){if(t->sessionScript.empty())return;if(t->view.p)t->view->RemoveScriptToExecuteOnDocumentCreated(t->sessionScript.c_str());t->sessionScript.clear();t->sessionLiteral.clear();}
 // Back (or Forward) past what the engine holds: the tab starts again on that address. false: nothing there.
 bool TabTravel(const std::shared_ptr<Tab>& t,bool back){
     if(!t||t->closed||!t->view.p||halted)return false;

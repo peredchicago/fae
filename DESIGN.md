@@ -44,7 +44,7 @@ Tout se peint dans un `Chrome&`, en DIP. La surface garde ses clics, son focus e
 | Menu | `ContextMenu::Command`, `With(ligne, icône)`, `Section`, `Separator`, `Cell(id, nom, icône, colonnes, haute)` ; `Item::shape` : `Row`, `Cell`, `Side`, `Tile`, `Button`, `Media`, `Step` ; ouvrir avec `contextMenu.Track` | `context-menu.h` |
 | Bulle | `chromeTip.Hover(TipContent(texte), cible, …)` ; `Content::picture` ajoute une image | `tooltip.h` |
 | Dialogue | la spécification de `modal.h` ; à la main : `DialogKit::Kit` (`Button`, `Switch`, `Fill`, `DrawGlyph`), `DialogKit::Hollow()`, `Rule()`, `Focus()` | `modal.h` |
-| Page de Fae dans un onglet (erreur, plantage) | `ErrorPages::Head(titre, Extras, mono)` : polices, couleurs du thème en variables CSS, politique de contenu stricte | `error-pages.h` |
+| Page de Fae dans un onglet (erreur, plantage) | `ErrorPages::Head(titre, Extras, mono)` : polices, couleurs et rayons du thème en variables CSS, politique de contenu stricte | `error-pages.h` |
 | Fenêtre flottante | `PopupKit::CreatePopup` ou `NativeUI::ConfigurePopup(h, NativeUI::nativeCornerRadius)` | `tooltip.h`, `native-ui.h` |
 | Feuille ou petit panneau de la barre | une `Sheet::Page` (dessin et zones cliquables dans `Body`), ouverte par une `Sheet::Door` ; `Width()` non nul : petit panneau accroché à droite | `sheet.h` |
 | Panneau accroché sous la barre (ombre, coins de 12) | `NativeUI::Attached::Set(fenêtre)` ; pour un menu, `contextMenu.attach = true` avant `Track` | `attached.h` |
@@ -71,6 +71,22 @@ Tout se peint dans un `Chrome&`, en DIP. La surface garde ses clics, son focus e
 | Danger / fermer la fenêtre | `Danger` | `#FF968A` / `#C42B1C` |
 
 Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lavande, Minuit, Encre. Réglage `color-theme`, **Réglages › Apparence › Couleur**. Une fenêtre privée est toujours bleue (`Palette::privateTheme`).
+
+### Ce que la personne règle (`fae-theme.json`, thème Chrome)
+
+`src/chrome-theme.h` lit, `ApplyLook` (`extensions.h`) pose. Toutes les clés sont dans `assets/fae-theme.example.json` ; absentes, rien ne change au pixel. Une clé inconnue ou une valeur inutilisable est laissée de côté et nommée dans le journal, le reste s'applique ; un fichier illisible garde l'apparence d'avant. Une fenêtre privée n'en suit rien.
+
+**Couleurs facultatives.** `line` et `selected` épinglent un niveau de la rampe. `neon` (l'onglet ouvert, l'adresse, l'accueil ASCII), `success`, `warning`, `info` et `danger` sont des encres d'état.
+
+**Arrondis.** Quatre rayons, et aucun autre : `Radius::control` (10), `field` (14), `panel` (12), `popup` (12).
+
+- Un rayon plus petit que son contrôle s'écrit `Radius::Of(n)` (`Radius::Corner{n}` pour une constante) : sa valeur de dessin, à l'échelle de `control`. Une page web de Fae prend `Radius::Css()` : `--rc`, `--rf`, `--rp`.
+- **Rond par nature, donc rond quel que soit le thème** : ce dont le cercle est le sens. Avatar et pastille de profil ou de conteneur, point d'état, bouton de lecture, roue d'attente, bout d'un trait ou d'une barre de progression. Leur rayon s'écrit en nombre, la moitié du côté.
+- **Un contrôle n'est pas rond par nature** : interrupteur, curseur, case, étiquette et compteur suivent `control`, et deviennent carrés à 0.
+- Un rayon ne dépasse jamais la moitié de la forme (`Radius::Cap`, `CornerBox`).
+- **La fenêtre, les popups et ceux des extensions** sont coupés par Windows, qui n'a que trois coins : carré (`popup` à 0), 4 (moins de 6), 8 (6 et plus). `NativeUI::WindowCorner()` choisit ; aucun nombre exact n'est possible sans perdre l'ombre et le bord de Windows. Sous Windows 10, une fenêtre reste carrée.
+
+**Onglets en veille.** Des marques qui s'ajoutent (`src/sleep-look.h`) : atténué, grisé, barré ; « Normal » seul. Atténué et grisé sont deux forces du même effet : ensemble, la plus forte.
 
 ### Mesures
 
@@ -109,11 +125,11 @@ Constante `kUiDirection`, réglée dans **Réglages › Apparence › Dispositio
 |---|---|---|
 | Rangée d'onglets | `chrome.h`, `tab-title.h` | L'ouvert descend dans la pièce ; les autres sans fond. × au survol. Un onglet qui joue garde son haut-parleur. Bulle : titre, site et vraie image de la page |
 | Menu principal | `main-menu.h` | Sous le logo : en ce moment (sons, téléchargements), cette page, six portes, profils, outils |
-| Barre d'outils | `chrome.h` | Les icônes d'extensions épinglées se réordonnent au glisser-déposer (ou par leur menu : gauche, droite) ; Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; le téléchargement en cours montre son pourcentage |
+| Barre d'outils | `chrome.h` | Les icônes d'extensions épinglées se réordonnent au glisser-déposer (ou par leur menu : gauche, droite) ; Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; une extension y met son icône, sa pastille (9, coin bas droit de l'icône, lavande sans couleur choisie) et son titre, pour l'onglet affiché (`extension-icons.h`) ; le téléchargement en cours montre son pourcentage |
 | Champ d'adresse | `chrome.h`, `address-popup.h` | Creusé dans la pièce, centré ; suggestions accrochées au pied de la barre, un trait entre pages et recherches |
 | Vue partagée | `split-view.h`, `chrome.h` | 8 entre deux pages ; au-dessus de chacune un bandeau de 32 : icône, site, « remettre en onglet » au survol, croix. Celui de la page active est au ton « choisi ». Rien en plein écran ni en Mode Focus : les cadres au survol (`split-frames.h`) y prennent le relais |
 | Groupes d’onglets | `tab-groups.h`, `groups-integration.h` | Une pastille de la couleur du groupe (encre sombre) avant son premier onglet, un filet de 2 sous chacun ; sur le côté, à gauche de la ligne. Huit couleurs, ni beige ni jaune pâle |
-| Conteneurs | `containers.h`, `containers-integration.h` | Un filet de 3 de sa couleur en haut de l’onglet ; sur le côté, au bord droit de la ligne. Cookies et stockage à part |
+| Conteneurs | `containers.h`, `containers-integration.h` | Un filet de 3 de sa couleur en haut de l’onglet ; sur le côté, au bord droit de la ligne. Cookies et stockage à part ; les extensions du profil y sont, avec leurs données à part (`container-extensions.h`) |
 | Barre de favoris | `bookmarks-bar.h` | Geist 13 ; vraie icône de dossier ; tous là, l'icône seule quand la place manque |
 | Menus | `context-menu.h` | Lignes de 34, icône de 18, raccourci en petit texte ; positions de vue partagée en tuiles ; un dossier de favoris est une liste avec sous-menus, ou des tuiles (Réglages › Favoris) |
 | Étoile | `bookmark-popover.h` | L'image de la page, le nom, l'adresse, le dossier, Retirer et Terminé |
