@@ -177,7 +177,8 @@ def everywhere(fae, pages, want, what):
 
 def step_containers():
     folder = seed([('page-own', 0), ('page-one', 1), ('page-two', 2)]); hits.clear()
-    fae = start(); time.sleep(2); (folder / 'fae-known.txt').unlink(missing_ok=True); fae.shortcut(3011); one = until(lambda: find(fae, 'page-one')); fae.shortcut(3010); own = find(fae, 'page-own')
+    fae = start(); fae.shortcut(3011); one = until(lambda: find(fae, 'page-one')); fae.shortcut(3010); own = find(fae, 'page-own')
+    known = folder / 'fae-known.txt'; time.sleep(8); print('known before the install:', known.exists() and known.read_text(), flush=True); known.unlink(missing_ok=True)   # new to the profile: taken off once Fae's own mark, 5 s after the start, is written
     check('fae-worker.js' in (folder / 'manifest.json').read_text(), 'its worker is wrapped')
     step(f'add {folder}', 10); check(welcomes() == ['/welcome-install'], f'one welcome page, the profile\'s own: {welcomes()}')
     fae.shortcut(3010); everywhere(fae, [own, one], '1', 'added: the profile and the open container'); data = [born(fae, own), born(fae, one)]; check(data[0] and data[1] and data[0] != data[1], f'each its own data: {data}')

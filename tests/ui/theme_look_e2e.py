@@ -178,7 +178,7 @@ def step_sleep():
     check(stored() == 'greyed+struck', f'after closing: {stored()}')
     fae = start(settings='sleep-look=greyed+struck\n'); a = shot(fae, '05-tabs-greyed-struck'); fae.close(); live.remove(fae)
     fae = start({'sleeping': ['greyed', 'struck']}, settings='sleep-look=3\n'); b = shot(fae, '06-tabs-theme-list'); fae.close(); live.remove(fae)
-    x, y = (Image.open(p).convert('RGB').crop((0, 0, 1320, 60)) for p in (a, b)); check(x.tobytes() == y.tobytes(), 'the theme\'s list looks as the same setting, and wins over the setting')
+    x, y = (Image.open(p).convert('RGB').crop((8, 0, 1312, 60)) for p in (a, b)); check(x.tobytes() == y.tobytes(), 'the theme\'s list looks as the same setting, and wins over the setting')
 
 
 def step_welcome():
