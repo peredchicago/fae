@@ -96,6 +96,7 @@ Onboarding::Reason OnboardingReason(const wchar_t* args) {
 // After SelectProfile and the fonts, before the browser window. Returns when the person is done.
 void RunOnboarding(Onboarding::Reason reason) {
     if (reason == Onboarding::Reason::None || !profilesEnabled || privateWindow || smoke) return;
+    OnboardingCorners();
     Log(std::wstring(L"ONBOARDING shown (") + (reason == Onboarding::Reason::FirstRun ? L"first run" : L"requested") + L")");
     OB::Options o; o.annotation = false; o.reduced = ReducedMotionPreferred();
     const Profiles::Profile current = CurrentProfile() ? *CurrentProfile() : DefaultProfileLook();

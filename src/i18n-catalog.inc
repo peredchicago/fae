@@ -2871,6 +2871,7 @@ I18N(theme_applied, L"Thème « {0} » appliqué", L"Theme “{0}” applied")
 I18N(theme_undo, L"Annuler", L"Undo")
 I18N(theme_reset_done, L"Nuit violette est de retour", L"Violet Night is back")
 I18N(theme_file_error, L"fae-theme.json n’est pas lisible : {0}", L"fae-theme.json can’t be read: {0}")
+I18N(theme_file_partly, L"Personnalisation appliquée, sauf : {0}", L"Personalisation applied, except: {0}")
 I18N(theme_file_applied, L"Personnalisation appliquée", L"Personalisation applied")
 // Fae's own updates (src/self-update-host.h).
 I18N(fae_updates_auto, L"Mettre Fae à jour automatiquement", L"Update Fae automatically")

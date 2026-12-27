@@ -456,7 +456,7 @@ void ApplyLook(){
     namespace Dz=NativeChrome::Design;
     const float before[]={Dz::Radius::control,Dz::Radius::field,Dz::Radius::panel,Dz::Radius::popup};
     const auto look=ChromeTheme::Build(themeActive?&activeTheme:nullptr,userLookActive?&userLook:nullptr,AverageImage);
-    Dz::Palette::Current()=look.live;chrome.themeFrameImage=look.frameImage;
+    Dz::Palette::Current()=look.live;++Dz::Palette::Generation();Dz::Danger::Set(look.live.danger);chrome.themeFrameImage=look.frameImage;
     Dz::Radius::control=look.radius[0];Dz::Radius::field=look.radius[1];Dz::Radius::panel=look.radius[2];Dz::Radius::popup=look.radius[3];Dz::Size::PinSize(look.pinned);NativeChrome::Motion::TabSleep::lookTheme=look.sleeping;
     if(Dz::FontFamily()!=look.fontFamily||Dz::FontScale()!=look.fontScale){Dz::FontFamily()=look.fontFamily;Dz::FontScale()=look.fontScale;++Dz::FontGeneration();}
     if(look.live.peach>=0){Dz::Accent::Set((unsigned long)look.live.peach);Dz::Accent::SetInk((unsigned long)look.live.peach);lookAccent=true;}
@@ -488,8 +488,16 @@ bool ReadUserLook(bool announce){
     const ULONGLONG stamp=FileStamp(UserLookFile());if(stamp==userLookStamp)return false;userLookStamp=stamp;
     if(!stamp){if(!userLookActive)return false;userLookActive=false;userLook={};Log(L"THEME personalisation file removed");return true;}
     std::string text,error;ChromeTheme::User u;
-    if(!EP::ReadFile(UserLookFile(),text,1u<<20)||!ChromeTheme::ReadUser(text,u,error)){Log(L"THEME personalisation file not applied");if(announce)ShowExtensionToast(TRF(theme_file_error,EP::Widen(error.empty()?"?":error)),L"",true);return false;}
-    userLook=u;userLookActive=true;Log(L"THEME personalisation file applied");if(announce)ShowExtensionToast(TR(theme_file_applied),L"",false);return true;
+    if(!EP::ReadFile(UserLookFile(),text,1u<<20)||!ChromeTheme::ReadUser(text,u,error,dataDir)){Log(L"THEME personalisation file not applied");if(announce)ShowExtensionToast(TRF(theme_file_error,EP::Widen(error.empty()?"?":error)),L"",true);return false;}
+    for(const auto& k:u.unknown)Log(L"THEME ignored, unknown key: "+EP::Widen(k));
+    for(const auto& w:u.wrong)Log(L"THEME ignored, value not usable: "+EP::Widen(w));
+    userLook=u;userLookActive=true;Log(L"THEME personalisation file applied");
+    if(announce)ShowExtensionToast(u.wrong.empty()?TR(theme_file_applied):TRF(theme_file_partly,EP::Widen(u.wrong.front())),L"",!u.wrong.empty());return true;
+}
+// The welcome window comes before the browser's: it takes the file's corners (its colours are its own), StartLook lays the rest.
+void OnboardingCorners(){
+    if(!UserExtensionsAvailable())return;ReadUserLook(false);if(!userLookActive)return;
+    namespace R=NativeChrome::Design::Radius;const auto look=ChromeTheme::Build(nullptr,&userLook,AverageImage);R::control=look.radius[0];R::field=look.radius[1];R::panel=look.radius[2];R::popup=look.radius[3];
 }
 void WatchUserLook(){DeferAfter(1000,[]{if(halted)return;if(ReadUserLook(true))ApplyLook();WatchUserLook();});}
 // At startup, before any install: what Fae unpacked and nothing uses any more (an extension removed while the engine

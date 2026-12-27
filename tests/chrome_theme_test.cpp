@@ -26,18 +26,29 @@ int main() {
         Check(u.fontFamily == L"Georgia" && Near(u.fontScale, 1.2f), "font family and scale");
         Check(u.radius.count("control") && u.radius["control"] == 4, "control radius");
         CT::User bad; std::string why;
-        Check(!CT::ReadUser("{ \"colours\": {} }", bad, why) && !why.empty(), "an unknown key is an error that says which");
-        Check(!CT::ReadUser("{ \"colors\": { \"frame\": \"blue\" } }", bad, why), "a colour that is no colour is an error");
+        using Names = std::vector<std::string>;
+        Check(CT::ReadUser("{ \"colours\": {}, \"colors\": { \"glow\": \"#112233\", \"frame\": \"#102030\" }, \"radius\": { \"tab\": 3, \"field\": 5 }, \"size\": { \"tab\": 32, \"pinned\": 40 }, \"font\": { \"weight\": 4 }, \"images\": { \"tab\": \"x\" } }", bad, why)
+            && bad.unknown == Names{"colors.glow", "font.weight", "radius.tab", "size.tab", "images.tab", "colours"} && bad.wrong.empty(), "unknown keys, at the root and in every section, are named and left out");
+        Check(bad.colors.size() == 1 && bad.colors.count("frame") && bad.radius.size() == 1 && bad.radius["field"] == 5 && bad.pinned == 40, "the keys around an unknown one apply");
+        Check(CT::ReadUser("{ \"colors\": { \"frame\": \"blue\", \"accent\": \"#010203\" }, \"radius\": { \"panel\": 99, \"field\": \"x\", \"control\": 2 }, \"font\": { \"scale\": 9, \"family\": 3 }, \"size\": [], \"images\": { \"frame\": 1 } }", bad, why)
+            && bad.wrong == Names{"colors.frame", "font.scale", "font.family", "radius.panel", "radius.field", "size", "images.frame"} && bad.unknown.empty(), "values that are not usable are named and left out");
+        Check(bad.colors.size() == 1 && bad.colors.count("accent") && bad.radius.size() == 1 && bad.radius["control"] == 2 && bad.fontScale == 0 && bad.pinned == 0, "the keys around a wrong value apply");
+        Check(!CT::ReadUser("{ \"colors\": ", bad, why) && !why.empty() && !CT::ReadUser("[]", bad, why), "a text that is no JSON object is an error");
+        Check(CT::ReadUser("{ \"a\\nb\": 1 }", bad, why) && bad.unknown == Names{"a b"}, "a key goes in the log on one line");
+        CT::User pic; Check(CT::ReadUser("{ \"images\": { \"frame\": \"bar.png\" } }", pic, why, L"C:\\d") && pic.frameImage == L"C:\\d\\bar.png", "a relative picture is beside the file");
+        Check(CT::ReadUser("{ \"images\": { \"frame\": \"D:/p/bar.png\" } }", pic, why, L"C:\\d") && pic.frameImage == L"D:/p/bar.png", "a full path stays");
         CT::User z; Check(CT::ReadUser("{ \"size\": { \"pinned\": 32 } }", z, why) && z.pinned == 32, "size.pinned is read");
         Check(CT::ReadUser("{ \"size\": { \"pinned\": 4 } }", z, why) && z.pinned == 28, "size.pinned is clamped up");
         Check(CT::ReadUser("{ \"size\": { \"pinned\": 900 } }", z, why) && z.pinned == 64, "size.pinned is clamped down");
-        Check(!CT::ReadUser("{ \"size\": { \"tab\": 32 } }", bad, why), "an unknown size is an error");
-        CT::User nap; Check(CT::ReadUser("{ \"sleeping\": \"struck\" }", nap, why) && nap.sleeping == 2 && CT::User{}.sleeping == -1, "sleeping is read");
-        Check(CT::Build(nullptr, &nap, [](const std::wstring&) { return std::optional<CT::Rgb>(); }).sleeping == 2, "sleeping reaches the look");
-        Check(!CT::ReadUser("{ \"sleeping\": \"blue\" }", bad, why), "an unknown sleeping look is an error");
-        CT::User neon; Check(CT::ReadUser("{ \"colors\": { \"neon\": \"#F05A8C\", \"success\": \"#8FE3B0\", \"line\": \"#2C3040\" } }", neon, why), "the state inks and the line are known keys");
+        CT::User nap; Check(CT::ReadUser("{ \"sleeping\": \"struck\" }", nap, why) && nap.sleeping == (SleepLook::Dimmed | SleepLook::Struck) && CT::User{}.sleeping == -1, "sleeping is read");
+        Check(CT::Build(nullptr, &nap, [](const std::wstring&) { return std::optional<CT::Rgb>(); }).sleeping == nap.sleeping, "sleeping reaches the look");
+        auto sleep = [&](const char* json) { CT::User s; return CT::ReadUser(std::string("{ \"sleeping\": ") + json + " }", s, why) && s.wrong.empty() == (s.sleeping >= 0) ? s.sleeping : -2; };
+        Check(sleep("\"dimmed\"") == SleepLook::Dimmed && sleep("\"greyed\"") == SleepLook::Greyed && sleep("\"normal\"") == SleepLook::Normal, "one name, as before");
+        Check(sleep("[\"greyed\", \"struck\"]") == (SleepLook::Greyed | SleepLook::Struck) && sleep("[\"struck\"]") == SleepLook::Struck && sleep("[\"normal\"]") == SleepLook::Normal, "a list adds up");
+        Check(sleep("\"blue\"") == -1 && sleep("[]") == -1 && sleep("[\"greyed\", \"blue\"]") == -1 && sleep("[\"normal\", \"struck\"]") == -1 && sleep("3") == -1, "a sleeping look that is none: the setting's");
+        CT::User neon; Check(CT::ReadUser("{ \"colors\": { \"neon\": \"#F05A8C\", \"success\": \"#8FE3B0\", \"danger\": \"#FF0011\", \"line\": \"#2C3040\" } }", neon, why), "the state inks and the line are known keys");
         const auto lit = CT::Build(nullptr, &neon, [](const std::wstring&) { return std::optional<CT::Rgb>(); });
-        Check(lit.live.neon == 0xF05A8C && lit.live.success == 0x8FE3B0 && lit.live.warning == -1, "state inks reach the look; an absent one stays off");
+        Check(lit.live.neon == 0xF05A8C && lit.live.success == 0x8FE3B0 && lit.live.danger == 0xFF0011 && lit.live.warning == -1, "state inks reach the look; an absent one stays off");
         CT::User empty; Check(CT::ReadUser("{ \"colors\": { \"_note\": \"x\" } }", empty, why), "« _ » keys are notes");
     }
     // ---- HSL shift (Chrome's semantics) -------------------------------------------------------------------------
@@ -66,6 +77,10 @@ int main() {
         Check(look.frameImage == t.frameImage && look.themeName == L"Test", "the theme's picture and name");
         Check(At(look.live.ramp, 23) == 0xFFFFFF && At(look.live.ramp, 29) == 0xEFEFEF, "frame -> canvas level, toolbar -> plate level");
         Check(At(look.live.ramp, 255) == 0x3B3B3B, "white tabs: the dark tab_text is the one that reads on both");
+    }
+    {   // a see-through address field shows the toolbar
+        auto glass = t; glass.toolbar = CT::Rgb{0, 0, 0}; glass.omniboxBackground = CT::Rgb{1, 1, 1}; glass.omniboxAlpha = .2f;
+        Check(At(CT::Build(&glass, nullptr, NoAverage).live.ramp, 33) == 0x333333, "omnibox_background's alpha is over the toolbar");
     }
     {
         CT::User u; Check(CT::ReadUser("{ \"colors\": { \"frame\": \"#10202A\" }, \"radius\": { \"field\": 16 } }", u, error), "an override file");

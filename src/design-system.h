@@ -96,7 +96,8 @@ inline constexpr float focusStroke=1;
 namespace AddressLoading { inline constexpr float opacity=.08f; }
 // Danger tone (#FF968A): an invalid certificate,
 // "Effacer les données…". Always paired with an icon and a label, never alone.
-namespace Danger { inline constexpr unsigned long windowClose=0xC42B1C; inline constexpr float r=1, g=.588f, b=.541f, plate=.14f; }
+namespace Danger { inline constexpr unsigned long windowClose=0xC42B1C; inline float r=1, g=.588f, b=.541f; inline constexpr float plate=.14f;   // r, g, b: fae-theme.json « danger » (Set)
+inline void Set(long rgb){r=rgb<0?1.f:(rgb>>16&255)/255.f;g=rgb<0?.588f:(rgb>>8&255)/255.f;b=rgb<0?.541f:(rgb&255)/255.f;} }
 // Accent (design --color-browser-accent #3E67FF): the text caret of every native field,
 // later the user-chosen highlight. One accessor so a future "Couleur d'accentuation"
 // setting only calls SetAccent (the value persists in `settings` as accent=#RRGGBB).
@@ -150,8 +151,9 @@ constexpr Rgb Ramp(const RampTable& t,float level){return RampOf(t.a,anchorCount
 // The look in use when it is not one of Fae's own themes (src/chrome-theme.h builds it): a Chrome theme and/or
 // fae-theme.json give their own ramp (same levels, levels strictly increasing) and inks; -1 / empty: Fae's own.
 // Never in a private window (its own night).
-struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1, neon=-1, success=-1, warning=-1, info=-1; };   // the last four: fae-theme.json only
+struct Live { std::vector<Anchor> ramp; long icon=-1, lavender=-1, peach=-1, neon=-1, success=-1, warning=-1, info=-1, danger=-1; };   // the last five: fae-theme.json only
 inline Live& Current(){static Live live;return live;}
+inline unsigned& Generation(){static unsigned n=0;return n;}   // counts the looks laid (ApplyLook): what keeps a colour from one frame to the next reads it again
 inline unsigned long IconInk(){return Current().icon>=0?(unsigned long)Current().icon:icon;}
 inline unsigned long LavenderInk(){return Current().lavender>=0?(unsigned long)Current().lavender:lavender;}
 inline unsigned long PeachInk(){return Current().peach>=0?(unsigned long)Current().peach:peach;}
