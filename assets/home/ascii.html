@@ -500,20 +500,22 @@ function layout() {
   WS = new Float32Array(N).fill(1e9); WNX = new Float32Array(N); WNY = new Float32Array(N); WAX = new Float32Array(N); WK = new Int8Array(N);
   buildGlyphs();
 
-  /* --- disposition : le nom dans le V, la recherche sous les ailes --- */
+  /* --- disposition : le nom dans le V, la recherche sous les ailes, au-dessus de la bande des widgets
+     (--fx-reserve, extras.js ; 0 sans elle) --- */
+  const kept = (parseFloat(document.documentElement.style.getPropertyValue("--fx-reserve")) || 0) * dpr, HF = H - kept;
   const ext = extents(WINGS), eh = ext.v1 - ext.v0;
   const bwPx = Math.round(clamp(W * 0.29, 340 * dpr, 520 * dpr) / CW) * CW;
   const bhPx = Math.max(2, Math.round(50 * dpr / CH)) * CH;
-  const scE = Math.min(H * WING_H / eh, W * 0.86 / (ext.u1 - ext.u0));
+  const scE = Math.min(HF * WING_H / eh, W * 0.86 / (ext.u1 - ext.u0));
   placeName(1.1 * CH / scE);
   const NF = NAMEFIT;
   const gu0 = Math.min(ext.u0, NF.ox - NF.inkL), gu1 = Math.max(ext.u1, NF.ox - NF.inkL + NF.inkW);
   const gv0 = Math.min(ext.v0, NF.top), gv1 = Math.max(ext.v1, NF.bottom);
-  sc = Math.min(H * WING_H / eh, W * 0.86 / (gu1 - gu0));
+  sc = Math.min(HF * WING_H / eh, W * 0.86 / (gu1 - gu0));
   const bw = bwPx;
-  const gap = Math.max(16 * dpr, H * GAP), gh = (gv1 - gv0) * sc;
+  const gap = Math.max(16 * dpr, HF * GAP), gh = (gv1 - gv0) * sc;
   VT = gv0;
-  CX = W / 2 - ((gu0 + gu1) / 2 - 128) * sc; CY0 = Math.max(H * 0.05, (H - gh - (gap + bhPx)) * 0.46);
+  CX = W / 2 - ((gu0 + gu1) / 2 - 128) * sc; CY0 = Math.max(HF * 0.05, (HF - gh - (gap + bhPx)) * 0.46);
   const X = u => CX + (u - 128) * sc, Y = v => CY0 + (v - VT) * sc;
   comp = { X, Y, cx: X(128), cy: Y(130), wingW: (ext.u1 - ext.u0) * sc, top: Y(gv0), bot: Y(gv1) };
   const byPx = Y(gv1) + gap;
@@ -579,10 +581,13 @@ function layout() {
   WL = new Float64Array(N); for (let i = 0, R = sc * 60; i < N; i++) WL[i] = Math.exp(-DW[i] / R);   // the wind's tint near the wings (fixed per layout)
 
   /* --- date, en bas à gauche, sur une rangée de la grille --- */
-  const hx = OX + 5 * CW, hyRow = rows - Math.max(4, Math.round(30 * dpr / CH));
+  const hx = OX + 5 * CW, hyRow = rows - Math.max(4, Math.round(30 * dpr / CH)) - Math.ceil(kept / CH);
   heureEl.style.left = hx / dpr + "px";
   heureEl.style.top = (OY + hyRow * CH + (CH - 12 * dpr) / 2) / dpr + "px";
   const hw = Math.ceil(200 * dpr / CW) * CW;
+  // Over the widgets' strip, in a low window, the date would touch the search field: it steps aside.
+  const hTop = OY + hyRow * CH + (CH - 12 * dpr) / 2;
+  heureEl.style.visibility = kept && hTop < byPx + bhPx + 8 * dpr && hx + hw > (W - bwPx) / 2 ? "hidden" : "";
 
   /* --- masques du champ --- */
   SP = CH * 2.9;
