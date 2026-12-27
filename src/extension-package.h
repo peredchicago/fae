@@ -224,13 +224,25 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
 // WebView2 gives every tab an engine window of its own: in a service worker, « the active tab of the current window » is
 // the first tab ever opened (measured, engine 159). The worker is started through a file of ours that points that query
 // at the tab last shown. Any doubt: the package stays as it came.
-inline constexpr const char* WorkerTabs=R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T),mine='chrome-extension://'+chrome.runtime.id+'/';
+// An extension that closes a window holding a web tab takes the whole engine down (engine 159): only windows of its
+// own pages may be removed.
+#define FAE_WINDOW_GUARD "(()=>{const W=globalThis.chrome&&chrome.windows;if(!W||!W.remove)return;const rm=W.remove.bind(W),mine='chrome-extension://'+chrome.runtime.id+'/';" \
+    "W.remove=(id,cb)=>{const p=W.get(id,{populate:true}).then(w=>(w.tabs||[]).every(t=>(t.url||t.pendingUrl||'').startsWith(mine))?rm(id):undefined);" \
+    "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p}})();\n"
+inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T),mine='chrome-extension://'+chrome.runtime.id+'/';
 const pick=async q=>{if(!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);
 const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;
 const all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
 return all.length?(await own(r)).filter(t=>t.id===all[0].id):own(q)};
 T.query=(q,cb)=>{const p=pick(q);if(typeof cb==='function'){p.then(cb,()=>cb([]));return}return p}})();
+(()=>{const R=globalThis.chrome&&chrome.runtime;if(!R||!R.onInstalled)return;let known=null,until=0;
+R.onInstalled.addListener(d=>{if(!d||d.reason!=='install')return;until=Date.now()+60000;known=fetch(R.getURL('fae-known.txt')).then(r=>r.ok,()=>false)});
+const hush=(o,k,none)=>{if(!o||!o[k])return;const own=o[k].bind(o);o[k]=(...a)=>{if(!known||Date.now()>until)return own(...a);
+const cb=typeof a[a.length-1]==='function'?a.pop():null,p=known.then(y=>y?none:own(...a));if(cb){p.then(cb,()=>cb());return}return p}};
+hush(chrome.tabs,'create',{id:-1,windowId:-1,index:-1});hush(chrome.windows,'create',{id:-1,tabs:[]});hush(R,'openOptionsPage')})();
 )JS";
+// The end of WorkerTabs: the « Privé » container installs the person's extensions again each time, and each would show
+// its welcome page. `fae-known.txt` (WorkerKnown) says the extension was welcomed already.
 inline void WrapWorker(const std::wstring& folder){
     Manifest m;std::string error,text;if(!ReadManifest(folder,m,error)||!ReadFile(folder+L"\\manifest.json",text,1u<<20))return;
     const auto* b=m.json.Get("background");if(!b||!b->IsObject())return;const std::string worker=Str(b->Get("service_worker")),clean=Clean(worker);std::wstring rel;
@@ -242,5 +254,14 @@ inline void WrapWorker(const std::wstring& folder){
     auto write=[](const std::wstring& p,const std::string& s){std::ofstream out(std::filesystem::path(p),std::ios::binary|std::ios::trunc);out<<s;out.close();return (bool)out;};
     const bool module=Str(b->Get("type"))=="module";
     if(write(base+L"fae-tabs.js",WorkerTabs)&&write(base+L"fae-worker.js",module?"import './fae-tabs.js';\nimport './"+name+"';\n":"importScripts('fae-tabs.js','"+name+"');\n"))write(folder+L"\\manifest.json",text);
+}
+// An extension the person already has: wrapped if an older Fae installed it, Fae's worker file up to date, marked known.
+inline void WorkerKnown(const std::wstring& folder){
+    auto worker=[&]{Manifest m;std::string error;if(!ReadManifest(folder,m,error))return std::string();const auto* b=m.json.Get("background");return b&&b->IsObject()?Str(b->Get("service_worker")):std::string();};
+    auto wrapped=[](const std::string& w){const std::string n="fae-worker.js";return w.size()>=n.size()&&w.compare(w.size()-n.size(),n.size(),n)==0;};
+    std::string w=worker();if(w.empty())return;if(!wrapped(w)){WrapWorker(folder);w=worker();if(!wrapped(w))return;}
+    std::wstring rel;if(!SafeRelative(w,rel))return;const std::wstring tabs=folder+L"\\"+rel.substr(0,rel.size()-13)+L"fae-tabs.js",known=folder+L"\\fae-known.txt";
+    auto put=[](const std::wstring& p,const std::string& want){std::string has;if(ReadFile(p,has,1u<<20)&&has==want)return;std::ofstream(std::filesystem::path(p),std::ios::binary|std::ios::trunc)<<want;};
+    put(tabs,WorkerTabs);put(known,"1");
 }
 }

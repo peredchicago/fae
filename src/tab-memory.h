@@ -189,7 +189,7 @@ void TabDropEngine(const std::shared_ptr<Tab>& t){
     t->favicon.closed=false;
 }
 void TabUnload(const std::shared_ptr<Tab>& t){
-    if(halted||TabKept(t,Active()))return;
+    if(halted||InPrivateJar(t)||TabKept(t,Active()))return;   // « Privé »: its InPrivate data would go with the page
     const EngineTab weak(t);
     auto done=Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,HRESULT,LPCWSTR>([weak](HRESULT hr,LPCWSTR json)->HRESULT{
         std::string history=SUCCEEDED(hr)&&json?Utf8(json):std::string();

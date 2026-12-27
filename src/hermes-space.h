@@ -259,7 +259,7 @@ void Finish(const SpacePtr& s,const SJ& args,const RunPtr& run){
 }
 Answer AllTabs(bool person){   // the spaces and their tabs; of the person's own, title and site alone
     SJ list=SJ::Arr(),mine=SJ::Arr();for(auto& s:spaces)list.Push(Object({{"space",SJ::Str(s->name)},{"state",SJ::Str(s->mine?"prêt":"main à l'utilisateur")},{"tabs",TabList(*s)}}));
-    for(auto& t:pages)if(t&&!t->closed&&!t->hermesSpace)mine.Push(Object({{"title",SJ::Str(Short(t->title,200))},{"site",SJ::Str(t->home?"":Utf8(SiteHost(t->uri)))}}));
+    for(auto& t:pages)if(t&&!t->closed&&!t->hermesSpace&&!InPrivateJar(t))mine.Push(Object({{"title",SJ::Str(Short(t->title,200))},{"site",SJ::Str(t->home?"":Utf8(SiteHost(t->uri)))}}));
     Answer a;a.value=Object({{"spaces",list}});if(person)a.value.Set("utilisateur",mine);return a;
 }
 // What a page says, between two marks no page can know: nothing inside is Fae's or Hermès' own.

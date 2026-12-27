@@ -54,7 +54,7 @@ inline long long Ms(Time from, Time to) { return std::chrono::duration_cast<Mill
 // malformed lines are skipped; at most 500 sites are kept (newest writes win).
 // « Tout » in the sounds panel: `master` (0..100 %) multiplies every site's own volume, listed or not; kept as the site « * ».
 class Volumes {
-    std::map<std::wstring, int> percent_; int master_ = DefaultPercent;
+    std::map<std::wstring, int> percent_, before_; int master_ = DefaultPercent;
 public:
     int Master() const { return master_; }
     bool SetMaster(int value) { value = std::clamp(value, 0, DefaultPercent); const bool changed = value != master_; master_ = value; return changed; }
@@ -66,10 +66,13 @@ public:
     bool Set(const std::wstring& site, int value) {
         if (site.empty()) return false;
         value = ClampPercent(value);
-        const int before = Get(site);
+        const int before = Get(site); if (!value && before) before_[site] = before;
         if (value == DefaultPercent) percent_.erase(site); else if (percent_.size() < Limit || percent_.count(site)) percent_[site] = value; else return false;
         return before != value;
     }
+    bool Muted(const std::wstring& site) const { return !site.empty() && Get(site) == 0; }
+    // What « Rétablir » gives back: the level the site had when it was muted (this run), else 100 %.
+    int Unmuted(const std::wstring& site) const { auto it = before_.find(site); return it == before_.end() ? DefaultPercent : it->second; }
     bool Custom(const std::wstring& site) const { return percent_.count(site) != 0; }
     size_t Size() const { return percent_.size(); }
     const std::map<std::wstring, int>& All() const { return percent_; }
@@ -169,6 +172,7 @@ inline bool ParseReport(const std::wstring& m, Report& r) {
 enum class Kind { Silent, Effect, Media };
 struct TabAudio {
     std::wstring site;
+    bool mutedTab = false; // muted from the tab's menu, not in the background
     bool audible = false, muted = false, heard = false; // heard: produced sound since it reached this site
     Time audibleSince{}, lastAudible{}, firstHeard{};
     Report report;
@@ -214,13 +218,15 @@ public:
 };
 
 // ---- Panel rows -------------------------------------------------------------------------
-// One row per site, in the order sites were first heard (stable: rows never jump while
+// One row per site heard, and per muted site, heard or not, with or without a tab: a site muted
+// earlier makes no sound, so nothing else could give it back. In the order sites were first heard
+// (the unheard last; stable: rows never jump while
 // the panel is open). The row speaks for the site's loudest evidence: a tab playing
 // music wins over one that only clicked.
 struct Row {
     std::wstring site, title, detail, artist, artwork, status;
-    int percent = DefaultPercent, tabs = 0, tab = -1; // tab: index of the tab the row opens
-    Kind kind = Kind::Silent; bool playingMedia = false, muted = false, video = false, held = false; double position = -1, duration = -1;
+    int percent = DefaultPercent, unmuted = DefaultPercent, tabs = 0, tab = -1; // tab: index of the tab the row opens, -1: none open
+    Kind kind = Kind::Silent; bool playingMedia = false, muted = false, mutedTab = false, video = false, held = false; double position = -1, duration = -1;
 };
 struct TabView { const TabAudio* audio = nullptr; std::wstring title; bool active = false; };
 inline std::wstring StatusText(Kind kind, bool media, bool muted) {
@@ -233,28 +239,32 @@ inline std::vector<Row> Rows(const std::vector<TabView>& tabs, const Volumes& vo
     struct Pick { int tab; int score; Time first; };
     std::map<std::wstring, Pick> best; std::map<std::wstring, int> counts;
     for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
-        const auto* a = tabs[i].audio; if (!a || !a->heard || a->site.empty()) continue;
+        const auto* a = tabs[i].audio; if (!a || a->site.empty() || (!a->heard && !volumes.Muted(a->site))) continue;
+        const Time first = a->heard ? a->firstHeard : Time::max();
         const Kind k = a->At(now);
         const int score = (k == Kind::Media ? 40 : k == Kind::Effect ? 30 : 0) + (a->MediaEvidence() || a->report.session ? 10 : 0) + (tabs[i].active ? 1 : 0);
         ++counts[a->site];
         auto it = best.find(a->site);
-        if (it == best.end()) best[a->site] = {i, score, a->firstHeard};
-        else { if (score > it->second.score) { it->second.tab = i; it->second.score = score; } it->second.first = std::min(it->second.first, a->firstHeard); }
+        if (it == best.end()) best[a->site] = {i, score, first};
+        else { if (score > it->second.score) { it->second.tab = i; it->second.score = score; } it->second.first = std::min(it->second.first, first); }
     }
     std::vector<std::pair<Time, Row>> ordered;
     for (auto& [site, pick] : best) {
         const auto& t = tabs[pick.tab]; const auto& a = *t.audio; const auto& r = a.report;
-        Row row; row.site = site; row.tab = pick.tab; row.tabs = counts[site]; row.percent = volumes.Get(site);
-        row.kind = a.At(now); row.playingMedia = r.playing > 0 || r.session == 2; row.muted = a.muted; row.video = r.video > 0; row.held = r.held > 0 && !r.playing; row.position = r.position; row.duration = r.live ? -1 : r.longest;
+        Row row; row.site = site; row.tab = pick.tab; row.tabs = counts[site]; row.percent = volumes.Get(site); row.unmuted = volumes.Unmuted(site);
+        row.kind = a.At(now); row.playingMedia = r.playing > 0 || r.session == 2; row.muted = a.muted; row.mutedTab = a.mutedTab; row.video = r.video > 0; row.held = r.held > 0 && !r.playing; row.position = r.position; row.duration = r.live ? -1 : r.longest;
         row.title = !r.title.empty() ? r.title : !t.title.empty() ? Detail::Clean(t.title) : site;
         row.artwork = r.artwork;
         std::wstring detail = r.artist; if (!r.title.empty() && detail.empty() && !r.album.empty()) detail = r.album;
         row.artist = detail;
         row.detail = detail.empty() ? site : detail + L" · " + site;
         row.status = StatusText(row.kind, a.MediaEvidence() || r.session != 0, a.muted && a.audible);
+        if (a.mutedTab) row.status = TR(sounds_tab_muted);
         if (row.tabs > 1) row.detail += L" · " + TRP(audio_tabs_count, row.tabs);
         ordered.push_back({pick.first, row});
     }
+    for (auto& [site, percent] : volumes.All()) if (!percent && !best.count(site)) {
+        Row row; row.site = row.title = row.detail = site; row.percent = 0; row.unmuted = volumes.Unmuted(site); row.status = StatusText(Kind::Silent, false, false); ordered.push_back({Time::max(), row}); }
     std::stable_sort(ordered.begin(), ordered.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     std::vector<Row> rows; for (auto& o : ordered) rows.push_back(std::move(o.second));
     return rows;
@@ -277,11 +287,12 @@ inline int ToggleMute(int percent, int remembered) { return percent > 0 ? 0 : (r
 
 // Accessible label of the toolbar button: what plays, never only "audio".
 inline std::wstring ButtonName(const std::vector<Row>& rows, bool music) {
-    if (rows.empty()) return TR(chrome_tip_audio);
+    const auto open = std::count_if(rows.begin(), rows.end(), [](const Row& r) { return r.tab >= 0; });   // a muted site without a tab is not a recent one
+    if (!open) return TR(chrome_tip_audio);
     int playing = 0; for (auto& r : rows) if (r.kind != Kind::Silent) ++playing;
     if (music) { for (auto& r : rows) if (r.kind == Kind::Media) return TRF(audio_button_music, r.title, r.site); }
     if (playing) return TRP(audio_button_short_sounds, playing);
-    return TRP(audio_button_recent_silent, rows.size());
+    return TRP(audio_button_recent_silent, open);
 }
 
 // ---- Toolbar icon motion ------------------------------------------------------------------

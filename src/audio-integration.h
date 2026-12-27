@@ -115,7 +115,7 @@ void AudioArtArrived(LPARAM){
 // ---- Model -> chrome / panel ---------------------------------------------------------------
 std::vector<AU::Row> AudioRows(NativeChrome::Motion::Time now){
     std::vector<AU::TabView> views;
-    for(int i=0;i<(int)pages.size();++i){auto& t=pages[i];views.push_back({t->closed?nullptr:&t->audio,t->title,i==current});}
+    for(int i=0;i<(int)pages.size();++i){auto& t=pages[i];if(!t->closed&&t->audio.site.empty()&&!InPrivateJar(t))t->audio.SiteChanged(AU::SiteKey(t->uri),now); /* not loaded yet: its site may be a muted one */views.push_back({t->closed?nullptr:&t->audio,t->title,i==current});}
     return AU::Rows(views,audioVolumes,now);
 }
 std::vector<NativeChrome::SoundsUI::Item> AudioItems(const std::vector<AU::Row>& rows){
@@ -141,7 +141,7 @@ void RefreshAudio(){if(WorkspaceParked())return; /* a hidden profile's event: th
         if(a.At(now)==AU::Kind::Media)music=true;}
     audioToolbar.Update(music,now);
     const auto rows=AudioRows(now);
-    const bool shown=!rows.empty()||audioPanel.Visible();
+    const bool shown=std::any_of(rows.begin(),rows.end(),[](const AU::Row& r){return r.tab>=0;})||audioPanel.Visible();
     if(shown!=chrome.audioShown){chrome.audioShown=shown;chrome.audioIcon.Show(shown,now);if(!shown&&keyboardFocus=='V')keyboardFocus='Y';Layout();SyncAccessibility();
         Log(shown?L"AUDIO toolbar button shown":L"AUDIO toolbar button hidden");}
     const bool wasMusic=chrome.audioIcon.Music();
@@ -223,11 +223,11 @@ bool AudioPageMessage(const std::shared_ptr<Tab>& t,const std::wstring& message,
     return true;
 }
 void AudioSiteChanged(const std::shared_ptr<Tab>& t){
-    if(!t||t->closed)return;const auto site=AU::SiteKey(t->uri);
+    if(!t||t->closed||InPrivateJar(t))return;const auto site=AU::SiteKey(t->uri);
     if(site!=t->audio.site){t->audio.SiteChanged(site,NativeChrome::Motion::Now());RefreshAudio();}
 }
 void AudioAudibleChanged(const std::shared_ptr<Tab>& t){
-    if(!t||t->closed||!t->view.p)return;Com<ICoreWebView2_8> v8;BOOL audible=FALSE,muted=FALSE;
+    if(!t||t->closed||!t->view.p||InPrivateJar(t))return;Com<ICoreWebView2_8> v8;BOOL audible=FALSE,muted=FALSE;
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_8,(void**)&v8.p))||!v8.p)return;
     v8->get_IsDocumentPlayingAudio(&audible);v8->get_IsMuted(&muted);
     if(audible)t->quietAt=1;else if(t->quietAt==1)t->quietAt=t->shown?0:GetTickCount64();   // src/tab-memory.h: it stopped out of sight
@@ -235,8 +235,16 @@ void AudioAudibleChanged(const std::shared_ptr<Tab>& t){
     if(t->audio.site.empty())return; // only web sites are listed (their volume is per site)
     if(t->audio.SetAudible(audible!=FALSE,now)){Log(std::wstring(L"AUDIO ")+(audible?L"audible ":L"silent ")+t->audio.site);RefreshAudio();if(!audible)TabMemorySchedule(); /* kept while it played: it may go now, nothing else would look again */}
 }
+// « Couper le son de l’onglet »: the engine's own mute, beside « couper en arrière-plan » (ApplyTabSettings).
+void ApplyTabMute(const std::shared_ptr<Tab>& t){
+    if(!t||t->closed||!t->view.p)return;   // no page yet: RegisterAudio applies it
+    Com<ICoreWebView2_8> v8;if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_8,(void**)&v8.p))||!v8.p)return;
+    v8->put_IsMuted(t->muted||(settings.muteBackground&&t!=Active())?TRUE:FALSE);BOOL engine=FALSE;v8->get_IsMuted(&engine);
+    Log(std::wstring(L"AUDIO tab mute ")+(t->muted?L"on":L"off")+L" engine="+(engine?L"1":L"0"));
+}
+void SetTabMuted(const std::shared_ptr<Tab>& t,bool on){if(!t||t->closed||t->muted==on)return;t->muted=t->audio.mutedTab=on;ApplyTabMute(t);RefreshAudio();}
 void RegisterAudio(const std::shared_ptr<Tab>& t,const PopupHost::RequestPtr& popup){
-    InjectAudioScript(t,popup);
+    InjectAudioScript(t,popup);if(t->muted){t->audio.mutedTab=true;ApplyTabMute(t);}
     const EngineTab weak(t);EventRegistrationToken token{};Com<ICoreWebView2_8> v8;
     if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_8,(void**)&v8.p))||!v8.p){Log(L"AUDIO ICoreWebView2_8 unavailable: sites are not listed");return;}
     auto audible=Callback<ICoreWebView2IsDocumentPlayingAudioChangedEventHandler,ICoreWebView2*,IUnknown*>([weak](ICoreWebView2*,IUnknown*)->HRESULT{if(!halted)AudioAudibleChanged(weak.lock());return S_OK;});

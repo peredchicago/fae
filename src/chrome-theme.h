@@ -93,6 +93,8 @@ struct User {
     std::map<std::string, Rgb> colors;     // see Keys below
     std::wstring fontFamily; float fontScale = 0;   // 0: unchanged
     std::map<std::string, float> radius;   // control, field, panel, popup
+    float pinned = 0;                      // « size.pinned »: a pinned tab's tile; 0: unchanged
+    int sleeping = -1;                     // « sleeping »: an index of SleepingNames; -1: the setting's
     std::wstring frameImage;               // « images.frame »: a PNG / JPEG path
 };
 // The colour keys of fae-theme.json and the ramp level each one pins (-1: a base colour or an ink, not a level).
@@ -102,7 +104,11 @@ inline constexpr Key Keys[] = {
     {"panel", 29}, {"back_forward", 31}, {"tab_hover", 24}, {"hover", 51}, {"pressed", 62},
     {"muted_text", 133}, {"secondary_text", 143}, {"bookmark_text", 219},
     {"icon", -1}, {"accent", -1}, {"folder", -1},
+    {"home_field_from", -1}, {"home_field_to", -1}, {"home_wing_from", -1}, {"home_wing_to", -1},   // the ASCII home page's drawing
+    {"home_name_from", -1}, {"home_name_to", -1}, {"home_spark", -1},
 };
+// The order of Motion::TabSleep::Look.
+inline constexpr const char* SleepingNames[] = {"dimmed", "greyed", "struck", "normal"};
 inline bool ReadUser(std::string_view text, User& u, std::string& error) {
     u = {}; StrictJson::Value v;
     if (!ExtensionPackage::ParseJsonc(text, v, &error)) return false;
@@ -132,9 +138,22 @@ inline bool ReadUser(std::string_view text, User& u, std::string& error) {
             u.radius[k] = (float)val.number;
         }
     }
+    if (const auto* z = v.Get("size"); z) {
+        if (!z->IsObject()) { error = "\"size\" is not an object"; return false; }
+        for (const auto& [k, val] : z->members) {
+            if (k.rfind("_", 0) == 0) continue;   // a note
+            if (k != "pinned") { error = "unknown size \"" + k + "\""; return false; }
+            if (!val.IsNumber()) { error = "\"size.pinned\": a number"; return false; }
+            u.pinned = std::clamp((float)val.number, 28.f, 64.f);
+        }
+    }
+    if (const auto* s = v.Get("sleeping"); s) {
+        for (int i = 0; i < 4; ++i) if (s->IsString() && s->string == SleepingNames[i]) u.sleeping = i;
+        if (u.sleeping < 0) { error = "\"sleeping\": dimmed, greyed, struck or normal"; return false; }
+    }
     if (const auto* i = v.Get("images"); i && i->IsObject()) u.frameImage = ExtensionPackage::Widen(ExtensionPackage::Str(i->Get("frame")));
     for (const auto& [k, val] : v.members) {
-        (void)val; if (k != "colors" && k != "font" && k != "radius" && k != "images" && k.rfind("_", 0) != 0) { error = "unknown key \"" + k + "\""; return false; }
+        (void)val; if (k != "colors" && k != "font" && k != "radius" && k != "size" && k != "sleeping" && k != "images" && k.rfind("_", 0) != 0) { error = "unknown key \"" + k + "\""; return false; }
     }
     return true;
 }
@@ -146,6 +165,8 @@ struct Look {
     std::wstring fontFamily; float fontScale = 1;
     float radius[4] = {10, 14, 12, 12};   // control, field, panel, popup
     std::wstring themeName;      // the Chrome theme's (empty: none)
+    float pinned = 0;            // a pinned tab's tile (0: the design's)
+    int sleeping = -1;           // an unloaded tab's look (-1: the setting's)
 };
 // Nuit violette's bases.
 inline constexpr unsigned long NightFrame = D::Palette::frame, NightPlate = D::Palette::piece, NightText = D::Palette::text, NightField = D::Palette::field;
@@ -202,6 +223,7 @@ Look Build(const Theme* theme, const User* user, Average average) {
         if (const Rgb* c = get("accent")) peach = *c;
         if (const Rgb* c = get("folder")) folder = *c;
         if (!user->frameImage.empty()) look.frameImage = user->frameImage;
+        look.pinned = user->pinned; look.sleeping = user->sleeping;
         look.fontFamily = user->fontFamily; if (user->fontScale > 0) look.fontScale = user->fontScale;
         const char* names[4] = {"control", "field", "panel", "popup"};
         for (int i = 0; i < 4; ++i) if (auto it = user->radius.find(names[i]); it != user->radius.end()) look.radius[i] = it->second;

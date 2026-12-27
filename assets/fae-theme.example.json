@@ -26,6 +26,15 @@
     // "icon": "#CFC6DA",           // the toolbar's icons
     // "accent": "#F7C9A8",         // focus ring, caret, progress, the Fae mark, the filled star
     // "folder": "#C9B6FF",         // folders and file icons
+
+    // --- The ASCII home page's drawing (absent: derived from the theme's text, accent and folder) --------------
+    // "home_field_from": "#A994E6", // the wind, at one end
+    // "home_field_to": "#F5BFA2",   // the wind, at the other
+    // "home_wing_from": "#FFCDB0",  // the wings' heart
+    // "home_wing_to": "#EA8A86",    // the wings' edge
+    // "home_name_from": "#F7F2FD",  // the name's heart
+    // "home_name_to": "#B8A1FF",    // the name's edge
+    // "home_spark": "#FFF4EC",      // sparks and highlights
   },
   "font": {
     // "family": "Segoe UI",        // any font installed on Windows; empty or absent: Geist (bundled)
@@ -37,6 +46,10 @@
     // "panel": 12,                 // panels and menus
     // "popup": 12,                 // popups
   },
+  "size": {
+    // "pinned": 32,                // a pinned tab's tile, 28 to 64 (absent: 46 on top, 48 or more in the side column; the compact column stops at 40)
+  },
+  // "sleeping": "struck",         // an unloaded tab: "dimmed", "greyed", "struck" or "normal" (absent: the setting's)
   "images": {
     // "frame": "C:/Users/me/Pictures/bar.png",   // an image tiled under the top bar (like a Chrome theme's theme_frame)
   },

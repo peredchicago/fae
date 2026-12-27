@@ -1,7 +1,7 @@
 #pragma once
 // Bookmarks bar geometry (the row under the address). Pure C++17: the host measures each item's natural width
 // (Chrome::TextWidth) and this decides what the bar shows. Nothing is hidden while the icons fit:
-//   1. every item with its name, the space shared evenly from the left edge to the right one;
+//   1. every item with its name, side by side from the left;
 //   2. short of room, the SITES give up their name one by one, from the end; a folder always keeps its own;
 //   3. only when even the icons do not fit, the last items go behind « N others », the last thing of the row.
 // The bar never scrolls. Tested without Direct2D by tests/bookmarks/bookmarks_ui_test.cpp.
@@ -12,13 +12,14 @@
 
 namespace BookmarksBar {
 namespace Layout {
-inline constexpr float edge = 20;                                    // the first icon and the last name: 20 DIP from the window's edges
-inline constexpr float itemPad = 7;                                  // inside an item: its plate goes 7 past the icon and the name
-inline constexpr float iconGap = 7;                                  // icon -> name
+inline constexpr float edge = 14;                                    // the first icon: 14 DIP from the window's edge
+inline constexpr float itemPad = 6;                                  // inside an item: its plate goes 6 past the icon and the name
+inline constexpr float iconGap = 6;                                  // icon -> name
 inline constexpr float padding = edge - itemPad;                     // the first item's own left edge
-inline constexpr float gap = 4, maxGap = 26;                         // between two items: 18 to 40 from a name to the next icon
+inline constexpr float gap = 2;                                      // between two items, always: compact, like other browsers
 inline constexpr float maxItem = 190;                                // a very long name fades out there
-inline constexpr float iconOnly = 2 * itemPad + NativeChrome::Design::Size::icon;   // 30: a site without its name
+inline constexpr float iconOnly = 2 * itemPad + NativeChrome::Design::Size::icon;   // 28: a site without its name
+inline constexpr float separator = 7;                               // a separator: a 1 DIP line, 3 each side
 inline constexpr float overflow = 96;                                // « 8 autres », until the host measures it
 inline const float &top = NativeChrome::Design::Vertical::bandTop, &bottom = NativeChrome::Design::Vertical::bandBottom;   // the direction's
 // Natural width of an item whose title measures `title` DIP (0 = untitled: icon only).
@@ -48,12 +49,9 @@ inline Result Arrange(float width, const std::vector<Item>& items, bool forceBut
     if (r.overflow) while (count > 0 && !place(count, room)) --count;
     if (!count) r.width.clear();
     float used = 0; for (float w : r.width) used += w;
-    // The space left is shared evenly; past `maxGap` a short bar stays together at the left.
-    const int gaps = count - 1 + (r.overflow ? 1 : 0);
-    const float free = whole - (r.overflow ? more : 0.f) - used, even = gaps > 0 ? free / gaps : 0.f, step = std::min(std::max(gap, even), maxGap);
     float x = padding;
-    for (int i = 0; i < count; ++i) { r.left.push_back(std::round(x)); x += r.width[i] + step; }
-    r.visible = count; r.overflowWidth = more; r.overflowLeft = r.overflow ? std::round(x) : right - more;
+    for (int i = 0; i < count; ++i) { r.left.push_back(std::round(x)); x += r.width[i] + gap; }
+    r.visible = count; r.overflowWidth = more; r.overflowLeft = right - more;   // « N others » stays at the right end
     return r;
 }
 } // namespace BookmarksBar

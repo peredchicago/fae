@@ -232,7 +232,7 @@ public:
         // Hairline (design border 2 % white over the canvas), on the region's rounded outline.
         const auto size = target->GetSize(); const float px = size.width / std::max(1.f, static_cast<float>(target->GetPixelSize().width));
         brush->SetColor(Design::Tone(1, Layout::border));
-        if (!NativeUI::EdgeByWindows()) target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(px / 2, px / 2, size.width - px / 2, size.height - px / 2), Layout::radius, Layout::radius), brush, px);
+        if (!NativeUI::EdgeByWindows()) target->DrawRoundedRectangle(NativeUI::Rounded(D2D1::RectF(px / 2, px / 2, size.width - px / 2, size.height - px / 2), NativeUI::PopupRadius(Layout::radius), NativeUI::PopupRadius(Layout::radius)), brush, px);
     }
     // Native fixture: paint `data` into an offscreen chrome of the given width.
     void SetIconSource(std::function<std::shared_ptr<const FaviconImage>(const std::wstring&)> icon) { hooks_.icon = std::move(icon); }

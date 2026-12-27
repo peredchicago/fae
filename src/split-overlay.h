@@ -110,7 +110,7 @@ private:
             const float cx = (r.left + r.right) / 2, block = 36 + 12 + 14 + 4 + 14, top = (r.top + r.bottom - block) / 2, width = std::max(0.f, tile.box.W() - 32);
             const D2D1_RECT_F icon{cx - 18, top, cx + 18, top + 36};
             ID2D1Factory* factory = nullptr; t->GetFactory(&factory); ID2D1RoundedRectangleGeometry* mask = nullptr; ID2D1Layer* layer = nullptr;
-            if (factory) { factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(icon, 4, 4), &mask); factory->Release(); }
+            if (factory) { factory->CreateRoundedRectangleGeometry(NativeUI::Rounded(icon, 4, 4), &mask); factory->Release(); }
             if (mask && SUCCEEDED(t->CreateLayer(&layer))) t->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), mask), layer);
             if (tile.icon && tile.icon->width) Fav(t, b, tile.icon, icon, o);
             else { b->SetColor(Design::Tone(1, .08f * o)); t->FillRectangle(icon, b); }  // no icon yet: a quiet square, never a stand-in site
@@ -131,7 +131,7 @@ private:
             b->SetColor(SplitAccent(o));
             t->FillRectangle(row ? D2D1_RECT_F{cx - 1, g.top, cx + 1, g.bottom} : D2D1_RECT_F{g.left, cy - 1, g.right, cy + 1}, b);
             const D2D1_RECT_F pill = row ? D2D1_RECT_F{cx - 4, cy - 18, cx + 4, cy + 18} : D2D1_RECT_F{cx - 18, cy - 4, cx + 18, cy + 4};
-            t->FillRoundedRectangle(D2D1::RoundedRect(pill, 4, 4), b);
+            t->FillRoundedRectangle(NativeUI::Rounded(pill, 4, 4), b);
         }
     }
     template<class T> static void Drop(T*& p) { if (p) p->Release(); p = nullptr; }
@@ -171,20 +171,20 @@ private:
             t->CreateBitmap(D2D1::SizeU(image->width, image->height), image->pixels.data(), image->stride, props, &bitmap);
         }
         if (bitmap) { t->DrawBitmap(bitmap, r, opacity); bitmap->Release(); return; }
-        b->SetColor(Design::Tone(1, .9f * opacity)); t->FillRoundedRectangle(D2D1::RoundedRect(r, 4, 4), b);
+        b->SetColor(Design::Tone(1, .9f * opacity)); t->FillRoundedRectangle(NativeUI::Rounded(r, 4, 4), b);
     }
     void DrawPlate(ID2D1RenderTarget* t, ID2D1SolidColorBrush* b, const Plate& p) {
         const D2D1_RECT_F r{p.box.left, p.box.top, p.box.right, p.box.bottom};
-        b->SetColor(SplitAccent(tintOpacity * p.opacity)); t->FillRoundedRectangle(D2D1::RoundedRect(r, 8, 8), b);
+        b->SetColor(SplitAccent(tintOpacity * p.opacity)); t->FillRoundedRectangle(NativeUI::Rounded(r, 8, 8), b);
         b->SetColor(SplitAccent(p.opacity));
-        t->DrawRoundedRectangle(D2D1::RoundedRect({r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, 7, 7), b, 2);
+        t->DrawRoundedRectangle(NativeUI::Rounded({r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, 7, 7), b, 2);
         // Label: favicon, site (medium) and where it lands, on a solid accent chip (4.58:1).
         const float title = TextWidth(p.title, true), detail = TextWidth(p.detail, false);
         float w = 8 + 16 + 8 + title + (p.detail.empty() ? 0 : 6 + detail) + 12;
         w = std::min(w, std::min(240.f, std::max(0.f, p.box.W() - 24)));  // long names end in an ellipsis
         if (w < 48) return;
         const float x = std::round((r.left + r.right - w) / 2), y = r.top + 24;
-        b->SetColor(SplitAccent(p.opacity)); t->FillRoundedRectangle(D2D1::RoundedRect({x, y, x + w, y + 32}, 8, 8), b);
+        b->SetColor(SplitAccent(p.opacity)); t->FillRoundedRectangle(NativeUI::Rounded({x, y, x + w, y + 32}, 8, 8), b);
         Fav(t, b, p.favicon, {x + 8, y + 8, x + 24, y + 24}, p.opacity);
         const float room = w - 8 - 16 - 8 - 12, tw = std::min(title, room);
         Text(t, b, p.title, {x + 32, y, x + 32 + tw, y + 32}, true, p.opacity);
@@ -199,10 +199,10 @@ private:
         for (int i = 8; i >= 1; --i) {
             const float s = (float)i * 2;
             b->SetColor(D2D1::ColorF(0, 0, 0, .05f * c.opacity));
-            t->FillRoundedRectangle(D2D1::RoundedRect({r.left - s, r.top - s + 6, r.right + s, r.bottom + s + 6}, 6 + s, 6 + s), b);
+            t->FillRoundedRectangle(NativeUI::Rounded({r.left - s, r.top - s + 6, r.right + s, r.bottom + s + 6}, 6 + s, 6 + s), b);
         }
-        b->SetColor(Design::Tone(41 / 255.f, c.opacity)); t->FillRoundedRectangle(D2D1::RoundedRect(r, 8, 8), b);
-        b->SetColor(Design::Tone(1, 15 / 255.f * c.opacity)); t->DrawRoundedRectangle(D2D1::RoundedRect({r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f}, 7.5f, 7.5f), b, 1);
+        b->SetColor(Design::Tone(41 / 255.f, c.opacity)); t->FillRoundedRectangle(NativeUI::Rounded(r, 8, 8), b);
+        b->SetColor(Design::Tone(1, 15 / 255.f * c.opacity)); t->DrawRoundedRectangle(NativeUI::Rounded({r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f}, 7.5f, 7.5f), b, 1);
         Fav(t, b, c.favicon, {r.left + 8, r.top + 8, r.left + 24, r.top + 24}, c.opacity);
         if (r.right - 8 <= r.left + 32 || c.title.empty() || !write || !medium) return;
         // The tab's label: 14 medium, tracking -0.02 em (--tracking-browser-label), cut with « … » like the tab's.
@@ -219,11 +219,11 @@ private:
         for (int i = 8; i >= 1; --i) {  // 8 faint layers read as one soft 0 4 12 shadow, no visible steps
             const float s = (float)i * 1.5f;
             b->SetColor(D2D1::ColorF(0, 0, 0, .028f * c.opacity));
-            t->FillRoundedRectangle(D2D1::RoundedRect({r.left - s, r.top - s + 4, r.right + s, r.bottom + s + 4}, 6 + s, 6 + s), b);
+            t->FillRoundedRectangle(NativeUI::Rounded({r.left - s, r.top - s + 4, r.right + s, r.bottom + s + 4}, 6 + s, 6 + s), b);
         }
         // #127 (motion spec « soulevé »): #2A2A2A, a 1 DIP #3A3A3A border.
-        b->SetColor(Design::Tone(42 / 255.f, c.opacity)); t->FillRoundedRectangle(D2D1::RoundedRect(r, 8, 8), b);
-        b->SetColor(Design::Tone(58 / 255.f, c.opacity)); t->DrawRoundedRectangle(D2D1::RoundedRect({r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f}, 7.5f, 7.5f), b, 1);
+        b->SetColor(Design::Tone(42 / 255.f, c.opacity)); t->FillRoundedRectangle(NativeUI::Rounded(r, 8, 8), b);
+        b->SetColor(Design::Tone(58 / 255.f, c.opacity)); t->DrawRoundedRectangle(NativeUI::Rounded({r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f}, 7.5f, 7.5f), b, 1);
         Fav(t, b, c.favicon, {r.left + 8, r.top + 8, r.left + 24, r.top + 24}, c.opacity);
         if (r.right - 8 > r.left + 32) Text(t, b, c.title, {r.left + 32, r.top, r.right - 8, r.bottom}, true, c.opacity);   // a card flying home to a compact row (32 wide) has no room for it
     }
@@ -253,8 +253,8 @@ private:
     void DrawPill(ID2D1RenderTarget* t, ID2D1SolidColorBrush* b, const Pill& p) {
         const auto o = LayoutPill(p, t->GetSize()); const float title = o.title, detail = o.detail;
         const D2D1_RECT_F r = o.box;
-        b->SetColor(Design::Tone(41 / 255.f)); t->FillRoundedRectangle(D2D1::RoundedRect(r, 8, 8), b);
-        b->SetColor(Design::Tone(1, .10f)); t->DrawRoundedRectangle(D2D1::RoundedRect({r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f}, 7.5f, 7.5f), b, 1);
+        b->SetColor(Design::Tone(41 / 255.f)); t->FillRoundedRectangle(NativeUI::Rounded(r, 8, 8), b);
+        b->SetColor(Design::Tone(1, .10f)); t->DrawRoundedRectangle(NativeUI::Rounded({r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f}, 7.5f, 7.5f), b, 1);
         // Neutral "not allowed" glyph: never the accent, never the danger tone.
         b->SetColor(Design::Tone(1)); const float cx = r.left + 16, cy = r.top + 16;
         t->DrawEllipse(D2D1::Ellipse({cx, cy}, 6.5f, 6.5f), b, 1.5f); t->DrawLine({cx - 4.6f, cy + 4.6f}, {cx + 4.6f, cy - 4.6f}, b, 1.5f);

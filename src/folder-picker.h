@@ -121,7 +121,7 @@ class Popover {
         // Border (#2E2E2E, 1 DIP) on the rounded outline.
         const float px = t->GetSize().width / std::max(1.f, static_cast<float>(t->GetPixelSize().width));
         auto* b = chrome_.SolidBrush(); b->SetColor(Chrome::Rgb(P::popoverBorder));
-        if (!NativeUI::EdgeByWindows()) t->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(P::border / 2, P::border / 2, w - P::border / 2, h - P::border / 2), P::popoverRadius - P::border / 2, P::popoverRadius - P::border / 2), b, P::border);
+        if (!NativeUI::EdgeByWindows()) t->DrawRoundedRectangle(NativeUI::Rounded(D2D1::RectF(P::border / 2, P::border / 2, w - P::border / 2, h - P::border / 2), NativeUI::PopupRadius(P::popoverRadius - P::border / 2), NativeUI::PopupRadius(P::popoverRadius - P::border / 2)), b, P::border);
         (void)px;
         if (t->EndDraw() == D2DERR_RECREATE_TARGET) chrome_.RecreateTarget();
     }

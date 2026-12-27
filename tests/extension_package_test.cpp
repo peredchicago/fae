@@ -93,6 +93,9 @@ int main() {
         auto put = [&](const char* type) { std::ofstream(std::filesystem::path(w + L"\\manifest.json"), std::ios::binary | std::ios::trunc) << "{\"name\":\"n\",\"manifest_version\":3,\"background\":{\"service_worker\":\"js/bg.js\"" << type << "}}"; WrapWorker(w); };
         std::string t; put(""); Check(ReadManifest(w, m, error) && Str(m.json.Get("background")->Get("service_worker")) == "js/fae-worker.js" && ReadFile(w + L"\\js\\fae-worker.js", t) && t == "importScripts('fae-tabs.js','bg.js');\n", "worker wrapped (classic)");
         put(",\"type\":\"module\""); Check(ReadFile(w + L"\\js\\fae-worker.js", t) && t == "import './fae-tabs.js';\nimport './bg.js';\n", "worker wrapped (module)");
+        Check(!Exists(w + L"\\fae-known.txt"), "a new install is not known yet"); std::ofstream(std::filesystem::path(w + L"\\js\\fae-tabs.js")) << "old"; WorkerKnown(w);
+        Check(ReadFile(w + L"\\js\\fae-tabs.js", t) && t == WorkerTabs && Exists(w + L"\\fae-known.txt"), "known: its worker file is up to date");
+        Check(ReadManifest(w, m, error) && Str(m.json.Get("background")->Get("service_worker")) == "js/fae-worker.js" && ReadFile(w + L"\\js\\fae-worker.js", t) && t == "import './fae-tabs.js';\nimport './bg.js';\n", "known: never wrapped twice");
     }
 
     // Refusals.

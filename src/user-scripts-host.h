@@ -45,7 +45,7 @@ void OfferScript(const std::shared_ptr<Tab>& t){
         scriptOfferTab=t->serial;contextToast.Show(c,PageScreenRect(),[s](bool acted){if(acted)InstallScript(s);});});
 }
 void WatchUserScripts(const std::shared_ptr<Tab>& t){
-    if(privateWindow||smoke)return;Com<ICoreWebView2_2> v;EventRegistrationToken token{};const EngineTab weak(t);if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_2,(void**)&v.p))||!v.p)return;
+    if(privateWindow||InPrivateJar(t)||smoke)return;Com<ICoreWebView2_2> v;EventRegistrationToken token{};const EngineTab weak(t);if(FAILED(t->view->QueryInterface(IID_ICoreWebView2_2,(void**)&v.p))||!v.p)return;
     auto read=Callback<ICoreWebView2DOMContentLoadedEventHandler,ICoreWebView2*,ICoreWebView2DOMContentLoadedEventArgs*>([weak](ICoreWebView2* view,ICoreWebView2DOMContentLoadedEventArgs*)->HRESULT{
         auto t=weak.lock();if(!t||t->closed||halted)return S_OK;LPWSTR s=nullptr;std::wstring url;if(SUCCEEDED(view->get_Source(&s))&&s){url=s;CoTaskMemFree(s);}   // the document's own address, not the one an error page shows
         const auto path=US::Split(url).path;const auto bare=path.substr(0,path.find(L'?'));if(bare.size()>8&&bare.compare(bare.size()-8,8,L".user.js")==0&&WebPage(t))OfferScript(t);

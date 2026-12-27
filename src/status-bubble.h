@@ -131,7 +131,7 @@ private:
                 // Square everywhere but the top-right corner: a rectangle plus a rounded square there.
                 target->FillRectangle(D2D1::RectF(0, r, wDip, hDip), brush);
                 target->FillRectangle(D2D1::RectF(0, 0, wDip - r, r), brush);
-                target->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(std::max(0.f, wDip - 2 * r), 0, wDip, 2 * r), r, r), brush);
+                target->FillRoundedRectangle(NativeUI::Rounded(D2D1::RectF(std::max(0.f, wDip - 2 * r), 0, wDip, 2 * r), r, r), brush);
                 if (auto* layout = MakeLayout(text_, std::max(1.f, wDip - 2 * Layout::padX))) {
                     DWRITE_TEXT_METRICS m{}; layout->GetMetrics(&m);
                     if (m.widthIncludingTrailingWhitespace > wDip - 2 * Layout::padX) {

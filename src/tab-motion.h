@@ -68,8 +68,14 @@ inline float TabContentOpacity(float presence) noexcept { return Ease((presence-
 // host), so the tabs seen asleep stay in `dozing` until their selection fade ends, and nothing switches mid-fade.
 namespace TabSleep {
 inline constexpr float favicon = .6f, title = .68f;   // title: Design::Text::secondary
-inline float Favicon(float dim) noexcept { return 1-(1-favicon)*Clamp(dim); }
-inline float Title(float rest, float dim) noexcept { return rest+(title-rest)*Clamp(dim); }
+inline constexpr float greyFavicon = .3f, greyTitle = .4f;
+// How an unloaded tab looks: Réglages > Onglets, or fae-theme.json « sleeping », which wins.
+enum Look { Dimmed, Greyed, Struck, Plain, LookCount };
+inline int lookTheme = -1, lookChosen = Dimmed;
+inline int Current() noexcept { return lookTheme >= 0 ? lookTheme : lookChosen; }
+inline float Favicon(float dim) noexcept { const int l = Current(); return l == Plain ? 1.f : 1-(1-(l == Greyed ? greyFavicon : favicon))*Clamp(dim); }
+inline float Title(float rest, float dim) noexcept { const int l = Current(); return l == Plain ? rest : rest+((l == Greyed ? greyTitle : title)-rest)*Clamp(dim); }
+inline float Strike(float dim) noexcept { return Current() == Struck ? Clamp(dim) : 0.f; }
 inline float Dim(std::set<unsigned>& dozing, unsigned key, bool asleep, bool selected, float emphasis) {
     if (asleep || (selected && emphasis < 1 && dozing.count(key))) { dozing.insert(key); return 1-Clamp(emphasis); }
     dozing.erase(key); return 0;
@@ -89,8 +95,9 @@ class TabStripMotion {
     std::vector<Entry> entries_;
     Spring tab_{.05f}, scroll_{.05f}, view_{.05f};
     float gap_ = 0;
-    std::set<unsigned> compact_; float compactWidth_ = 0; unsigned wideKey_ = 0; float wideExtra_ = 0;   // the active tab: that much wider than the others
+    std::set<unsigned> compact_; float compactWidth_ = 0, compactTrail_ = 0; unsigned wideKey_ = 0; float wideExtra_ = 0;   // the active tab: that much wider than the others
     // pinned tabs: their own fixed width
+    std::map<unsigned, float> lead_; std::set<unsigned> hidden_;   // tab groups: the chip's room before a tab, the folded tabs
     bool overflow_ = false, initialized_ = false, reduced_ = false;
     bool ViewSprung(Time now) const noexcept { return overflow_ || view_.Moving(now); }
     float Extra(unsigned key) const noexcept { return key == wideKey_ && !compact_.count(key) ? wideExtra_ : 0; }
@@ -110,9 +117,10 @@ public:
     void SetParams(const TabMotionParams& p) noexcept { params_ = p; }
     const TabMotionParams& Params() const noexcept { return params_; }
     // The tabs drawn at a fixed width (pinned), whatever the others' width.
-    void SetCompact(std::set<unsigned> keys, float width) { compact_ = std::move(keys); compactWidth_ = width; }
+    void SetCompact(std::set<unsigned> keys, float width, float trail = 0) { compact_ = std::move(keys); compactWidth_ = width; compactTrail_ = trail; }
     // The one tab wider than the others, by `extra` (0: none).
     void SetWide(unsigned key, float extra) { wideKey_ = key; wideExtra_ = extra; }
+    void SetGroups(std::map<unsigned, float> lead, std::set<unsigned> hidden) { lead_ = std::move(lead); hidden_ = std::move(hidden); }
 
     // `keys`: stable, nonzero, never-reused tab identities in display order.
     // Returns true when this call started motion that needs frames.
@@ -187,7 +195,7 @@ public:
     TabLayoutFrame Sample(Time now) const {
         TabLayoutFrame f;
         f.tab = std::max(0.f, tab_.Value(now));
-        float x = 0; int index = 0;
+        float x = 0; int index = 0; bool afterCompact = false;
         f.items.reserve(entries_.size());
         for (const auto& e : entries_) {
             if (Gone(e, now)) continue; // collapsed and fully blurred out
@@ -197,6 +205,9 @@ public:
             item.exit = e.exit.Value(now);
             // Ghosts keep their content at full strength: the whole tab fades as one layer.
             item.opacity = e.closing ? 1.f : ContentOf(e, item.presence, now)*item.fill;
+            if (compact_.count(e.key)) afterCompact = true; else if (afterCompact) { x += compactTrail_; afterCompact = false; }
+            if (const auto lead = lead_.find(e.key); lead != lead_.end()) x += lead->second;
+            if (hidden_.count(e.key)) item.presence = 0;
             item.slot = x;
             if (compact_.count(e.key)) item.width = compactWidth_;
             else if (const float extra = e.extra.Value(now); extra > 0) item.width = f.tab+extra;

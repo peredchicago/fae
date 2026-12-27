@@ -77,17 +77,21 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 | Élément | Taille |
 |---|---|
 | Rangée d'onglets / adresse / favoris | 44 / 40 / 30 |
-| Onglet | 180 (215 dès 1500 de large) ; 88 au moins, puis la rangée défile (36 pour un onglet épinglé) ; l'ouvert 168, puis 130 dès que les autres passent sous 100 ; 4 d'écart |
+| Onglet | 180 (215 dès 1500 de large) ; 88 au moins, puis la rangée défile (un onglet épinglé est une tuile de 46) ; l'ouvert 168, puis 130 dès que les autres passent sous 100 ; 4 d'écart |
+| Onglet épinglé | Une tuile à fond et bord, icône de 20, l'ouverte cerclée de l'accent, au rayon du thème. En haut : 46 de large, puis un trait (12). Sur le côté : grille de carrés (48 au moins, 6 d'écart) sous l'adresse ; en icônes seules, carrés de 40. `DrawPinTile`, `chrome.h` |
+| Barre d'outils en rangée | Réglage `side-toolbar` (éteint), onglets sur le côté : navigation, adresse et outils dans la barre de fenêtre (40), au-dessus des favoris ; la colonne ne garde que profil (menu principal), épinglés et onglets. `size.pinned` (28 à 64) de `fae-theme.json` règle les tuiles |
 | Logo | de x 0 à 44, dans la rangée d'onglets ; ailes de 24 de large |
 | Bouton d'outil | 34, icône 18, 2 d'écart |
-| Adresse | 760 au plus, centrée sur la fenêtre |
+| Adresse | 760 au plus, centrée sur la fenêtre ; réglage « Toute la largeur » : de la navigation aux outils (pas en Cadre effacé) |
 | Page | à 8 du bord, coins bas de 10 |
 | Ligne de menu ou de panneau, bouton | 34 |
 | Panneau | 12 de marge, 14 en haut |
 
 ### Favoris, quand la place manque
 
-Dans l'ordre : écart plus serré ; puis les sites perdent leur nom **en partant de la fin** (les dossiers le gardent) ; puis seulement « N autres ». Un favori sans nom le dit au survol. `BookmarksBar::Arrange`, `src/bookmarks-bar.h`.
+Écarts fixes et serrés (2), « N autres » au bout à droite. Dans l'ordre : les sites perdent leur nom **en partant de la fin** (les dossiers le gardent) ; puis seulement « N autres ». Un favori sans nom le dit au survol. `BookmarksBar::Arrange`, `src/bookmarks-bar.h`.
+
+Un titre fait d'espaces ou de caractères de largeur nulle compte pour « sans nom ». Un séparateur est un favori vers `www.separator.mayastudios.com` (format de fichier inchangé) : un trait de 1 DIP, 7 de large. Onglets sur le côté, le réglage « Favoris en rangée » remet la barre au-dessus de la page, à droite du panneau.
 
 ## Les trois directions, une seule « Disposition »
 
@@ -105,11 +109,13 @@ Constante `kUiDirection`, réglée dans **Réglages › Apparence › Dispositio
 |---|---|---|
 | Rangée d'onglets | `chrome.h`, `tab-title.h` | L'ouvert descend dans la pièce ; les autres sans fond. × au survol. Un onglet qui joue garde son haut-parleur. Bulle : titre, site et vraie image de la page |
 | Menu principal | `main-menu.h` | Sous le logo : en ce moment (sons, téléchargements), cette page, six portes, profils, outils |
-| Barre d'outils | `chrome.h` | Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; le téléchargement en cours montre son pourcentage |
+| Barre d'outils | `chrome.h` | Les icônes d'extensions épinglées se réordonnent au glisser-déposer (ou par leur menu : gauche, droite) ; Boutons fantômes de 34, icônes de 18, aucune plaque au repos ; le téléchargement en cours montre son pourcentage |
 | Champ d'adresse | `chrome.h`, `address-popup.h` | Creusé dans la pièce, centré ; suggestions accrochées au pied de la barre, un trait entre pages et recherches |
 | Vue partagée | `split-view.h`, `chrome.h` | 8 entre deux pages ; au-dessus de chacune un bandeau de 32 : icône, site, « remettre en onglet » au survol, croix. Celui de la page active est au ton « choisi ». Rien en plein écran ni en Mode Focus : les cadres au survol (`split-frames.h`) y prennent le relais |
+| Groupes d’onglets | `tab-groups.h`, `groups-integration.h` | Une pastille de la couleur du groupe (encre sombre) avant son premier onglet, un filet de 2 sous chacun ; sur le côté, à gauche de la ligne. Huit couleurs, ni beige ni jaune pâle |
+| Conteneurs | `containers.h`, `containers-integration.h` | Un filet de 3 de sa couleur en haut de l’onglet ; sur le côté, au bord droit de la ligne. Cookies et stockage à part |
 | Barre de favoris | `bookmarks-bar.h` | Geist 13 ; vraie icône de dossier ; tous là, l'icône seule quand la place manque |
-| Menus | `context-menu.h` | Lignes de 34, icône de 18, raccourci en petit texte ; positions de vue partagée et contenus de dossier en tuiles |
+| Menus | `context-menu.h` | Lignes de 34, icône de 18, raccourci en petit texte ; positions de vue partagée en tuiles ; un dossier de favoris est une liste avec sous-menus, ou des tuiles (Réglages › Favoris) |
 | Étoile | `bookmark-popover.h` | L'image de la page, le nom, l'adresse, le dossier, Retirer et Terminé |
 | Sons | `sheet.h`, `audio-sheet.h` | Toutes les sources de même taille, en grille d'une à trois colonnes : image de 192 × 108, entière et jamais agrandie, un curseur, une valeur à droite. L'encoche « 100 % » est écrite sous la piste, aux 72 % sur toutes les lignes ; au-delà, l'amplification jusqu'à 300 % en trait fin. Une seule source : un petit panneau de 400 à droite |
 | Téléchargements | `sheet.h`, `download-sheet.h` | Une feuille à cartes (aperçu du fichier, nom, taille), « Tout voir » l'ouvre en grand, par jour. En cours : « x sur y Mo · temps restant » ; un dossier à droite de chaque fichier. Sans aperçu possible : la grande icône du type ; fichier effacé : la même, voilée |

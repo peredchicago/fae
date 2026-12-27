@@ -130,7 +130,7 @@ private:
         ID2D1SolidColorBrush* fill = nullptr;
         if (!image || !image->width || !image->height || image->pixels.empty()) {
             if (SUCCEEDED(t->CreateSolidColorBrush(Design::Tone(1, .9f * alpha), &fill))) {
-                t->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(b.left, b.top, b.right, b.bottom), Layout::faviconRadius, Layout::faviconRadius), fill); fill->Release(); }
+                t->FillRoundedRectangle(NativeUI::Rounded(D2D1::RectF(b.left, b.top, b.right, b.bottom), Layout::faviconRadius, Layout::faviconRadius), fill); fill->Release(); }
             return;
         }
         ID2D1Bitmap* bitmap = nullptr; auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
@@ -140,7 +140,7 @@ private:
         ID2D1BitmapBrush* brush = nullptr;
         if (SUCCEEDED(t->CreateBitmapBrush(bitmap, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), D2D1::BrushProperties(alpha), &brush))) {
             brush->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(r.left, r.top));
-            t->FillRoundedRectangle(D2D1::RoundedRect(r, Layout::faviconRadius, Layout::faviconRadius), brush); brush->Release();
+            t->FillRoundedRectangle(NativeUI::Rounded(r, Layout::faviconRadius, Layout::faviconRadius), brush); brush->Release();
         }
         bitmap->Release();
     }

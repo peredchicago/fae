@@ -104,7 +104,7 @@ void PlaceScrollbars(unsigned serial,PageScrollbar& s,NativeChrome::Motion::Time
     // Outer bottom corners are rounded only where the page meets the viewport's own (18 DIP at the bottom right; square maximised or full screen).
     // Mode Focus (src/focus-mode.h): 6 DIP corners, the top ones included.
     const bool square=IsZoomed(window)||InFullscreen();
-    const float corner=square?0.f:chrome.floating?FM::pageRadius:chrome.sidebar?NativeChrome::Sidebar::Zone::pageRadius:NativeChrome::Design::Page::bottomRight,topCorner=square||!chrome.floating?0.f:FM::pageRadius;
+    const float corner=square?0.f:chrome.floating?NativeChrome::Design::Radius::Cap(FM::pageRadius):chrome.sidebar?NativeChrome::Design::Radius::Cap(NativeChrome::Sidebar::Zone::pageRadius):NativeChrome::Design::Page::bottomRight,topCorner=square||!chrome.floating?0.f:NativeChrome::Design::Radius::Cap(FM::pageRadius);
     s.layout=SB::Compute(t->scroll,(float)(p.right-p.left),(float)(p.bottom-p.top),scale,corner,topCorner);
     s.motion.Advance(now);const auto v=s.motion.Sample(now);
     for(int k=0;k<2;++k){

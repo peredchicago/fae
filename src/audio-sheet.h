@@ -39,6 +39,7 @@ class Page final : public Sheet::Page {
     static std::wstring Line(const Audio::Row& r) {
         std::wstring who = r.artist.empty() ? r.site : TRF(sounds_artist_site, r.artist, r.site);
         if (r.duration > 0 && r.position >= 0) return TRF(sounds_position, who, TimeText(r.position), TimeText(r.duration));
+        if (r.mutedTab) return who + L", " + TR(sounds_tab_muted);
         if (r.muted) return who + L", " + TR(sounds_muted_tab);
         return r.kind == Audio::Kind::Media ? who : who + L", " + (r.held ? TR(sounds_paused) : r.kind == Audio::Kind::Effect ? TR(sounds_short) : TR(sounds_silent));
     }
@@ -55,6 +56,7 @@ class Page final : public Sheet::Page {
             const D2D1_RECT_F bar{b.left + 3, b.bottom - 4, b.right - 9, b.bottom}; f.Rect(bar, Design::Tone(1, .45f));
             const auto p = Design::Accent::Get(); f.Rect({bar.left, bar.top, bar.left + (bar.right - bar.left) * static_cast<float>(std::clamp(r.position / r.duration, 0., 1.)), bar.bottom}, D2D1::ColorF(p.r, p.g, p.b, 1));
         }
+        if (r.tab < 0) return;   // a muted site without a tab: nothing to show
         auto& s = f.Hot(Id(i, Show), b, TRF(audio_row_show_tab, r.title)); s.automation = L"Sound.Show." + r.site; s.cursor = IDC_HAND; f.Ring(s.id, b, Design::Radius::field);
     }
     // Title, second line and pause; under them speaker, slider, value, and the notch's name. 88 high, whatever the block.
@@ -130,7 +132,7 @@ public:
         auto* it = Of(id); if (!it) return; auto& r = it->row;
         switch ((id - Sheet::FirstId) % 4) {
         case Show: if (hooks_.show && r.tab >= 0) { const int tab = r.tab; sheet->Hide(false, true); hooks_.show(tab); } break;
-        case Speaker: { const auto known = remembered_.find(r.site); const int next = Audio::ToggleMute(r.percent, known == remembered_.end() ? 0 : known->second); Set(*it, next, true); sheet->Say(next ? TRF(audio_announce_unmuted, r.site, Audio::PercentText(next)) : TRF(audio_announce_muted, r.site)); sheet->Refresh(); break; }
+        case Speaker: { const auto known = remembered_.find(r.site); const int next = Audio::ToggleMute(r.percent, known == remembered_.end() ? r.unmuted : known->second); Set(*it, next, true); sheet->Say(next ? TRF(audio_announce_unmuted, r.site, Audio::PercentText(next)) : TRF(audio_announce_muted, r.site)); sheet->Refresh(); break; }
         case Play: if (hooks_.play && r.tab >= 0) hooks_.play(r.tab, !r.playingMedia); break;
         default: break;
         }

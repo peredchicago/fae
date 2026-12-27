@@ -236,6 +236,10 @@ void StartRetry(int id, const std::wstring& target) {
         if (SUCCEEDED(environment->QueryInterface(IID_ICoreWebView2Environment10, (void**)&env10.p)) && env10.p && SUCCEEDED(env10->CreateCoreWebView2ControllerOptions(&options.p)) && options.p
             && SUCCEEDED(options->put_IsInPrivateModeEnabled(TRUE)) && SUCCEEDED(options->put_ProfileName(PrivateProfileName)))
             hr = env10->CreateCoreWebView2ControllerWithOptions(window, options.p, done);
+    } else if (item->container) {   // the cookies that asked the first time, never the profile's
+        Com<ICoreWebView2Environment10> env10; Com<ICoreWebView2ControllerOptions> options;
+        if (Containers::Load(dataDir).Find(item->container) && ContainerOptions(environment.p, item->container, env10, options))
+            hr = env10->CreateCoreWebView2ControllerWithOptions(window, options.p, done);
     } else hr = environment->CreateCoreWebView2Controller(window, done);
     done->Release();
     if (FAILED(hr)) { RetryFailed(job, I18n::Id::download_error_interrupted); return; }

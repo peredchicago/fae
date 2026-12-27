@@ -21,7 +21,8 @@ namespace NativeChrome {
 namespace ShortcutsPanel {
 namespace Layout {
 inline constexpr float width = 560, radius = 8, header = 56, filter = 44, close = Design::Size::control, closeGlyph = 14;
-inline constexpr float sectionTop = 8, heading = 28, row = 36, rowRadius = Design::Radius::button, padX = 12, rowPad = 8, field = 34, bottom = 12;
+inline float &rowRadius = Design::Radius::button;
+inline constexpr float sectionTop = 8, heading = 28, row = 36, padX = 12, rowPad = 8, field = 34, bottom = 12;
 inline constexpr float pageMargin = 24, enterMs = 160, slide = 8, fade = 40;
 inline constexpr float veil = 0xB8 / 255.f;   // the dialogs' own veil (Modal), over the whole window, in every size
 inline constexpr unsigned Surface = 0x1D;   // Design::Surface::panel, like every panel (the canvas, darker, made it look foreign)

@@ -19,6 +19,7 @@
 // folder has a look stays `browser-bookmarks 1`, byte for byte as before; both read.
 // An older build never overwrites a version 2 file (ProfileStore: unknown format).
 #include <algorithm>
+#include <cwctype>
 #include <cstdint>
 #include <istream>
 #include <iterator>
@@ -69,6 +70,16 @@ inline const std::vector<std::string>& Headers() { static const std::vector<std:
 inline bool StyleKey(const std::string& key) {
     if (key.size() > 32) return false;
     for (char c : key) if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    return true;
+}
+// Separators are ordinary links to this address (the Vivaldi-less trick people already use): the file format does not
+// change, so an older build keeps them, and merge, move, undo and delete need nothing of their own.
+inline const wchar_t* const SeparatorUrl = L"https://www.separator.mayastudios.com/";
+inline bool IsSeparator(const std::wstring& url) { return AddressBar::SiteOf(url) == L"separator.mayastudios.com"; }
+inline bool IsSeparator(const Node& n) { return n.kind == Kind::Link && IsSeparator(n.url); }
+// Only spaces and zero-width characters (a U+200B title is how people ask for an icon without a name).
+inline bool Blank(const std::wstring& t) {
+    for (wchar_t c : t) if (!iswspace(c) && !(c >= 0x200B && c <= 0x200D) && c != 0x2060 && c != 0xFEFF) return false;
     return true;
 }
 // What the bar and menus show for a node: its title, or its readable address when untitled.
@@ -178,7 +189,7 @@ public:
     // Links in a folder's whole subtree ("Ouvrir les 12 favoris"); 1 for a link.
     std::size_t CountLinks(Id id) const {
         std::size_t count = 0;
-        for (Id x : Subtree(id)) if (nodes_.at(x).kind == Kind::Link) ++count;
+        for (Id x : Subtree(id)) if (nodes_.at(x).kind == Kind::Link && !IsSeparator(nodes_.at(x))) ++count;
         return count;
     }
     // Links whose URL matches `url` (UrlKey), most recently added first.

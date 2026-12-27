@@ -82,7 +82,7 @@ inline std::vector<UI::BarItem> BarItems(const std::vector<BI::Item>& roots, std
         if (BI::RoleOf(root.key) != BI::RootRole::Bar) continue;
         for (const auto& it : root.children) {
             if (out.size() >= limit) break;
-            if (!it.folder && !Bookmarks::Admissible(it.url)) continue;
+            if (!it.folder && (!Bookmarks::Admissible(it.url) || Bookmarks::IsSeparator(it.url))) continue;
             out.push_back({it.title.empty() ? it.url : it.title, it.folder, it.folder ? std::wstring() : AddressBar::SiteOf(it.url), nullptr});
         }
     }

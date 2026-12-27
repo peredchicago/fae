@@ -313,7 +313,7 @@ void PrintSaved(PrintSavedResult* r){
     WorkspaceScope scope(r->owner);
     if(!r->ok){Log(L"PRINT PDF not written "+r->path);PdfDialogSaveFailed(PdfFailureIn(std::filesystem::path(r->path).parent_path().wstring(),r->error),r->st,r->tab);return;}
     DL::Item item;item.id=nextDownloadId++;item.path=r->path;item.uri=r->uri;item.started=r->started;item.state=DL::State::Completed;item.total=item.received=r->size;
-    downloads.insert(downloads.begin(),item);SaveDownloads();Log(L"PRINT PDF saved "+DL::FileName(r->path));
+    if(!PrivateContext())downloads.insert(downloads.begin(),item);SaveDownloads();Log(L"PRINT PDF saved "+DL::FileName(r->path));
     if(DownloadsOpen())DownloadsChanged();else DownloadToast(item.id);
 }
 // QA sink: the job a printer would have received, as a PDF and its settings, never a real printer.

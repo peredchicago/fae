@@ -123,8 +123,8 @@ int CloseWindowNote(){
 std::string ClosedWindowText(){
     if(smoke||privateWindow||!sessionReady||halted||closeWithoutPrompt||selfUpdateRestart||!window||pages.empty()||pages.size()>128)return {};
     BrowserSession::State state;const int own=OwnCount();std::vector<std::string> titles;   // without Hermès' tabs
-    for(int i=0;i<own;++i){auto& tab=pages[i];if(tab->settingsPage)continue; /* « Réglages » is not kept */state.urls.push_back(tab->home?"":Utf8(tab->uri));titles.push_back(Utf8(tab->title));}
-    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();
+    for(int i=0;i<own;++i){auto& tab=pages[i];if(Unkept(*tab))continue; /* « Réglages », « Privé » */state.urls.push_back(tab->home?"":Utf8(tab->uri));titles.push_back(Utf8(tab->title));}
+    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();FillSessionGroups(state,own);FillSessionContainers(state,own);
     WINDOWPLACEMENT wp{sizeof(wp)};RECT place{};bool maximized=false;
     if(!InFullscreen()&&GetWindowPlacement(window,&wp)){place=wp.rcNormalPosition;maximized=IsZoomed(window)!=FALSE;}   // full screen: Windows' usual place
     return WindowSessions::Closed::Text(WindowSessions::Closed::NowMs(),place,maximized,titles,state);
@@ -202,7 +202,7 @@ void ReopenTabLimit(){
     TabsToast(std::move(spec),[entry](bool acted){
         if(!acted)return;
         for(auto it=closedTabs.rbegin();it!=closedTabs.rend();++it)if(it->uri==entry.uri&&it->title==entry.title&&it->index==entry.index){closedTabs.erase(std::next(it).base());break;}
-        OpenWindowWith({entry.uri});});
+        OpenWindowWith({entry.uri},{entry.container});});
     Log(L"TABS reopen at the limit: limit toast");
 }
 
@@ -278,9 +278,9 @@ void LayoutGlideApply(){
     if(chrome.sidebar!=g.toSide)return;   // switched by something else (a profile's settings): LayoutGlideTick ends it
     const float p=LayoutGlideP(),texts=LayoutGlideTextsIn(now),W=chrome.ClientWidth(),H=chrome.height;
     if(chrome.sidebar)g.sideMode=SidebarEffective();const bool compact=g.sideMode==SBar::Mode::Compact;
-    const float band=chrome.annotationBand,topTop=V::ContentTop(chrome.bandShown)+band,sideBar=compact?Z::compactBar:Z::bar,sideTop=sideBar+band;
+    const float band=chrome.annotationBand,topTop=V::ContentTop(chrome.bandShown)+band,sideBar=compact?Z::compactBar:Z::bar,sideRow=chrome.bandRow&&chrome.bandShown?V::bandExtra:0.f,sideTop=sideBar+sideRow+band;
     chrome.glideTop=topTop+(sideTop-topTop)*p;chrome.glideButtons=p;chrome.layoutTexts=texts;
-    {const float from=V::ContentTop(chrome.bandShown);V::DrawerTopValue()=from+((compact?Z::compactDrawerTop:Z::drawerTop)-from)*p;}
+    {const float from=V::ContentTop(chrome.bandShown);V::DrawerTopValue()=from+((compact?Z::compactDrawerTop:Z::drawerTop)+sideRow-from)*p;}
     const float topBar=std::clamp(1-p/LayoutGlideTiming::barFade,0.f,1.f);   // the top bar's presence
     if(chrome.sidebar){   // the panel live at its width, cut at p (the page's left on whole device pixels); its bar fades in over the top bar's picture
         float w=std::max(NativeChrome::Design::Page::inset,p*chrome.sidebarColumn);if(window){const float k=GetDpiForWindow(window)/96.f;if(k>0)w=std::round(w*k)/k;}
@@ -394,8 +394,8 @@ std::function<void()> sessionWriterPauseForTest;                        // host 
 std::string SessionStateText(){
     if(smoke||privateWindow||!sessionReady||pages.empty()||halted)return {};
     BrowserSession::State state;const int own=OwnCount();
-    for(int i=0;i<own;++i){auto& tab=pages[i];if(tab->settingsPage)continue; /* « Réglages » is not kept */state.urls.push_back(tab->home?"":Utf8(tab->uri));}
-    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();state.pinned=PinnedCount();
+    for(int i=0;i<own;++i){auto& tab=pages[i];if(Unkept(*tab))continue; /* « Réglages », « Privé » */state.urls.push_back(tab->home?"":Utf8(tab->uri));}
+    if(state.urls.empty())state.urls.push_back("");state.active=SessionActive((int)state.urls.size());state.groups=SessionGroups();state.pinned=SessionPlace(PinnedCount());FillSessionGroups(state,own);FillSessionContainers(state,own);
     std::ostringstream out;BrowserSession::Write(out,state);return out.str();
 }
 std::wstring SessionAutoTemp(const std::wstring& file){return file+L".auto.tmp";}

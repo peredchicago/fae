@@ -75,7 +75,7 @@ inline void Outline(Chrome& chrome, float w, float h, float radius, D2D1_COLOR_F
     auto* t = chrome.RenderTarget(); auto* b = chrome.SolidBrush(); if (!t || !b || (!own && NativeUI::EdgeByWindows())) return;   // Windows draws the edge
     const float px = t->GetSize().width / std::max(1.f, static_cast<float>(t->GetPixelSize().width));
     b->SetColor(color);
-    t->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(px / 2, px / 2, w - px / 2, h - px / 2), radius, radius), b, px);
+    t->DrawRoundedRectangle(NativeUI::Rounded(D2D1::RectF(px / 2, px / 2, w - px / 2, h - px / 2), NativeUI::PopupRadius(radius), NativeUI::PopupRadius(radius)), b, px);
 }
 inline void Fill(Chrome& chrome, D2D1_RECT_F r, float radius, D2D1_COLOR_F color) {
     auto* t = chrome.RenderTarget(); auto* b = chrome.SolidBrush(); if (!t || !b) return;

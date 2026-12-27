@@ -297,7 +297,7 @@ inline Modal::Spec Build(const Spec& s, bool anchored) {
         // the text 14/20 #FFFFFFB3 4 below; the actions right-aligned 8 further down, h 32, padding 12, radius 6:
         // « Attendre » #FFFFFFCC on #292929, « Recharger » white on the accent. Over the page area veiled with black
         // 50 % (#00000080) whose bottom corners follow the page's (6); the window centred in the browser window.
-        m.automationId = L"PageUnresponsive"; m.scope = Scope::Page; m.centerInOwner = true; m.scrimAlpha = 0x80 / 255.f; m.scrimBottomRadius = 8;
+        m.automationId = L"PageUnresponsive"; m.scope = Scope::Page; m.centerInOwner = true; m.scrimAlpha = 0x80 / 255.f; m.scrimBottomRadius = NativeChrome::Design::Radius::Cap(8);
         m.width = 400;
         m.hero = {{Hourglass::body, 0x3A3A3D, 0x3A3A3D, 0, 0}, {Hourglass::sand, 0xB5B5BA, 0x7A7A80, 2, 22}, {Hourglass::caps, 0xB5B5BA, 0x7A7A80, 2, 22}};
         m.title = TRF(hang_title, s.origin); m.body = TR(hang_body);

@@ -1,0 +1,79 @@
+/* Home extras: ALL their look is here. No colour of our own: extras.js sets --fx-* on :root from the theme. */
+#fx{font:14px/20px var(--fx-font);color:var(--fx-text);letter-spacing:normal;color-scheme:var(--fx-scheme)}
+:where(#fx,#fx *){box-sizing:border-box;margin:0;padding:0}
+:where(#fx *){font:inherit}   /* no weight: every rule below wins */
+#fx [hidden]{display:none!important}
+#fx :focus-visible{outline:2px solid var(--fx-state);outline-offset:-3px}
+.fx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* wallpaper: the poster behind the page; what the page writes on it gets an opaque plate */
+.fx-has-wall,.fx-has-wall body{background:transparent!important}
+.fx-has-wall{background:var(--fx-bg)!important}
+#fx-wall{position:fixed;inset:0;z-index:-1;overflow:hidden}
+#fx-wall img{position:absolute;object-fit:cover}
+#fx-wall div{position:absolute;inset:0;background:#000}
+.fx-has-wall #champ{visibility:hidden!important}
+.fx-has-wall .recherche{background:var(--fx-bg)!important;border:1px solid var(--fx-line)!important}
+.fx-has-wall .hello,.fx-has-wall .clock,.fx-has-wall .date,.fx-has-wall .rh,.fx-has-wall .heure.on{background:var(--fx-bg);color:var(--fx-text)!important;padding:4px 12px!important;width:fit-content;margin-top:0!important;margin-bottom:0!important}
+.fx-has-wall .rh{margin-top:24px!important;margin-bottom:8px!important}
+.fx-has-wall .card,.fx-has-wall .dock{background:var(--fx-bg)!important;border:1px solid var(--fx-line)!important}
+.fx-has-slab .resume{width:min(988px,100vw - 672px)!important}
+
+/* the slab: one opaque corner block, a line between its cells */
+#fx-widgets{position:fixed;right:24px;bottom:72px;z-index:3;width:288px;max-height:calc(100vh - 96px);overflow:auto;background:var(--fx-bg);border:1px solid var(--fx-line);border-radius:var(--fx-rp)}
+#fx-widgets:empty{display:none}
+.fx-cell{position:relative;padding:16px}
+.fx-cell+.fx-cell{border-top:1px solid var(--fx-line)}
+.fx-name{display:flex;justify-content:space-between;gap:8px;font-size:12px;line-height:16px;color:var(--fx-label);margin-bottom:4px!important}
+.fx-figure{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#fx .fx-big{font-size:32px;line-height:40px;font-variant-numeric:tabular-nums}
+.fx-detail{font-size:13px;line-height:18px;color:var(--fx-label)}
+.fx-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.fx-progress{position:absolute;left:0;bottom:0;height:2px;background:var(--fx-accent)}
+.fx-progress.fx-paused{opacity:.4}
+
+#fx button{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding:0 12px;background:var(--fx-field);color:var(--fx-text);border:0;border-radius:var(--fx-r);cursor:pointer}
+#fx button:hover{background:var(--fx-hover)}
+#fx button:active{box-shadow:inset 0 0 0 1px var(--fx-label)}
+#fx button.fx-icon{width:32px;padding:0}
+.fx-icon svg{width:16px;height:16px;fill:currentColor}
+
+/* cog, bottom right */
+#fx #fx-cog{position:fixed;right:24px;bottom:24px;z-index:4;width:40px;height:40px;padding:0;background:var(--fx-bg);border:1px solid var(--fx-line)}
+#fx-cog svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.4}
+
+/* the settings sheet */
+#fx-panel{position:fixed;right:0;top:0;bottom:0;z-index:5;width:420px;overflow:auto;padding:24px;background:var(--fx-bg);border-left:1px solid var(--fx-line);transition:opacity 120ms}
+@starting-style{#fx-panel{opacity:0}}
+#fx-panel.fx-instant{transition:none}
+@media (prefers-reduced-motion:reduce){#fx-panel{transition:none}}
+.fx-open #fx-cog{display:none!important}
+.fx-open #fx-widgets{right:444px;bottom:24px;max-height:calc(100vh - 48px)}
+#fx-panel header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#fx-panel h2{font-size:20px;line-height:28px}
+#fx #fx-close{width:40px;height:40px;padding:0}
+#fx-panel section{margin-top:24px!important;padding-top:16px;border-top:1px solid var(--fx-line)}
+#fx-panel h3{font-weight:500}
+#fx-panel label,.fx-line{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
+.fx-value{min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.fx-times{display:flex;gap:8px}
+
+#fx input[type=checkbox]{appearance:none;position:relative;flex:none;width:36px;height:20px;background:var(--fx-field);border:1px solid var(--fx-label);border-radius:min(var(--fx-r),10px);cursor:pointer}
+#fx input[type=checkbox]::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;background:var(--fx-label);border-radius:min(var(--fx-r),10px)}
+#fx input[type=checkbox]:checked{background:var(--fx-on);border-color:var(--fx-on)}
+#fx input[type=checkbox]:checked::after{left:18px;background:var(--fx-bg)}
+#fx input[type=range]{appearance:none;width:176px;height:16px;background:none;margin-left:auto}
+#fx input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--fx-line)}
+#fx input[type=range]::-webkit-slider-thumb{appearance:none;width:16px;height:16px;margin-top:-6px;background:var(--fx-state);border-radius:min(var(--fx-r),8px)}
+#fx input[type=text],#fx input[type=number]{height:32px;padding:0 8px;background:var(--fx-field);color:var(--fx-text);border:1px solid var(--fx-line);border-radius:var(--fx-r);min-width:0}
+#fx input[type=text]{flex:1}
+#fx input[type=number]{width:56px}
+#fx input.fx-bad{border-color:var(--fx-danger)}
+.fx-alert{color:var(--fx-danger);font-size:13px;margin-top:8px!important}
+.fx-credit{font-size:12px;color:var(--fx-label)}
+#fx #fx-places button{display:block;width:100%;height:44px;margin-top:4px!important;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+@media (max-width:999px){.fx-open #fx-widgets{display:none}}
+@media (max-width:759px){#fx-widgets{width:248px}#fx .fx-big{font-size:28px}.fx-figure{flex-wrap:wrap}}
+@media (max-width:639px){#fx-panel{width:100%}}
+@media (max-height:479px){#fx-widgets{display:none}}

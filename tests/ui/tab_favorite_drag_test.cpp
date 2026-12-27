@@ -113,7 +113,7 @@ int wmain(int argc,wchar_t** argv){setvbuf(stdout,nullptr,_IONBF,0);
      Expect(std::fabs(box.left-(BandMid(2)+20-tabDrag.grab))<=1.f&&std::fabs(box.top-(bandY-tabDrag.favGrabY))<.5f,"1:1 from the grab point");}
     Expect(tabDrag.fav.valid&&tabDrag.fav.slot==3&&chrome.bandTab.slot,"insertion index 3 (after Mobbin), its place opened");
     Expect(chrome.bandTab.left.size()==5&&chrome.bandTab.left[3]>chrome.BandRect(3).left&&chrome.bandTab.left[2]==chrome.BandRect(2).left,"the items after it step aside, the ones before stay");
-    {const float after=chrome.bandTab.slotLeft-chrome.BandRect(2).right;Expect(after>=BookmarksBar::Layout::gap-.5f&&after<=BookmarksBar::Layout::maxGap+.5f,"the place opens right after Mobbin");}
+    {const float after=chrome.bandTab.slotLeft-chrome.BandRect(2).right;Expect(std::fabs(after-BookmarksBar::Layout::gap)<=1.f,"the place opens right after Mobbin");}
     Expect(splitAnim.cardScale.target==102,"lifted: grows to x1.02 around the grab point");
     Paint(0);Paint(60);Shot(L"top-01-entree-60ms",60);
     Settle();Shot(L"top-02-entre-deux-favoris",1000);
