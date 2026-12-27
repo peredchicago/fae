@@ -232,12 +232,23 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
 #define FAE_WINDOW_GUARD "(()=>{const W=globalThis.chrome&&chrome.windows;if(!W||!W.remove)return;const rm=W.remove.bind(W),mine='chrome-extension://'+chrome.runtime.id+'/';" \
     "W.remove=(id,cb)=>{const p=W.get(id,{populate:true}).then(w=>(w.tabs||[]).every(t=>(t.url||t.pendingUrl||'').startsWith(mine))?rm(id):undefined);" \
     "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p}})();\n"
-// The tab on screen, for the worker; `own` asks the engine.
-#define FAE_ACTIVE_TAB "globalThis.__faeActive=async own=>{const mine='chrome-extension://'+chrome.runtime.id+'/',all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));" \
+// chrome.action's changes (icon, badge, title) are told on a channel of the extension's own: its page in
+// src/extension-icons.h hears them. The icon itself is kept, as the engine has no way to read it back.
+#define FAE_ACTION_TOLD "(()=>{const A=globalThis.chrome&&chrome.action;if(!A||!globalThis.BroadcastChannel)return;const C=new BroadcastChannel('fae-action'),icons=new Map,here=location.href;" \
+    "const url=p=>new URL(p,here).href,urls=p=>typeof p==='string'?url(p):Object.fromEntries(Object.entries(p).map(([k,v])=>[k,url(v)]));" \
+    "const note={setIcon:d=>{const at=d.tabId||0,icon=d.imageData?{image:d.imageData}:d.path?{path:urls(d.path)}:null;if(!icon)return;icons.delete(at);icons.set(at,icon);if(icons.size>64)icons.delete([...icons.keys()].find(k=>k));C.postMessage({at,icon})}};" \
+    "for(const k of ['setIcon','setBadgeText','setBadgeBackgroundColor','setBadgeTextColor','setTitle']){const own=A[k]&&A[k].bind(A);if(!own)continue;" \
+    "const told=d=>{try{(note[k]||(()=>C.postMessage({})))(d||{})}catch(_){}};" \
+    "A[k]=(d,cb)=>{if(typeof cb==='function')return own(d,(...r)=>{told(d);cb(...r)});const p=own(d);if(p&&p.then)p.then(()=>told(d),()=>{});return p}}" \
+    "C.onmessage=e=>{if(e.data&&e.data.hello)for(const [at,icon] of icons)C.postMessage({at,icon})}})();\n"
+// The tab on screen, for the worker and for the extension's page of src/extension-icons.h; `own` asks the engine. That
+// page (of any extension) is on its manifest.json and is no tab of the person's.
+#define FAE_ACTIVE_TAB "globalThis.__faeRelay=t=>{const u=t.url||t.pendingUrl||'';return u.startsWith('chrome-extension://')&&u.endsWith('/manifest.json')};" \
+    "globalThis.__faeActive=async own=>{const mine='chrome-extension://'+chrome.runtime.id+'/',all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)&&!__faeRelay(t)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));" \
     "if(all.length<2)return all[0];const w=await chrome.windows.getLastFocused().catch(()=>null),f=w&&all.find(t=>t.windowId===w.id);if(f===all[0])return f;" \
     "const seen=id=>Promise.race([new Promise(r=>setTimeout(r,400,false)),(async()=>(await chrome.scripting.executeScript({target:{tabId:id},injectImmediately:true,func:()=>document.visibilityState}))[0].result==='visible')().catch(()=>false)]);" \
     "const on=(await Promise.all(all.slice(0,8).map(t=>seen(t.id)))).indexOf(true);return on<0?f||all[0]:all[on]};\n"
-inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD FAE_ACTIVE_TAB R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);
+inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD FAE_ACTION_TOLD FAE_ACTIVE_TAB R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=q=>T0(q).then(l=>l.filter(t=>!__faeRelay(t))),T0=T.query.bind(T);
 const pick=async q=>{if(!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);
 const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;
 const at=await __faeActive(own);return at?(await own(r)).filter(t=>t.id===at.id):own(q)};

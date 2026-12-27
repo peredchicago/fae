@@ -42,7 +42,7 @@ void ReloadBlockingRules(const ExtensionRecord& r){
     EP::Manifest m;std::string error;bool on=false;for(const auto& e:userExtensions)on|=e.id==r.id&&e.enabled;
     if(!on||!EP::ReadManifest(r.folder,m,error)||!m.json.Get("declarative_net_request"))return;
     Com<ICoreWebView2Profile7> profile;if(!LiveProfile(IID_ICoreWebView2Profile7,(void**)&profile.p))return;
-    auto done=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([id=r.id](HRESULT hr,ICoreWebView2BrowserExtension*)->HRESULT{Log((FAILED(hr)?L"EXTENSIONS blocking rules not read again ":L"EXTENSIONS blocking rules read again ")+id);return S_OK;});
+    auto done=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([id=r.id](HRESULT hr,ICoreWebView2BrowserExtension*)->HRESULT{Log((FAILED(hr)?L"EXTENSIONS blocking rules not read again ":L"EXTENSIONS blocking rules read again ")+id);ExtensionIconsDrop(id);return S_OK;});
     profile->AddBrowserExtension(r.folder.c_str(),done);done->Release();
 }
 // ---- Once the engine answers ----------------------------------------------------------------------------------------

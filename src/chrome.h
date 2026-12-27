@@ -513,6 +513,7 @@ public:
     void SetFavicons(std::vector<std::shared_ptr<const FaviconImage>> images){favicons=std::move(images);
         auto kept=[&](const std::shared_ptr<const FaviconImage>& image){if(image==editFavicon||std::find(favicons.begin(),favicons.end(),image)!=favicons.end())return true;
             for(auto& item:bandItems){if(item.image==image)return true;}
+            for(auto& e:extensionButtons){if(e.image==image)return true;}
             for(auto& snap:tabSnapshots){if(snap.second.favicon==image)return true;}
             return false;};
         for(auto it=faviconBitmaps.begin();it!=faviconBitmaps.end();){if(!kept(it->first)){Drop(it->second);it=faviconBitmaps.erase(it);}else ++it;}}
@@ -997,7 +998,7 @@ public:
     }
     // The extensions in the toolbar (host-set): the pinned ones' icons, then the puzzle that opens their menu,
     // 24 DIP buttons 6 apart, just left of History; the address field and Audio / Annotate move left by their width.
-    struct ExtensionButton{std::wstring icon,tip,letter;};
+    struct ExtensionButton{std::wstring icon,tip,letter,badge;std::shared_ptr<const FaviconImage> image;/* drawn by the extension: before `icon` */static constexpr unsigned Own=0xFFFFFFFF;unsigned badgeBack=Own,badgeInk=Own;/* 0xRRGGBB; Own: Fae's */};
     std::vector<ExtensionButton> extensionButtons;bool extensionsButton=false;
     // The tools of the top bar, left to right, 32 DIP each, 4 apart (DESIGN.md « Barre d'outils »): the same list gives
     // their places, their focus order and the room the address (or the single row's tabs) has left.
@@ -1046,8 +1047,22 @@ public:
         const float size=style.iconSize*Motion::PressScale(state.press,motion&&motion->ReducedMotion(),!state.disabled);
         if(id==ExtensionsMenuId){Icon(L"ext",box,size,style.iconOpacity);return;}
         const int k=id-ExtensionButtonBase;if(k<0||k>=(int)extensionButtons.size())return;
-        if(auto* b=FileBitmap(extensionButtons[k].icon)){const float side=size*.9f,x=(box.left+box.right-side)/2,y=(box.top+box.bottom-side)/2;target->DrawBitmap(b,D2D1::RectF(x,y,x+side,y+side),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);return;}
-        Text(extensionButtons[k].letter,box,13,style.iconOpacity,false,true);
+        const auto& e=extensionButtons[k];const float side=size*.9f;
+        if(!DrawSiteImage(e.image,box,1,side)){
+            if(auto* b=FileBitmap(e.icon)){const float x=(box.left+box.right-side)/2,y=(box.top+box.bottom-side)/2;target->DrawBitmap(b,D2D1::RectF(x,y,x+side,y+side),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);}
+            else{const float w=TextWidth(e.letter,13,true);Text(e.letter,{(box.left+box.right-w)/2,box.top,box.right,box.bottom},13,style.iconOpacity,false,true);}}
+        if(!e.badge.empty())DrawBadge(e,box);
+    }
+    // An extension's badge (« FR », « 12 ») on its icon's lower right corner, inside its button. The ink it did not choose
+    // is the one that reads on its colour.
+    void DrawBadge(const ExtensionButton& e,D2D1_RECT_F box){
+        constexpr float size=9,high=12;const float text=std::ceil(TextWidth(e.badge,size,true)),wide=std::min(box.right-box.left,std::max(high,text+6)),right=std::min(box.right,(box.left+box.right)/2+std::max(wide/2,12.f));
+        const unsigned back=e.badgeBack==ExtensionButton::Own?Design::Palette::LavenderInk():e.badgeBack;
+        const bool light=((back>>16&255)*299+(back>>8&255)*587+(back&255)*114)/1000>140;const auto tone=D2D1::ColorF(e.badgeInk==ExtensionButton::Own?light?0x1A1522:0xFFFFFF:e.badgeInk);
+        const D2D1_RECT_F plate{right-wide,box.bottom-high-2,right,box.bottom-2};FillBox(plate,4,D2D1::ColorF(back));
+        const D2D1_RECT_F slot{plate.left+std::max(2.f,(wide-text)/2),plate.top,plate.right,plate.bottom};IDWriteTextLayout* layout=nullptr;TextMeasure m;
+        if(FAILED(CachedTextLayout(e.badge,slot,size,false,true,0,&layout,m)))return;
+        target->PushAxisAlignedClip(plate,D2D1_ANTIALIAS_MODE_ALIASED);EmojiText::Draw(target,D2D1::Point2F(slot.left,m.originY),layout,brush,tone,m.emoji);target->PopAxisAlignedClip();Drop(layout);
     }
     // Fae's icons in the palette's icon ink at `opacity`; folders in the lavender.
     void Icon(const wchar_t* name,D2D1_RECT_F rect,float size=16,float opacity=1){if(opacity<=0)return;

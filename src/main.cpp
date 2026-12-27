@@ -642,6 +642,7 @@ bool CrashPageOn(const std::shared_ptr<Tab>& t);   // src/elements-integration.h
 void LowMemoryArm();bool TabPast(const Tab& t,bool engineBack);bool TabAhead(const Tab& t,bool engineBack,bool engineForward);bool TabTravel(const std::shared_ptr<Tab>& t,bool back);   // src/tab-memory.h
 void OfferStoreInstall();   // src/extensions.h
 void ScriptOfferFollow();   // src/user-scripts-host.h
+void ExtensionIconsFollow();   // src/extension-icons.h
 void Update(){if(WorkspaceParked())return; /* a hidden profile's event: the window shows another profile */
     auto t=Active();if(!t)return;
     BOOL canGoBack=FALSE,canGoForward=FALSE;
@@ -655,7 +656,7 @@ void Update(){if(WorkspaceParked())return; /* a hidden profile's event: the wind
     chrome.SetEnabled('C',!t->home&&!t->uri.empty());if(!editing)SetWindowTextW(address,AddressBar::FieldText(t->addressDraft,t->home?std::wstring():t->uri).c_str()); /* QA Adresse 2: a kept draft, never rewritten by a page event */NativeUI::SetTextIfChanged(window,privateWindow?TRF(window_title_private,t->title):TRF(window_title,t->title)); /* only a new title reaches Windows: Update runs on every address, history and load event */RefreshTools(); /* builds the chrome (PERF-07: no second BuildChrome) */InvalidateRect(window,nullptr,FALSE);
     ScrollbarRefresh(NativeChrome::Motion::Now()); // home <-> page hides or restores the handle
     OfferStoreInstall();   // a Chrome Web Store page offers « Ajouter à Fae »
-    SidePanel::Follow();ScriptOfferFollow();
+    SidePanel::Follow();ScriptOfferFollow();ExtensionIconsFollow();
 }
 // Tab / profile switch transition (src/content-transition.h; functions defined before profile-workspace.h).
 ContentTransition::Overlay contentTransition; unsigned contentTransitionGeneration=0; constexpr UINT_PTR ContentTransitionTimerId=0x5051;
@@ -8377,6 +8378,7 @@ void CancelContentTransitionIfMoved(){if(contentTransition.Active())contentTrans
 #include "groups-integration.h"
 #include "containers-integration.h"
 #include "private-jar.h"
+#include "extension-icons.h"   // an extension's own icon, badge and title
 #include "onboarding-integration.h"
 #include "hermes-space.h"   // « Pont Hermès »
 #include "main-menu.h"      // The logo's menu

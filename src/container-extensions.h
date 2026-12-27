@@ -48,7 +48,7 @@ void ContainerStepNext(std::shared_ptr<ContainerSync> sync,size_t i){
         Log(L"CONTAINER extension "+(FAILED(hr)?L"failed, not "+std::wstring(names[s.what]):std::wstring(names[s.what]))+(sync->id==Containers::PrivateId?std::wstring():s.mark.id));
         if(SUCCEEDED(hr)&&(s.what==ContainerStep::Add||s.what==ContainerStep::Remove)){
             auto& marks=sync->marks;marks.erase(std::remove_if(marks.begin(),marks.end(),[&](const ContainerMark& m){return m.id==s.mark.id;}),marks.end());
-            if(s.what==ContainerStep::Add)marks.push_back(s.mark);SaveContainerMarks(sync->id,marks);}   // at each one: a crash repeats none
+            if(s.what==ContainerStep::Add)marks.push_back(s.mark);SaveContainerMarks(sync->id,marks);ExtensionIconsDrop(s.mark.id,sync->id);}   // at each one: a crash repeats none
         ContainerStepNext(sync,i+1);};
     HRESULT asked=E_FAIL;
     if(step.what==ContainerStep::Add){

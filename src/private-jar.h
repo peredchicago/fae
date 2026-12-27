@@ -95,13 +95,14 @@ void PrivateJarClosed(){
     for(auto& d:privateDownloads)if(d->view)return;
     if(extensionPopup.jar==Containers::PrivateId)CloseExtensionPopup();
     if(SidePanel::Jar()==Containers::PrivateId)SidePanel::Close();
+    ExtensionIconsClose(Containers::PrivateId);
     const auto jar=found->second;found->second.reset();   // the folder stays listed for the sweep at quit
    PrivateJarDelete(jar);
     DeferAfter(1000,[dir=profileDir]{if(!halted)PrivateJarSweepSoon(dir,10);});   // the engine removes its files first
 }
 // Quitting: delete every jar while the engine is there; after the message loop, wait for it and remove what is left.
 void PrivateJarsQuit(){
-    CloseExtensionPopup();SidePanel::Close();
+    CloseExtensionPopup();SidePanel::Close();ExtensionIconsClose();
     for(auto& [dir,jar]:privateJars)if(jar){PrivateJarDelete(jar);jar.reset();}
 }
 void PrivateJarsAfterEngine(){
