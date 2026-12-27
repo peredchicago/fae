@@ -1620,6 +1620,8 @@ I18N(clear_data_failed_no_page, L"Les cookies et le cache s'effacent par une pag
 I18N(clear_data_failed_engine, L"L'effacement n'est pas allé au bout. Réessayez ; si cela recommence, redémarrez Fae.", L"Clearing didn’t finish. Try again; if it happens again, restart Fae.")
 I18N(close_window_question, L"Fermer la fenêtre ?", L"Close the window?")
 I18N(close_window_private_note, L"Les onglets d’une fenêtre privée ne peuvent pas être rouverts.", L"Tabs from a private window can’t be reopened.")
+I18N(engine_lost, L"Les pages se sont arrêtées", L"Pages stopped")
+I18N(engine_lost_detail, L"Fae les recharge. Ce qui était en train d’être saisi peut être perdu.", L"Fae is loading them again. Text you were typing may be lost.")
 I18N(tab_not_started, L"Cet onglet n’a pas pu s’ouvrir", L"This tab couldn’t open")
 I18N(tab_not_started_detail, L"La mémoire manque peut-être. Fermez un onglet ou un programme, puis réessayez.", L"Memory may be short. Close a tab or a program, then try again.")
 I18N(tab_not_started_retry, L"Réessayer", L"Try again")

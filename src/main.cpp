@@ -279,7 +279,7 @@ struct Tab { unsigned serial=NextTabSerial(); Com<ICoreWebView2Controller> contr
     // « Mode Plume »: `unloaded`: no WebView (closed when the tab was left, or never started for a restored
     // tab); address, title and icon stay. `snapshot`: a low-definition picture of the page taken before it was left, drawn
     // in the page area while the tab reloads. `engineGen`: the latest StartTabEngine (an older controller is closed).
-    bool unloaded=false,plumeChecking=false; std::uint64_t askAt=0,quietAt=0,leaveAt=0,postNav=0,engineRetryAt=0; int engineFails=0; bool fromPost=false,sizedPopup=false,leaveAsking=false,mediaAsked=false; /* src/tab-memory.h: when its page was asked; when a sound or a picture in picture stopped out of sight; when the person agreed to leave its page; the POST navigation under way; its WebView's failed starts */ unsigned char plumeAsleep=0; /* src/tab-memory.h: 1 asleep, its page asked first (it can be unloaded), 2 asleep holding typed text (never unloaded) */ unsigned engineGen=0; std::shared_ptr<const NativeChrome::FaviconImage> snapshot; std::uint64_t snapshotAt=0,revivedAt=0;
+    bool unloaded=false,plumeChecking=false,keepLoaded=false; /* « Ne pas décharger », kept in the session */ std::uint64_t askAt=0,quietAt=0,leaveAt=0,postNav=0,engineRetryAt=0,startedAt=0; /* the latest StartTabEngine */ int engineFails=0; bool fromPost=false,sizedPopup=false,leaveAsking=false,mediaAsked=false; /* src/tab-memory.h: when its page was asked; when a sound or a picture in picture stopped out of sight; when the person agreed to leave its page; the POST navigation under way; its WebView's failed starts */ unsigned char plumeAsleep=0; /* src/tab-memory.h: 1 asleep, its page asked first (it can be unloaded), 2 asleep holding typed text (never unloaded) */ unsigned engineGen=0; std::shared_ptr<const NativeChrome::FaviconImage> snapshot; std::uint64_t snapshotAt=0,revivedAt=0;
     // « ASCII » home page: a new tab asked for by the person (Ctrl+T, « + ») gives the keyboard to the page's
     // search field once shown, unless something was typed in the address field meanwhile (HomeFocusOnReveal).
     bool homeFocus=false;
@@ -314,7 +314,7 @@ void ScrollbarRefresh(NativeChrome::Motion::Time now);NativeChrome::Motion::Wake
 Com<ICoreWebView2Environment> environment;
 std::vector<std::shared_ptr<Tab>> pages; int current=-1; bool halted=false;
 bool createUnloaded=false;   // « Mode Plume »: RestoreSession's tabs start without their WebView (src/plume.h)
-constexpr UINT PlumePictureMessage=WM_APP+114;void PlumeAim();void PlumePictureArrived();void PlumeLeft(const std::shared_ptr<Tab>& t);void TabMemorySchedule();void SuspendTab(const std::shared_ptr<Tab>& t);void PlumeRevive(const std::shared_ptr<Tab>& t);void PlumeShown(const std::shared_ptr<Tab>& t);
+constexpr UINT PlumePictureMessage=WM_APP+114;void PlumeAim();void PlumePictureArrived();void PlumeLeft(const std::shared_ptr<Tab>& t);bool TabReloadEmpty(const std::shared_ptr<Tab>& t);void TabMemorySchedule();void SuspendTab(const std::shared_ptr<Tab>& t);void PlumeRevive(const std::shared_ptr<Tab>& t);void PlumeShown(const std::shared_ptr<Tab>& t);
 std::vector<UserScripts::Script> userScripts;bool userScriptsRead=false;   // this profile's (src/user-scripts-host.h)
 struct ClosedTab { std::wstring uri,title; int index; unsigned long long closedAt=0; int label=0; /* its tab group */ int container=0; };   // closedAt: WindowSessions::Closed::NowMs (Ctrl+Maj+T: a tab or a window, the newest)
 std::vector<ClosedTab> closedTabs; bool sessionReady=false;
@@ -1666,7 +1666,7 @@ void SplitFramesInit(HINSTANCE hi){
 }
 bool HoldTab(const std::wstring& uri,const std::wstring& title); // a new tab asked before the engine is ready (CreateTab, below)
 void Command(int cmd){if(cmd==MotionLabCommand){if(motionLabMode)motionLab.Toggle();return;}if(halted||!chrome.Enabled(cmd))return;if(NativeChrome::IsTabGroup(cmd)){const size_t i=cmd-NativeChrome::TabGroupBase;if(i<chrome.groupChips.size())ToggleTabGroup(chrome.groupChips[i]);return;}SideFocusCommand(cmd);
-    if(tabDrag.tab){CancelTabDrag();if(GetCapture()==window)ReleaseCapture();UpdateInteraction(hover,0);}auto t=Active();if(cmd>=SelectTabBase&&cmd<SelectTabBase+9){const auto before=Active();const int group=VisibleGroup();Select(cmd==SelectTabBase+8?std::max(0,OwnCount()-1):cmd-SelectTabBase);SplitFramesFlashIfMoved(before,group);return;}switch(cmd){case FocusChrome:ToggleChromeFocus();break;case FocusChromeBack:ToggleChromeFocus(true);break;case FindPage:if(SettingsPageOn())settingsDrawer.Search();else OpenFindBar();break;case '{':MoveTabByKeys(-1);break;case '}':MoveTabByKeys(1);break;case 'L':FocusAddress();break;case ']':if(!pages.empty()){const int group=VisibleGroup();{const int own=OwnCount(),n=current<own?own:(int)pages.size();Select((current+1)%n);} /* Ctrl+Tab goes round the person's tabs */SplitFramesFlashIfMoved(t,group);}break;case '[':if(!pages.empty()){const int group=VisibleGroup();{const int own=OwnCount(),n=current<own?own:(int)pages.size();Select((current+n-1)%n);}SplitFramesFlashIfMoved(t,group);}break;case 'T':if(HoldTab(NewTabTarget(),TR(tab_new)))break; /* the engine is still starting: opened once it is ready */NewTab(NewTabTarget(),UserTabIndex());FocusAddress();MarkHomeFocus();OfferSideTabs(); /* the page's search field takes the keyboard once shown (HomeFocusOnReveal) */break;case 'W':if(PickedTabs().size()>1)CloseSelection();else Close();break;case 'U':ReopenTab();break;case DuplicateTabCommand:DuplicateTab(t);break;case 'R':if(t&&t->view.p&&t->loading.IsLoading()){Check(t->view->Stop(),L"Stop");break;}if(t&&t->view.p&&CheckTab(t->view->Reload(),L"Reload")){t->refreshing=true;auto now=NativeChrome::Motion::Now();chrome.lottie.RefreshBegin(now);SyncStopMorph(now);InvalidateChrome();ScheduleMotion(now);}break;case 'H':Navigate(t,L"");break;case 'B':if(t&&t->view.p){BOOL yes=FALSE;t->view->get_CanGoBack(&yes);if(yes?Check(t->view->GoBack(),L"GoBack"):TabTravel(t,true)){auto now=NativeChrome::Motion::Now();chrome.nav.back.Kick(-1,now,motion.ReducedMotion(),TravelParams(true));InvalidateChrome();ScheduleMotion(now);}}break;case 'F':if(t&&t->view.p){BOOL yes=FALSE;t->view->get_CanGoForward(&yes);if(yes?Check(t->view->GoForward(),L"GoForward"):TabTravel(t,false)){auto now=NativeChrome::Motion::Now();chrome.nav.forward.Kick(1,now,motion.ReducedMotion(),TravelParams(false));InvalidateChrome();ScheduleMotion(now);}}break;default:ExtraCommand(cmd);break;}}
+    if(tabDrag.tab){CancelTabDrag();if(GetCapture()==window)ReleaseCapture();UpdateInteraction(hover,0);}auto t=Active();if(cmd>=SelectTabBase&&cmd<SelectTabBase+9){const auto before=Active();const int group=VisibleGroup();Select(cmd==SelectTabBase+8?std::max(0,OwnCount()-1):cmd-SelectTabBase);SplitFramesFlashIfMoved(before,group);return;}switch(cmd){case FocusChrome:ToggleChromeFocus();break;case FocusChromeBack:ToggleChromeFocus(true);break;case FindPage:if(SettingsPageOn())settingsDrawer.Search();else OpenFindBar();break;case '{':MoveTabByKeys(-1);break;case '}':MoveTabByKeys(1);break;case 'L':FocusAddress();break;case ']':if(!pages.empty()){const int group=VisibleGroup();{const int own=OwnCount(),n=current<own?own:(int)pages.size();Select((current+1)%n);} /* Ctrl+Tab goes round the person's tabs */SplitFramesFlashIfMoved(t,group);}break;case '[':if(!pages.empty()){const int group=VisibleGroup();{const int own=OwnCount(),n=current<own?own:(int)pages.size();Select((current+n-1)%n);}SplitFramesFlashIfMoved(t,group);}break;case 'T':if(HoldTab(NewTabTarget(),TR(tab_new)))break; /* the engine is still starting: opened once it is ready */NewTab(NewTabTarget(),UserTabIndex());FocusAddress();MarkHomeFocus();OfferSideTabs(); /* the page's search field takes the keyboard once shown (HomeFocusOnReveal) */break;case 'W':if(PickedTabs().size()>1)CloseSelection();else Close();break;case 'U':ReopenTab();break;case DuplicateTabCommand:DuplicateTab(t);break;case 'R':if(TabReloadEmpty(t))break;if(t&&t->view.p&&t->loading.IsLoading()){Check(t->view->Stop(),L"Stop");break;}if(t&&t->view.p&&CheckTab(t->view->Reload(),L"Reload")){t->refreshing=true;auto now=NativeChrome::Motion::Now();chrome.lottie.RefreshBegin(now);SyncStopMorph(now);InvalidateChrome();ScheduleMotion(now);}break;case 'H':Navigate(t,L"");break;case 'B':if(t&&t->view.p){BOOL yes=FALSE;t->view->get_CanGoBack(&yes);if(yes?Check(t->view->GoBack(),L"GoBack"):TabTravel(t,true)){auto now=NativeChrome::Motion::Now();chrome.nav.back.Kick(-1,now,motion.ReducedMotion(),TravelParams(true));InvalidateChrome();ScheduleMotion(now);}}break;case 'F':if(t&&t->view.p){BOOL yes=FALSE;t->view->get_CanGoForward(&yes);if(yes?Check(t->view->GoForward(),L"GoForward"):TabTravel(t,false)){auto now=NativeChrome::Motion::Now();chrome.nav.forward.Kick(1,now,motion.ReducedMotion(),TravelParams(false));InvalidateChrome();ScheduleMotion(now);}}break;default:ExtraCommand(cmd);break;}}
 bool BookmarkPopoverFocus();bool SmokeBookmarks();bool FolderRenameFocus();
 bool EscapeOwnedBySurface(HWND focus); // below, after the surfaces: a drawer or a toolbar popover with the keyboard closes on its own Échap
 constexpr int ToolTasksCommand=0x11006;   // FaeItem::ToolTasks (src/fae-tools.h)
@@ -4247,7 +4247,7 @@ void DeferAfter(UINT ms,std::function<void()> job){job=[owner=WorkspaceNow(),job
 void NavigationBecameDownload(const std::shared_ptr<Tab>& t){
     if(halted||!t||t->closed)return;
     if(t->https.upgrade&&t->https.upgrade==t->downloadNav.id)t->https.upgrade=0;
-    Log(t->downloadNav.asked?L"NAVIGATION waits for the 'download multiple files' question: no error page, the tab keeps its page":L"NAVIGATION became a download: no error page, the tab keeps its page");
+    Log(t->downloadNav.asked?L"NAVIGATION waits for the 'download multiple files' question: no error page, the tab keeps its page":L"NAVIGATION became a download: no error page, the tab keeps its page");TabLoadStopped(t);
     if(!t->everShown&&!t->downloadNav.asked){ /* (the question's chip belongs to that tab: it stays while it asks) */std::weak_ptr<Tab> weak=t;Defer([weak]{auto tab=weak.lock();if(!tab||tab->closed)return;const int i=TabIndexOf(tab);if(i<0)return;Log(L"DOWNLOAD tab opened only for the download: closed");CloseAt(i,CloseReason::Placeholder);});return;}
     LPWSTR s=nullptr;if(t->view.p&&SUCCEEDED(t->view->get_Source(&s))&&s){const std::wstring shown=s;CoTaskMemFree(s);const bool hostPage=shown==L"about:blank"||shown.rfind(L"data:",0)==0;
         if(!hostPage){t->uri=shown;t->home=false;}
@@ -4272,7 +4272,7 @@ void DownloadNavigationAsked(const std::shared_ptr<Tab>& t,const std::wstring& u
 HRESULT NavigationFailedAs(const std::shared_ptr<Tab>& t,UINT64 navigationId,COREWEBVIEW2_WEB_ERROR_STATUS error,int httpStatus,const std::wstring& netCode){
     if(halted||!t||t->closed)return S_OK;
     {
-        if(error==COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)return S_OK;
+        if(error==COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED){TabLoadStopped(t);return S_OK;}
         if(HttpsUpgradeFailed(t,navigationId,error,httpStatus))return S_OK;
         Log(L"NAVIGATION FAILED engine WebErrorStatus="+std::to_wstring(error)+L" HttpStatusCode="+std::to_wstring(httpStatus)+(navigationId==t->errorPage.startingId?L" latest":L" older"));   // engine facts only (no URL, no body)
         // An HTTP 4xx/5xx answer (e.g. a 403 challenge page) IS the site's page: shown as received, never replaced.
@@ -4343,7 +4343,7 @@ HRESULT DownloadNavigationFailed(const std::shared_ptr<Tab>& t,UINT64 navigation
 HRESULT NavigationCompleted(const std::shared_ptr<Tab>& t,ICoreWebView2NavigationCompletedEventArgs* a){
     if(halted||!t||t->closed)return S_OK;
     BOOL ok=FALSE;a->get_IsSuccess(&ok);
-    ElementsNavigationCompleted(t,ok!=FALSE);DuplicateNavigationCompleted(t,ok!=FALSE);TabSessionDone(t);DarkPageLoaded(t);
+    ElementsNavigationCompleted(t,ok!=FALSE);DuplicateNavigationCompleted(t,ok!=FALSE);if(ok){TabSessionDone(t);t->engineFails=0;}DarkPageLoaded(t);
     UINT64 navigationId=0;
     if(!Check(a->get_NavigationId(&navigationId),L"NavigationCompleted id"))return S_OK;
     t->loading.Finish(navigationId,NativeChrome::Motion::Now());t->refreshing=false;
@@ -4397,11 +4397,25 @@ void StartEarlyReveal(const std::shared_ptr<Tab>& t){
     const std::wstring params=L"{\"expression\":\""+js+L"\",\"awaitPromise\":true,\"returnByValue\":true}";   // no quote nor backslash in js
     if(FAILED(t->view->CallDevToolsProtocolMethod(L"Runtime.evaluate",params.c_str(),done)))Log(L"NAVIGATION first picture not watched: the page shows once loaded");done->Release();
 }
+// The engine's process ended (killed, short of memory): the WebViews of this profile are gone, its tabs are not. They start
+// again when shown, as unloaded tabs do, on the same environment (it starts a new process). Every tab gets the event: the
+// first one counts. false: it ended again within a minute, there is no use trying (Fail).
+bool EngineLost(){
+    static std::map<Workspace*,ULONGLONG> lost;const ULONGLONG now=GetTickCount64();auto& at=lost[WorkspaceNow()];
+    if(windowClosing)return true;if(at&&now-at<60*1000)return now-at<3000;
+    at=now;popups.CancelOwner(WorkspaceNow());Log(L"WEBVIEW2 engine process ended: the tabs start again");
+    Defer([]{   // never inside the event of a WebView that closes
+        if(!WorkspaceParked()){SidePanel::Close();CloseExtensionPopup();}
+        for(auto& t:std::vector<std::shared_ptr<Tab>>(pages))if(t&&!t->closed&&(t->controller.p||!t->unloaded)&&!t->settingsPage)TabDropEngine(t);
+        ApplyPages();if(WorkspaceParked())return;Update();RefreshAudio();Tell(L"EngineLostToast",TR(engine_lost),TR(engine_lost_detail),true);});
+    return true;
+}
 HRESULT ProcessFailed(const std::shared_ptr<Tab>& t,ICoreWebView2ProcessFailedEventArgs* a){
     if(halted||!t||t->closed)return S_OK;
     COREWEBVIEW2_PROCESS_FAILED_KIND kind;
     if(!Check(a->get_ProcessFailedKind(&kind),L"ProcessFailed kind"))return S_OK;
     if(kind==COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED){
+        if(EngineLost())return S_OK;
         Fail(L"ProcessFailed kind="+std::to_wstring(kind),E_FAIL);return S_OK;
     }
     COREWEBVIEW2_PROCESS_FAILED_REASON reason=COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED;
@@ -4563,7 +4577,7 @@ bool ContainerOptions(ICoreWebView2Environment* env,int id,Com<ICoreWebView2Envi
         &&SUCCEEDED(options->put_ProfileName(id==Containers::PrivateId?PrivateJarName().c_str():Containers::ProfileName(id).c_str()));
 }
 // The tab's WebView: created, wired, then navigated to `uri` (CreateTab, and PlumeRevive for an unloaded tab).
-void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const PopupHost::RequestPtr& popup){++t->engineGen;const EngineTab weak(t);
+void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const PopupHost::RequestPtr& popup){++t->engineGen;t->startedAt=GetTickCount64();if(!popup)TabWatch(t);const EngineTab weak(t);
     if(popup)unownedCallbacks=true;   // a window.open target: its completion must run (and clean up) even after its profile left
     auto done=Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,HRESULT,ICoreWebView2Controller*>([weak,uri,popup](HRESULT hr,ICoreWebView2Controller* c)->HRESULT{
         // window.open target: validated by hand (unowned callback), then run in the opener's workspace.
@@ -4575,9 +4589,10 @@ void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const 
         // window closing) may complete with E_ABORT: that is not an engine failure.
         auto t=weak.lock();if(!t||t->closed||t->unloaded){if(c)c->Close();return S_OK;} /* « Mode Plume »: unloaded again, or a newer start */if(workspaceTest&&qaControllerFailure&&SUCCEEDED(hr)&&WorkspaceCanFailAlone()){qaControllerFailure=false;if(c)c->Close();c=nullptr;hr=HRESULT_FROM_WIN32(ERROR_INVALID_STATE);Log(L"WSQA controller failure injected");} /* --workspace-test only */
 #ifndef BROWSER_CHANNEL_RELEASE
+        if(!popup&&TestControllerLost(t)){Log(L"PLUME test: the answer is lost");if(c)c->Close();return S_OK;}
         if(!popup&&TestControllerFails(t)){if(c)c->Close();c=nullptr;hr=E_OUTOFMEMORY;}
 #endif
-        if(!popup&&(FAILED(hr)||!c)&&TabEngineFailed(t,hr))return S_OK; /* that tab waits, the window goes on */if(FAILED(hr)&&WorkspaceEngineFailed(L"CreateController callback",hr))return S_OK; /* a profile started in this window: that profile fails, not the window */if(!Check(hr,L"CreateController callback"))return S_OK;if(!c){Fail(L"CreateController null",E_POINTER);return S_OK;}t->engineFails=0;t->engineRetryAt=0;t->controller.set(c);if(!Check(c->get_CoreWebView2(&t->view.p),L"get_CoreWebView2"))return S_OK;
+        if(!popup&&(FAILED(hr)||!c)&&TabEngineFailed(t,hr))return S_OK; /* that tab waits, the window goes on */if(FAILED(hr)&&WorkspaceEngineFailed(L"CreateController callback",hr))return S_OK; /* a profile started in this window: that profile fails, not the window */if(!Check(hr,L"CreateController callback"))return S_OK;if(!c){Fail(L"CreateController null",E_POINTER);return S_OK;}t->engineRetryAt=0;t->controller.set(c);if(!Check(c->get_CoreWebView2(&t->view.p),L"get_CoreWebView2"))return S_OK;
         Com<ICoreWebView2Settings> settings;Com<ICoreWebView2Settings3> settings3;
         if(!Check(t->view->get_Settings(&settings.p),L"get_Settings")||
            !Check(settings->QueryInterface(IID_ICoreWebView2Settings3,(void**)&settings3.p),L"QueryInterface Settings3")||
@@ -4667,7 +4682,7 @@ void StartTabEngine(const std::shared_ptr<Tab>& t,const std::wstring& uri,const 
         // Its own cookie jar, or no page at all: never the profile's under a container's colour.
         Com<ICoreWebView2ControllerOptions> options;Com<ICoreWebView2Environment10> env10;
         if(ContainerOptions(creating,t->container,env10,options))hr=env10->CreateCoreWebView2ControllerWithOptions(window,options.p,done);
-        else{Log(L"CONTAINER controller unavailable: tab not opened");if(popup)popups.Finish(popup,false);done->Release();return;}
+        else{Log(L"CONTAINER controller unavailable: tab not opened");if(popup)popups.Finish(popup,false);else TabEngineFailed(t,E_FAIL);done->Release();return;}
     }else hr=creating->CreateCoreWebView2Controller(window,done);
     done->Release();if(FAILED(hr)&&popup)popups.Finish(popup,false);if(FAILED(hr)&&!popup&&TabEngineFailed(t,hr))return;Check(hr,L"CreateCoreWebView2Controller");
 }
@@ -5393,7 +5408,7 @@ void TabContextMenu(int tabIndex,int anchor){
     case ResizeItem:StartKeyboardResize();break;
     case QuitItem:QuitGroup(tab->group);break;
     case NewTabItem:Command('T');break;
-    case ReloadItem:if(tabIndex==current)Command('R');else if(tab->view.p)CheckTab(tab->view->Reload(),L"Reload");break;
+    case ReloadItem:if(tabIndex==current)Command('R');else if(!TabReloadEmpty(tab))CheckTab(tab->view->Reload(),L"Reload");break;
     case CopyItem:if(tabIndex==current)Command('C');else if(CopyToClipboard(SharedLink(tab->uri)))AnnounceCopied();break;
     case ReopenItem:Command('U');break;
     case DuplicateItem:for(auto& t:targets)DuplicateTab(t);break;   // the clicked tab, active or not (or the selection)
