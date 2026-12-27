@@ -428,9 +428,8 @@ def step_security():
 
 THEMES = {
     'light': {"colors": {"frame": "#e9e7ef", "active_tab": "#fbfaff", "field": "#ffffff", "text": "#1d1a2b"}},
-    'parasite': {"colors": {"frame": "#0a0a12", "active_tab": "#12121f", "panel": "#12121f", "field": "#0a0a12", "text": "#e8e6f0", "accent": "#ff2d7a", "folder": "#00e5ff", "line": "#2a2a3f"} , "radius": {"control": 0, "field": 0, "panel": 0, "popup": 0}},
+    'square': {"colors": {"frame": "#101318", "active_tab": "#181c24", "panel": "#181c24", "field": "#101318", "text": "#e6e9ee", "accent": "#f05a8c", "folder": "#8fc7ff", "line": "#2c3040"}, "radius": {"control": 0, "field": 0, "panel": 0, "popup": 0}},
 }
-THEMES['parasite']['colors'].pop('line')   # not a key on this branch
 THEMES['override'] = {"colors": {"home_field_from": "#00ff00", "home_field_to": "#00ff00", "home_name_from": "#ffd93d", "home_name_to": "#ffd93d"}}
 
 
@@ -444,11 +443,11 @@ def step_themes():
             for name, theme in THEMES.items():
                 if calm and name == 'override': continue
                 (APP / 'fae-theme.json').write_text(json.dumps(theme)); f.reload_wait(); time.sleep(5); f.shot(f'50-{page}-{name}')
-                if name == 'parasite':
+                if name == 'square':
                     check(f.js('getComputedStyle(document.querySelector(".fx-cell button")).borderRadius') == '0px', f'{page}: theme applied live, square corners')
                     check(f.js('getComputedStyle(document.querySelector(".fx-cell")).paddingTop') == '16px', f'{page}: cells padded')
                     if not calm: check(f.wait('typeof window.faeHome==="function" && document.querySelector("#champ").width>600'), 'the themed ASCII drawing runs')
-                    if not calm: check(f.js('getComputedStyle(document.documentElement).getPropertyValue("--peche").trim().toUpperCase()') == '#FF2D7A', 'ASCII inks follow the theme')
+                    if not calm: check(f.js('getComputedStyle(document.documentElement).getPropertyValue("--peche").trim().toUpperCase()') == '#F05A8C', 'ASCII inks follow the theme')
                     f.panel(); f.shot(f'51-{page}-{name}-sheet'); f.close_panel()
             (APP / 'fae-theme.json').unlink(); f.reload_wait()
             source = OUT / 'source-picture.png'; picture(source)
