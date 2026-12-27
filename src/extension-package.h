@@ -223,17 +223,24 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
 }
 // WebView2 gives every tab an engine window of its own: in a service worker, « the active tab of the current window » is
 // the first tab ever opened (measured, engine 159). The worker is started through a file of ours that points that query
-// at the tab last shown. Any doubt: the package stays as it came.
+// at the tab on screen. Any doubt: the package stays as it came.
+// The tab on screen is the last one shown, but a tab made behind it counts as shown when it is made (measured: a
+// password manager then filled that one). When the engine's last focused window disagrees, the page itself says whether
+// it is visible; an extension that may not ask it follows the focus.
 // An extension that closes a window holding a web tab takes the whole engine down (engine 159): only windows of its
 // own pages may be removed.
 #define FAE_WINDOW_GUARD "(()=>{const W=globalThis.chrome&&chrome.windows;if(!W||!W.remove)return;const rm=W.remove.bind(W),mine='chrome-extension://'+chrome.runtime.id+'/';" \
     "W.remove=(id,cb)=>{const p=W.get(id,{populate:true}).then(w=>(w.tabs||[]).every(t=>(t.url||t.pendingUrl||'').startsWith(mine))?rm(id):undefined);" \
     "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p}})();\n"
-inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T),mine='chrome-extension://'+chrome.runtime.id+'/';
+// The tab on screen, for the worker; `own` asks the engine.
+#define FAE_ACTIVE_TAB "globalThis.__faeActive=async own=>{const mine='chrome-extension://'+chrome.runtime.id+'/',all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));" \
+    "if(all.length<2)return all[0];const w=await chrome.windows.getLastFocused().catch(()=>null),f=w&&all.find(t=>t.windowId===w.id);if(f===all[0])return f;" \
+    "const seen=id=>Promise.race([new Promise(r=>setTimeout(r,400,false)),(async()=>(await chrome.scripting.executeScript({target:{tabId:id},injectImmediately:true,func:()=>document.visibilityState}))[0].result==='visible')().catch(()=>false)]);" \
+    "const on=(await Promise.all(all.slice(0,8).map(t=>seen(t.id)))).indexOf(true);return on<0?f||all[0]:all[on]};\n"
+inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD FAE_ACTIVE_TAB R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);
 const pick=async q=>{if(!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);
 const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;
-const all=(await own({active:true})).filter(t=>!(t.url||t.pendingUrl||'').startsWith(mine)).sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0));
-return all.length?(await own(r)).filter(t=>t.id===all[0].id):own(q)};
+const at=await __faeActive(own);return at?(await own(r)).filter(t=>t.id===at.id):own(q)};
 T.query=(q,cb)=>{const p=pick(q);if(typeof cb==='function'){p.then(cb,()=>cb([]));return}return p}})();
 (()=>{const R=globalThis.chrome&&chrome.runtime;if(!R||!R.onInstalled)return;let known=null,until=0;
 R.onInstalled.addListener(d=>{if(!d||d.reason!=='install')return;until=Date.now()+60000;known=fetch(R.getURL('fae-known.txt')).then(r=>r.ok,()=>false)});

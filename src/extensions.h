@@ -190,7 +190,7 @@ std::wstring PopupTabsShim(const std::wstring& pageUrl){
            L"const pick=async q=>{const url=globalThis.__faeTab;if(!url||!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);"
            L"const me=chrome.windows?(await chrome.windows.getCurrent()).id:-1,r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;"
            L"const all=(await own(r)).filter(t=>t.windowId!==me),hit=all.filter(t=>t.url===url||t.pendingUrl===url);"
-           L"return hit.length?hit.slice(0,1):own(q);};"
+           L"return hit.length?hit.sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0)).slice(0,1):own(q);};"
            L"T.query=(q,cb)=>{const p=pick(q);if(typeof cb==='function'){p.then(cb,()=>cb([]));return;}return p;};"
            L"T.getCurrent=cb=>{if(typeof cb==='function'){cb(undefined);return;}return Promise.resolve(undefined);};})();";   // a popup is no tab (Chrome: undefined)
 }
