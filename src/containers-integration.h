@@ -231,6 +231,13 @@ void NewTabContainerMenu(int anchor){
 CM::Item LinkContainerRow(){
     auto row=CM::With(CM::Command(ContainerLinkBase-1,TR(container_open_link_in)),L"fenetre");row.children=ContainerChoices(ContainerLinkBase,-1);return row;
 }
+// A favourite, in the container chosen: in front, as its « Ouvrir dans un nouvel onglet ».
+CM::Item BookmarkContainerRow(){auto row=LinkContainerRow();row.label=TR(container_open_in);return row;}
+bool OpenBookmarkIn(int chosen,const std::wstring& url){
+    if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+75)return false;
+    const int id=ContainerChosen(ContainerLinkBase,chosen);if(id>=0&&BM::Admissible(url)){Log(L"BOOKMARKS open in a container");OpenInContainer(url,id,-1);}
+    return true;
+}
 bool RunLinkContainerMenu(int chosen,const std::wstring& link){
     if(chosen<ContainerLinkBase||chosen>=ContainerLinkBase+75)return false;
     const int id=ContainerChosen(ContainerLinkBase,chosen);if(id<0)return true;

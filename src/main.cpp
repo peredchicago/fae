@@ -6059,6 +6059,7 @@ void AddSeparator(BM::Id parent,size_t index){
     if(!id){BookmarkAddRefused();return;}
     PushUndo({{BookmarkStep::Created,id}},TR(bookmark_undo_add));SaveBookmarks();BookmarksChanged();AnnounceBookmark(TR(bookmark_separator_added));
 }
+CM::Item BookmarkContainerRow();bool OpenBookmarkIn(int chosen,const std::wstring& url);   // src/containers-integration.h
 namespace BookmarkMenu{enum{OpenTab=1,OpenAll,Edit,Duplicate,Copy,Delete,NewFolderItem,AddHere,ToggleBar,Promote,Customize,SeparatorAfter};}
 // The rows of a bookmark's own menu (tests read them: #138 « Personnaliser… » under « Renommer… », folders only).
 std::vector<CM::Item> BookmarkMenuItems(BM::Id id){
@@ -6070,7 +6071,7 @@ std::vector<CM::Item> BookmarkMenuItems(BM::Id id){
     auto toggle=CM::With(CM::Command(ToggleBar,BandToggleLabel(),TR(key_ctrl_shift_b)),L"signet");
     if(BM::IsSeparator(*n))return {del,CM::Separator(),line,move,toggle};
     if(folder){const size_t links=bookmarks.CountLinks(id);auto all=CM::With(CM::Command(OpenAll,TRP(bookmark_open_all,links),L"",links>0),L"ouvrir");items.push_back(all);}
-    else items.push_back(CM::With(CM::Command(OpenTab,TR(history_open_new_tab)),L"onglet"));
+    else{items.push_back(CM::With(CM::Command(OpenTab,TR(history_open_new_tab)),L"onglet"));if(!privateWindow)items.push_back(BookmarkContainerRow());}
     items.push_back(CM::Separator());
     items.push_back(CM::With(CM::Command(Edit,folder?TR(cmd_rename):TR(cmd_edit),L"F2"),L"crayon"));
     if(folder)items.push_back(CM::With(CM::Command(Customize,TR(cmd_customize_folder)),L"image"));   // #138: under « Renommer »
@@ -6099,6 +6100,7 @@ void BookmarkContextMenu(BM::Id id,POINT at,const RECT* anchor,bool keyboard){
     const RECT edit=region?RegionScreen(region):anchor?*anchor:RECT{at.x,at.y,at.x,at.y};
     const int surface=region?RenameBand:bookmarkMenuSurface; // a row of a native folder menu: none (popover)
     if(MenuKindOf(cmd)==MenuMoveTo){MoveBookmarkTo(id,MenuBookmark(cmd));return;}
+    if(!folder&&OpenBookmarkIn(cmd,n->url))return;
     switch(cmd){
     case OpenTab:OpenBookmarkUrl(n->url,2);break;
     case OpenAll:keyboardModality=contextMenu.LastChoiceKeyboard();OpenAllIn(id);break;
