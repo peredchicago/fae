@@ -5048,6 +5048,7 @@ MenuPlacement PlaceMenu(D2D1_RECT_F control,float chromeWidth,UINT dpi){
 // Every right-click menu is the native one (src/context-menu.h). `anchor` is the chrome
 // region a keyboard-opened menu belongs to; 0 opens it at the pointer.
 std::function<int(const std::vector<CM::Item>&)> menuChoiceForTest;   // host tests: the row chosen, without the modal menu
+void SiteMenu(bool keyboard);
 int ShowMenu(const std::vector<CM::Item>& items,int anchor){
     if(menuChoiceForTest)return menuChoiceForTest(items);
     POINT p{};GetCursorPos(&p);
@@ -6495,7 +6496,7 @@ case SidebarToggleCommand:ToggleSidebar();break;
 case FocusModeCommand:ToggleFocusMode();break;
 case BookmarksDrawerCommand:if(bookmarksDismissClick){bookmarksDismissClick=false;break;}ToggleBookmarksDrawer(keyboardModality);break;
 case BookmarkUndoCommand:UndoBookmark();break;
-case 'I':FocusAddress();break; // the security indicator opens the address
+case 'I':SiteMenu(keyboardModality);break; // the padlock: the site's permissions and data (src/site-data.h)
 case 'Q':RequestChipActivated();break;
 case NativeChrome::Chrome::ZoomPillId:ResetSiteZoom();break; // the address field's zoom pill: this site back to the default zoom
 case NativeChrome::Chrome::VaultKeyId:VaultKeyActivated();break; // B03 native fill control (armed, guarded; review §5) // B01 chip: back to its open popover, never a new request
@@ -6634,7 +6635,7 @@ std::vector<Accessibility::Node> AccessibleNodes(){
     bar.bounds=screen({6,chrome.bar.top,chrome.width-6,chrome.bar.bottom});nodes.push_back(bar);
     button('B',AccessibleToolbar);button('F',AccessibleToolbar);button('R',AccessibleToolbar);
     // Security indicator (left of the address, so read first): icon + label; invoking it
-    // opens the address.
+    // opens the site's menu.
     if(auto* r=region('I')){Node n;n.key='I';n.parent=AccessibleToolbar;n.name=chrome.address.tip();n.automationId=L"SiteSecurity";n.bounds=screen(r->rect);n.focusable=false;nodes.push_back(std::move(n));}
     // B01 pending-request chip, right after the security indicator: invoking it focuses the open popover.
     if(auto* r=region(NativeChrome::Chrome::VaultKeyId)){Node n;n.key=NativeChrome::Chrome::VaultKeyId;n.parent=AccessibleToolbar;n.name=TR(chrome_tip_fill_password);n.automationId=L"VaultFill";n.bounds=screen(r->rect);nodes.push_back(std::move(n));}
@@ -8395,6 +8396,7 @@ void CancelContentTransitionIfMoved(){if(contentTransition.Active())contentTrans
 #include "private-jar.h"
 #include "onboarding-integration.h"
 #include "hermes-space.h"   // « Pont Hermès »
+#include "site-data.h"      // The padlock's menu
 #include "main-menu.h"      // The logo's menu
 // The window carries the identity and relaunches through the stable launcher; our Start Menu and desktop
 // shortcuts to that launcher get the same identity once (setups before 0.3.379 wrote them without it).
