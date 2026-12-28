@@ -35,7 +35,7 @@ Chacune se vérifie dans le code ou vient avec sa mesure.
 | 15 sites | 562–915 | 1692–1697 | 1826–1846 |
 | 15 sites + YouTube | 948–1006 | 2163–2176 | 2430–2433 |
 
-**Fae gagne ici parce qu'il ferme les pages quittées.** Au départ, il garde jusqu'à six onglets cachés chargés et décharge ceux quittés depuis le plus longtemps. L'onglet reste dans la rangée et sa page se recharge quand vous y revenez : la première image a pris environ 0,2 s dans nos essais, la page entière jusqu'à 0,6 s, ou 1,6 s avec trois extensions. Avec 15 sites, il restait 3 à 8 pages chargées dans Fae, toutes dans Edge et Brave. Un onglet épinglé, un texte tapé, un appel ou un téléchargement empêche le déchargement. Dans Réglages › Performances, Fluide ne décharge rien, sauf si Windows manque de mémoire.
+**Fae gagne ici parce qu'il ferme les pages quittées.** Au départ, il garde jusqu'à six onglets cachés chargés et décharge ceux quittés depuis le plus longtemps. L'onglet reste dans la rangée et sa page se recharge quand vous y revenez : la première image a pris environ 0,2 s dans nos essais, la page entière jusqu'à 0,6 s, ou 1,6 s avec trois extensions. Avec 15 sites, il restait 3 à 8 pages chargées dans Fae, toutes dans Edge et Brave. Un onglet épinglé, un texte tapé, un appel, un téléchargement ou un site autorisé à vous notifier (sauf YouTube) empêche le déchargement. Dans Réglages › Performances, Fluide ne décharge rien, sauf si Windows manque de mémoire.
 
 Mémoire privée, profils neufs aux réglages d'origine, un seul PC, décembre 2026. De un à cinq sites, l'écart est faible ou s'inverse. Vos chiffres seront différents.
 
@@ -43,7 +43,8 @@ Mémoire privée, profils neufs aux réglages d'origine, un seul PC, décembre 2
 
 | | |
 |---|---|
-| **Onglets** | En haut ou sur le côté. En haut, les titres se coupent quand il y en a beaucoup, puis la rangée défile ; sur le côté, ils gardent toute leur largeur. Vue partagée jusqu'à trois pages. Les onglets inactifs sont mis en veille ou déchargés. |
+| **Onglets** | En haut ou sur le côté. En haut, les titres se coupent quand il y en a beaucoup, puis la rangée défile ; sur le côté, ils gardent toute leur largeur. Vue partagée jusqu'à trois pages. Les onglets inactifs sont mis en veille ou déchargés, sauf ceux d'un site que vous avez autorisé à vous notifier. |
+| **Recherche** | Un seul champ pour les adresses, le web, les onglets ouverts, les favoris, l'historique et les actions de Fae, dans la barre d'adresse et sur la page d'accueil. |
 | **Vie privée** | Bloqueur de publicités intégré, fenêtre privée, profils séparés. Ni compte ni serveur Fae. |
 | **Mots de passe** | Coffre chiffré par Windows, import depuis un autre navigateur. |
 | **Extensions** | Celles du Chrome Web Store, et les scripts utilisateur. |
