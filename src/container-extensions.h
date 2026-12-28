@@ -77,7 +77,7 @@ void WantedExtensions(std::function<void(bool known,std::vector<WantedExtension>
             // Just installed: the profile's own copy welcomes the person first (ExtensionsSettle), the containers follow in silence.
             if(OwnedFolder(r.folder)&&!EP::IsKnown(r.folder))continue;
             EP::Manifest m;std::string error;if(!EP::ReadManifest(r.folder,m,error))continue;
-            BOOL on=FALSE;ext->get_IsEnabled(&on);out.push_back({{r.id,EP::Widen(m.version),r.folder},!!on});}
+            BOOL on=FALSE;ext->get_IsEnabled(&on);out.push_back({{r.id,EP::Widen(m.version)+(OwnedFolder(r.folder)&&EP::WorkerWrapped(r.folder)?L"+"+EP::Widen(EP::WorkerTag()):L""),r.folder},!!on});}
         release();then(list!=nullptr,std::move(out));});
 }
 void ContainerExtensions(ICoreWebView2Profile* base,int id,std::function<void()> then){

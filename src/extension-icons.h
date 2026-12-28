@@ -6,8 +6,14 @@
 // An extension the person loaded from a folder is not wrapped: its badge is read when the tab changes or loads.
 #pragma once
 
-inline constexpr const wchar_t* IconRelayScript=L"(()=>{if(top!==self)return;" FAE_ACTIVE_TAB LR"JS(
-const G=globalThis.chrome||{},A=G.action,T=G.tabs,W=G.webview;if(!W)return;if(!A||!T||!globalThis.OffscreenCanvas){W.postMessage('none');return}
+inline constexpr const wchar_t* IconRelayScript=L"(()=>{if(top!==self)return;" FAE_ACTIVE_TAB FAE_SYNC_STAMP LR"JS(
+const G=globalThis.chrome||{},A=G.action,T=G.tabs,W=G.webview;if(!W)return;
+const Y=G.storage&&G.storage.sync;if(Y){let wait=0;const text=o=>JSON.stringify(Object.fromEntries(Object.entries(o).sort(([a],[b])=>a<b?-1:1)));
+const tell=async at=>{try{W.postMessage('\x1esync'+(at||await __faeStamp())+'\x1f'+text(await Y.get(null)))}catch(_){}};
+G.storage.onChanged.addListener((c,area)=>{if(area!=='sync')return;const at=Date.now();clearTimeout(wait);wait=setTimeout(()=>tell(at),600)});
+W.addEventListener('message',async e=>{const d=String(e.data);if(!d.startsWith('\x1esync'))return;try{const cut=d.indexOf('\x1f'),want=JSON.parse(d.slice(cut+1)),had=await Y.get(null);
+const gone=Object.keys(had).filter(k=>!(k in want));if(gone.length)await Y.remove(gone);await Y.set(want);await __faeStamp(+d.slice(5,cut));W.postMessage('\x1edone')}catch(_){}});tell()}
+if(!A||!T||!globalThis.OffscreenCanvas){W.postMessage('none');return}
 const C=new BroadcastChannel('fae-action'),icons=new Map;let tab=0,busy=false,due=false,last='';
 const others=async q=>{const me=await T.getCurrent().catch(()=>null);return(await T.query(q)).filter(t=>!me||t.id!==me.id)};
 const clean=(s,n)=>Array.from(String(s||'')).slice(0,n).join('').replace(/[\x00-\x1f]+/g,' ');
@@ -34,6 +40,7 @@ struct IconRelay{std::wstring id;int container=0;Workspace* owner=nullptr;Com<IC
     void Close(){ready=false;view.set(nullptr);if(controller.p){controller->Close();controller.set(nullptr);}}
 };
 std::vector<std::shared_ptr<IconRelay>> iconRelays;
+std::map<std::pair<std::wstring,int>,std::pair<int,ULONGLONG>> sharedGiven;   // how many times this session, and when last
 IconRelay* IconRelayOf(const std::wstring& id,int container){for(auto& r:iconRelays)if(r->owner==WorkspaceNow()&&r->container==container&&r->id==id)return r.get();return nullptr;}
 void DressExtensionButton(NativeChrome::Chrome::ExtensionButton& b,const std::wstring& id){
     const auto* r=IconRelayOf(id,ActiveContainer());if(!r)return;
@@ -57,6 +64,52 @@ void IconRelayTold(IconRelay& r,const std::wstring& text){
     if(r.container!=Containers::PrivateId)Log(L"EXTENSIONS button "+r.id+L" badge="+std::to_wstring(r.badge.size())+(r.image?L" own icon":L""));
     if(r.container==ActiveContainer())DressExtensionButtons();
 }
+// ---- One set of settings for the profile and its containers ----------------------------------------------------------
+// chrome.storage.sync is what an extension means to be the same everywhere (Dark Reader's settings); each container had
+// its own. The button pages tell it, the newest change wins and goes to the others: <profile>\extension-settings\<id>,
+// « stamp \n containers that have had it \n JSON ». A container's first time takes the common one, whatever it says.
+// Not a sign-in (NordPass, NordVPN): kept in storage.local, sealed or renewed by turns, two copies would end each other.
+// « Privé » takes them and gives nothing back.
+struct SharedSettings{unsigned long long at=0;std::set<int> had;std::string json;};
+std::wstring SharedSettingsFile(const std::wstring& id){return dataDir+L"\\extension-settings\\"+id;}
+bool ReadSharedSettings(const std::wstring& id,SharedSettings& s){
+    std::string t;if(!EP::ReadFile(SharedSettingsFile(id),t,1u<<20))return false;const size_t a=t.find('\n'),b=a==std::string::npos?a:t.find('\n',a+1);if(b==std::string::npos)return false;
+    s.at=strtoull(t.c_str(),nullptr,10);std::istringstream ids(t.substr(a+1,b-a-1));for(int n;ids>>n;)s.had.insert(n);s.json=t.substr(b+1);return !s.json.empty();
+}
+void WriteSharedSettings(const std::wstring& id,const SharedSettings& s){
+    CreateDirectoryW((dataDir+L"\\extension-settings").c_str(),nullptr);std::string t=std::to_string(s.at)+"\n";for(int n:s.had)t+=std::to_string(n)+" ";
+    if(!ProfileStore::WriteAtomic(SharedSettingsFile(id),t+"\n"+s.json))Log(L"EXTENSIONS shared settings not written "+id);
+}
+void GiveSharedSettings(IconRelay& r,const SharedSettings& s){
+    auto& given=sharedGiven[{r.id,r.container}];if(++given.first>8)return;given.second=GetTickCount64();   // one that never agrees with itself
+    if(r.view.p)r.view->PostWebMessageAsString((L"\x1esync"+std::to_wstring(s.at)+L"\x1f"+EP::Widen(s.json)).c_str());
+}
+void OpenIconRelay(const std::wstring& id,int container);
+void SharedSettingsTold(IconRelay& r,const std::wstring& text){
+    const size_t cut=text.find(L'\x1f');if(cut==std::wstring::npos)return;const auto at=wcstoull(text.c_str()+5,nullptr,10);const std::string json=Utf8(text.substr(cut+1));
+    SharedSettings s;const bool known=ReadSharedSettings(r.id,s);
+    if(!known){   // the profile's own come first
+        if(r.container){if(!IconRelayOf(r.id,0))OpenIconRelay(r.id,0);return;}
+        s={at,{0},json};WriteSharedSettings(r.id,s);
+    }else if(json==s.json){if(r.container!=Containers::PrivateId&&s.had.insert(r.container).second)WriteSharedSettings(r.id,s);return;}
+    else{
+        const auto given=sharedGiven.find({r.id,r.container});const bool settling=given!=sharedGiven.end()&&GetTickCount64()-given->second.second<10000;   // what it writes as it starts
+        if(settling)return;
+        if(r.container==Containers::PrivateId||(r.container&&!s.had.count(r.container))||at<=s.at){GiveSharedSettings(r,s);return;}
+        s.at=at;s.json=json;WriteSharedSettings(r.id,s);Log(L"EXTENSIONS settings shared "+r.id);
+    }
+    for(auto& o:iconRelays)if(o.get()!=&r&&o->owner==r.owner&&o->id==r.id&&o->ready)GiveSharedSettings(*o,s);
+}
+// Written there: an extension reads its settings as it starts, so it starts again, its data kept.
+void SharedSettingsTaken(IconRelay& r){
+    Com<ICoreWebView2_13> v;Com<ICoreWebView2Profile> base;Com<ICoreWebView2Profile7> profile;std::wstring folder;for(const auto& x:ExtensionRecords())if(x.id==r.id)folder=x.folder;
+    if(r.container!=Containers::PrivateId){SharedSettings s;if(ReadSharedSettings(r.id,s)&&s.had.insert(r.container).second)WriteSharedSettings(r.id,s);}
+    if(folder.empty()||!r.view.p||FAILED(r.view->QueryInterface(IID_ICoreWebView2_13,(void**)&v.p))||FAILED(v->get_Profile(&base.p))||!base.p||FAILED(base->QueryInterface(IID_ICoreWebView2Profile7,(void**)&profile.p)))return;
+    auto done=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([id=r.id,container=r.container,owner=r.owner](HRESULT hr,ICoreWebView2BrowserExtension*)->HRESULT{
+        if(container!=Containers::PrivateId)Log((FAILED(hr)?L"EXTENSIONS settings taken, not started again ":L"EXTENSIONS settings taken ")+id);
+        Defer([id,container,owner]{if(!halted&&owner==WorkspaceNow())ExtensionIconsDrop(id,container);});return S_OK;});
+    profile->AddBrowserExtension(folder.c_str(),done);done->Release();
+}
 bool IconTabLive(){auto t=Active();return t&&!t->closed&&t->view.p&&!t->home&&!t->settingsPage&&!t->hermesSpace;}
 bool ContainerLive(int id){for(auto& t:pages)if(t&&!t->closed&&t->view.p&&!t->hermesSpace&&t->container==id)return true;return false;}
 void OpenIconRelay(const std::wstring& id,int container){
@@ -67,8 +120,12 @@ void OpenIconRelay(const std::wstring& id,int container){
         EventRegistrationToken token{};
         auto told=Callback<ICoreWebView2WebMessageReceivedEventHandler,ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs* a)->HRESULT{
             LPWSTR raw=nullptr;auto r=weak.lock();if(!r||halted||FAILED(a->TryGetWebMessageAsString(&raw))||!raw)return S_OK;const std::wstring text=raw;CoTaskMemFree(raw);
+            if(text.rfind(L"\x1esync",0)==0){SharedSettingsTold(*r,text);return S_OK;}if(text==L"\x1e""done"){SharedSettingsTaken(*r);return S_OK;}
             IconRelayTold(*r,text);DeferAfter(100,[weak]{auto r=weak.lock();if(r&&r->view.p)r->view->PostWebMessageAsString(L"next");});return S_OK;});   // an animated icon: ten a second at most
         r->view->add_WebMessageReceived(told,&token);told->Release();
+        auto opening=Callback<ICoreWebView2NewWindowRequestedEventHandler,ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs*>([weak](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* a)->HRESULT{
+            auto r=weak.lock();return ExtensionOpens(a,r?r->container:0);});
+        r->view->add_NewWindowRequested(opening,&token);opening->Release();
         auto loaded=Callback<ICoreWebView2NavigationCompletedEventHandler,ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs*>([weak](ICoreWebView2* v,ICoreWebView2NavigationCompletedEventArgs* a)->HRESULT{
             auto r=weak.lock();BOOL ok=FALSE;if(!r||halted)return S_OK;a->get_IsSuccess(&ok);if(!ok){Log(L"EXTENSIONS button page did not load "+r->id);Defer([weak]{if(auto r=weak.lock())r->Close();});return S_OK;}
             r->ready=true;v->PostWebMessageAsString(r->container==ActiveContainer()&&IconTabLive()?L"first":L"none");return S_OK;});

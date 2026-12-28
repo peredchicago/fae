@@ -105,10 +105,19 @@ void ReadExtensionList(ICoreWebView2BrowserExtensionList* list){
     }
 }
 // The profile's own copies have had the time to welcome the person: the containers may have them, silently (WorkerSettled).
+// Fae's part of its worker has changed: added again over itself, its data kept (WorkerTag). Off: at a start where it is on.
+void ReloadWorker(const ExtensionRecord& r){
+    bool on=false;for(const auto& e:userExtensions)on|=e.id==r.id&&e.enabled;Com<ICoreWebView2Profile7> profile;
+    if(!on||!LiveProfile(IID_ICoreWebView2Profile7,(void**)&profile.p))return;
+    auto done=Callback<ICoreWebView2ProfileAddBrowserExtensionCompletedHandler,HRESULT,ICoreWebView2BrowserExtension*>([id=r.id,folder=r.folder](HRESULT hr,ICoreWebView2BrowserExtension*)->HRESULT{
+        Log((FAILED(hr)?L"EXTENSIONS worker not read again ":L"EXTENSIONS worker read again ")+id);if(SUCCEEDED(hr))EP::WorkerLoaded(folder);ExtensionIconsDrop(id);return S_OK;});
+    profile->AddBrowserExtension(r.folder.c_str(),done);done->Release();
+}
 void ExtensionsSettle(){
     static std::map<std::wstring,unsigned> asked;const unsigned mine=++asked[dataDir];
     DeferAfter(5000,[mine]{if(halted||mine!=asked[dataDir]||!UserExtensionsAvailable())return;bool fresh=false;
         for(const auto& r:ExtensionRecords())if(OwnedFolder(r.folder))fresh|=EP::WorkerSettled(r.folder);
+        for(const auto& r:ExtensionRecords())if(OwnedFolder(r.folder)&&EP::WorkerStale(r.folder))ReloadWorker(r);
         if(fresh)ContainersExtensionsChanged();});
 }
 void SetExtensionPinned(const std::wstring& id,bool pinned){
@@ -167,8 +176,17 @@ struct ExtensionPopup{HWND hwnd=nullptr;Com<ICoreWebView2Controller> controller;
 ExtensionPopup extensionPopup;
 std::map<std::wstring,SIZE> extensionPopupSizes;   // a popup reopens at its last size, shown at once
 void ShowExtensionPopup(){auto& p=extensionPopup;if(!p.hwnd||IsWindowVisible(p.hwnd))return;ShowWindow(p.hwnd,SW_SHOW);SetForegroundWindow(p.hwnd);if(p.controller.p)p.controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}
+// The engine dies when the page that asked for a new tab goes while that tab is being made (measured, engine 159:
+// NordVPN's « Log in »): the popup leaves the screen at once, its page once no request is waiting (10 s at most).
+void DropPopupLater(std::shared_ptr<Com<ICoreWebView2Controller>> page,HWND window,int calm,int left){
+    calm=popups.Size()?0:calm+1;if(calm<3&&left>0){DeferAfter(200,[page,window,calm,left]{DropPopupLater(page,window,calm,left-1);});return;}
+    (*page)->Close();page->set(nullptr);DestroyWindow(window);
+}
 void CloseExtensionPopup(){
-    auto& p=extensionPopup;++p.job;if(p.controller.p){p.controller->Close();p.controller.set(nullptr);}
+    auto& p=extensionPopup;++p.job;
+    if(p.controller.p&&p.hwnd&&popups.Size()&&!halted){auto page=std::make_shared<Com<ICoreWebView2Controller>>();page->set(p.controller.p);p.controller.set(nullptr);
+        HWND h=p.hwnd;p.hwnd=nullptr;p.wasActive=false;ShowWindow(h,SW_HIDE);DropPopupLater(page,h,0,50);return;}
+    if(p.controller.p){p.controller->Close();p.controller.set(nullptr);}
     if(p.hwnd){HWND h=p.hwnd;p.hwnd=nullptr;ShowWindow(h,SW_HIDE);DestroyWindow(h);}p.wasActive=false;
 }
 // The engine's own prompt (chrome.permissions.request: NordPass asks at each copy) is a modal window owned by the popup:
@@ -208,6 +226,17 @@ void MeasureExtensionPopup(unsigned job){
         if(++p.polls<12)DeferAfter(250,[job]{MeasureExtensionPopup(job);});return S_OK;});
     view->ExecuteScript(L"(()=>{const d=document.documentElement,b=document.body||d,s=d.style.width;d.style.width='max-content';const w=Math.max(d.getBoundingClientRect().width,b.scrollWidth);d.style.width=s;return [Math.ceil(w),Math.ceil(Math.max(d.scrollHeight,b.scrollHeight,b.offsetHeight))]})()",read);read->Release();
 }
+// A tab an extension asks for (tabs.create, windows.create, a link of its popup). The engine asks the last page it made,
+// often one of ours (a popup, a hidden button page: src/extension-icons.h) and not a tab. From a tab of the same
+// container, the new tab is linked: the extension gets its id back, which a sign-in that follows its tab needs (NordVPN).
+HRESULT NewWindowRequested(const std::shared_ptr<Tab>& opener,ICoreWebView2NewWindowRequestedEventArgs* a);
+HRESULT ExtensionOpens(ICoreWebView2NewWindowRequestedEventArgs* a,int jar){
+    LPWSTR u=nullptr;std::wstring uri;if(halted||!a)return S_OK;if(SUCCEEDED(a->get_Uri(&u))&&u){uri=u;CoTaskMemFree(u);}a->put_Handled(TRUE);if(uri.empty())return S_OK;
+    auto from=Active();if(WorkspaceParked()||!from||from->closed||from->sandbox||from->hermesSpace||from->container!=jar||!from->view.p)from=nullptr;
+    Log(std::wstring(L"EXTENSIONS open a tab")+(from?L"":L" (unlinked)"));
+    if(from&&PopupHost::AdmitInitialUri(uri,IsSandboxUri))return NewWindowRequested(from,a);
+    Defer([uri,jar]{nextTabContainer=jar;NewTab(uri);nextTabContainer=-1;Select(OwnCount()-1);});return S_OK;
+}
 std::wstring PopupTabsShim(const std::wstring& pageUrl){
     return L"" FAE_WINDOW_GUARD FAE_ACTION_TOLD L"(()=>{globalThis.__faeTab="+Vault::JsonString(pageUrl)+L";const T=chrome&&chrome.tabs;if(!T||!T.query)return;const own=T.query.bind(T);"   // __faeTab: src/side-panel.h keeps it on the tab in front
            L"const pick=async q=>{const url=globalThis.__faeTab;if(!url||!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);"
@@ -239,8 +268,7 @@ void OpenExtensionPopup(const UserExtension& e,RECT anchor){
         view->add_WindowCloseRequested(closing,&token);closing->Release();
         // A link or window.open from the popup: a tab of this window (the popup closes, as Chrome's does).
         auto opening=Callback<ICoreWebView2NewWindowRequestedEventHandler,ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs*>([](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* a)->HRESULT{
-            LPWSTR u=nullptr;std::wstring uri;if(SUCCEEDED(a->get_Uri(&u))&&u){uri=u;CoTaskMemFree(u);}a->put_Handled(TRUE);
-            if(!uri.empty())Defer([uri]{CloseExtensionPopup();NewTab(uri);Select(OwnCount()-1);});return S_OK;});
+            const int jar=extensionPopup.jar;const HRESULT r=ExtensionOpens(a,jar);Defer([]{CloseExtensionPopup();});return r;});
         view->add_NewWindowRequested(opening,&token);opening->Release();
         auto keys=Callback<ICoreWebView2AcceleratorKeyPressedEventHandler,ICoreWebView2Controller*,ICoreWebView2AcceleratorKeyPressedEventArgs*>([](ICoreWebView2Controller*,ICoreWebView2AcceleratorKeyPressedEventArgs* a)->HRESULT{
             UINT key=0;COREWEBVIEW2_KEY_EVENT_KIND kind;a->get_VirtualKey(&key);a->get_KeyEventKind(&kind);if(key==VK_ESCAPE&&kind==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN){a->put_Handled(TRUE);Defer([]{CloseExtensionPopup();});}return S_OK;});
@@ -277,7 +305,7 @@ void RemoveUserExtension(std::wstring id){
         auto ext=FindExtension(list,id);
         auto forget=[id,name,release](bool ok){release();
             auto records=ExtensionRecords();std::wstring folder;records.erase(std::remove_if(records.begin(),records.end(),[&](const ExtensionRecord& r){if(r.id!=id)return false;folder=r.folder;return true;}),records.end());SaveExtensionRecords(records);
-            if(!folder.empty())RemoveFolderLater(folder);ExtensionUpdate::Forget(ExtensionsRoot(),id);Log(L"EXTENSIONS removed "+id+(ok?L"":L" (engine refused)"));
+            if(!folder.empty())RemoveFolderLater(folder);ExtensionUpdate::Forget(ExtensionsRoot(),id);DeleteFileW((dataDir+L"\\extension-settings\\"+id).c_str());Log(L"EXTENSIONS removed "+id+(ok?L"":L" (engine refused)"));
             ShowExtensionToast(TRF(extension_removed,name),L"",false);ExtensionsDiffer();};
         if(!ext.p){forget(true);return;}
         auto done=Callback<ICoreWebView2BrowserExtensionRemoveCompletedHandler,HRESULT>([forget](HRESULT hr)->HRESULT{forget(SUCCEEDED(hr));return S_OK;});
