@@ -229,9 +229,23 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
 // it is visible; an extension that may not ask it follows the focus.
 // An extension that closes a window holding a web tab takes the whole engine down (engine 159): only windows of its
 // own pages may be removed.
+// Every window of the engine is a « popup » to it: an extension that looks for a normal one (NordVPN, before it opens its
+// sign-in tab) found none and gave up. They are said to be normal.
+// And tabs.create / windows.create open the tab but answer undefined (measured, engine 159): the tab born meanwhile is
+// given instead, one request at a time. NordVPN follows its sign-in by that id.
 #define FAE_WINDOW_GUARD "(()=>{const W=globalThis.chrome&&chrome.windows;if(!W||!W.remove)return;const rm=W.remove.bind(W),mine='chrome-extension://'+chrome.runtime.id+'/';" \
     "W.remove=(id,cb)=>{const p=W.get(id,{populate:true}).then(w=>(w.tabs||[]).every(t=>(t.url||t.pendingUrl||'').startsWith(mine))?rm(id):undefined);" \
-    "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p}})();\n"
+    "if(typeof cb==='function'){p.then(()=>cb(),()=>cb());return}return p};" \
+    "const plain=w=>{if(w&&w.type==='popup')w.type='normal';return w},all=l=>Array.isArray(l)?l.map(plain):plain(l);" \
+    "for(const k of ['getAll','get','getCurrent','getLastFocused']){const own=W[k]&&W[k].bind(W);if(!own)continue;W[k]=(...a)=>{const cb=typeof a[a.length-1]==='function'?a.pop():null;" \
+    "a=a.map(q=>{if(!q||!q.windowTypes)return q;const r={...q,windowTypes:q.windowTypes.includes('normal')?[...new Set([...q.windowTypes,'popup'])]:q.windowTypes};return r});" \
+    "const p=own(...a).then(all);if(cb){p.then(cb,()=>cb());return}return p}}" \
+    "const T=chrome.tabs;if(!T||!T.create||!T.onCreated)return;let turn=Promise.resolve();" \
+    "const made=(own,find)=>(...a)=>{const cb=typeof a[a.length-1]==='function'?a.pop():null;" \
+    "const p=turn.then(async()=>{let hear;const born=new Promise(r=>{hear=t=>{if(!(t.url||t.pendingUrl||'').startsWith(mine+'manifest.json'))r(t)};T.onCreated.addListener(hear)});" \
+    "try{const r=await own(...a);if(r)return r;const t=await Promise.race([born,new Promise(r=>setTimeout(r,3000))]);return t?await find(t):undefined}finally{T.onCreated.removeListener(hear)}});" \
+    "turn=p.catch(()=>{});if(cb){p.then(cb,()=>cb());return}return p};" \
+    "T.create=made(T.create.bind(T),t=>T.get(t.id).catch(()=>t));if(W.create)W.create=made(W.create.bind(W),t=>W.get(t.windowId,{populate:true}))})();\n"
 // chrome.action's changes (icon, badge, title) are told on a channel of the extension's own: its page in
 // src/extension-icons.h hears them. The icon itself is kept, as the engine has no way to read it back.
 #define FAE_ACTION_TOLD "(()=>{const A=globalThis.chrome&&chrome.action;if(!A||!globalThis.BroadcastChannel)return;const C=new BroadcastChannel('fae-action'),icons=new Map,here=location.href;" \
@@ -248,7 +262,12 @@ inline bool AddKey(const std::wstring& folder,const std::string& der){
     "if(all.length<2)return all[0];const w=await chrome.windows.getLastFocused().catch(()=>null),f=w&&all.find(t=>t.windowId===w.id);if(f===all[0])return f;" \
     "const seen=id=>Promise.race([new Promise(r=>setTimeout(r,400,false)),(async()=>(await chrome.scripting.executeScript({target:{tabId:id},injectImmediately:true,func:()=>document.visibilityState}))[0].result==='visible')().catch(()=>false)]);" \
     "const on=(await Promise.all(all.slice(0,8).map(t=>seen(t.id)))).indexOf(true);return on<0?f||all[0]:all[on]};\n"
-inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD FAE_ACTION_TOLD FAE_ACTIVE_TAB R"JS((()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=q=>T0(q).then(l=>l.filter(t=>!__faeRelay(t))),T0=T.query.bind(T);
+// When the extension's shared settings (storage.sync) last changed here, in a database of Fae's own: a change made while no
+// button page listens is still known to be the newest (src/extension-icons.h).
+#define FAE_SYNC_STAMP "globalThis.__faeStamp=v=>new Promise(done=>{try{const o=indexedDB.open('fae-settings',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>done(0);" \
+    "o.onsuccess=()=>{const d=o.result,t=d.transaction('s',v?'readwrite':'readonly'),s=t.objectStore('s'),r=v?s.put(v,'at'):s.get('at');t.oncomplete=()=>{d.close();done(v||r.result||0)};t.onabort=()=>{d.close();done(0)}}}catch(_){done(0)}});\n"
+inline constexpr const char* WorkerTabs=FAE_WINDOW_GUARD FAE_ACTION_TOLD FAE_ACTIVE_TAB FAE_SYNC_STAMP R"JS((()=>{const S=globalThis.chrome&&chrome.storage;if(S&&S.sync&&S.onChanged)S.onChanged.addListener((c,area)=>{if(area==='sync')__faeStamp(Date.now())})})();
+(()=>{const T=globalThis.chrome&&chrome.tabs;if(!T||!T.query)return;const own=q=>T0(q).then(l=>l.filter(t=>!__faeRelay(t))),T0=T.query.bind(T);
 const pick=async q=>{if(!q||!q.active||!(q.currentWindow||q.lastFocusedWindow||q.windowId===-2))return own(q);
 const r={...q};delete r.currentWindow;delete r.lastFocusedWindow;if(r.windowId===-2)delete r.windowId;
 const at=await __faeActive(own);return at?(await own(r)).filter(t=>t.id===at.id):own(q)};
@@ -258,10 +277,24 @@ R.onInstalled.addListener(d=>{const fresh=d&&d.reason==='install';if(!fresh&&(!d
 known=fetch(R.getURL('fae-known.txt')).then(async r=>r.ok&&(fresh||(await r.text()).trim()===R.getManifest().version),()=>false)});
 const hush=(o,k,none)=>{if(!o||!o[k])return;const own=o[k].bind(o);o[k]=(...a)=>{if(!known||Date.now()>until)return own(...a);
 const cb=typeof a[a.length-1]==='function'?a.pop():null,p=known.then(y=>y?none:own(...a));if(cb){p.then(cb,()=>cb());return}return p}};
+// Its popup speaks: a person is there, what it opens now is asked for (« Log in » right after an install).
+const asked=s=>{if(s&&!s.tab&&s.id===R.id&&(s.url||'').startsWith(R.getURL('')))known=null};
+if(R.onMessage)R.onMessage.addListener((m,s)=>{asked(s)});if(R.onConnect)R.onConnect.addListener(p=>asked(p.sender));
 hush(chrome.tabs,'create',{id:-1,windowId:-1,index:-1});hush(chrome.windows,'create',{id:-1,tabs:[]});hush(R,'openOptionsPage')})();
 )JS";
 // The end of WorkerTabs: a container installs the person's extensions again, and each would show its welcome page (or
 // « what's new »). `fae-known.txt` says the profile itself has had them: there (WorkerKnown), and its version (WorkerSettled).
+// The engine keeps the worker it has registered, `fae-tabs.js` included, across starts (measured, engine 159): a new
+// WorkerTabs is only run once the extension is added again over itself, its data kept. `fae-engine.txt` says which one the
+// profile's engine has (WorkerStale, WorkerLoaded); a container's mark carries it too (src/container-extensions.h).
+inline const std::string& WorkerTag(){static const std::string tag=[]{std::uint32_t h=2166136261u;for(const char* p=WorkerTabs;*p;++p)h=(h^(unsigned char)*p)*16777619u;return std::to_string(h);}();return tag;}
+inline std::wstring WorkerTagFile(const std::wstring& folder){return folder+L"\\fae-engine.txt";}
+inline void WorkerLoaded(const std::wstring& folder){std::ofstream(std::filesystem::path(WorkerTagFile(folder)),std::ios::binary|std::ios::trunc)<<WorkerTag();}
+inline bool WorkerWrapped(const std::wstring& folder){
+    Manifest m;std::string error;if(!ReadManifest(folder,m,error))return false;const auto* b=m.json.Get("background");
+    const std::string w=b&&b->IsObject()?Str(b->Get("service_worker")):std::string(),n="fae-worker.js";return w.size()>=n.size()&&w.compare(w.size()-n.size(),n.size(),n)==0;
+}
+inline bool WorkerStale(const std::wstring& folder){std::string has;return WorkerWrapped(folder)&&(!ReadFile(WorkerTagFile(folder),has,64)||has!=WorkerTag());}
 inline void WrapWorker(const std::wstring& folder){
     Manifest m;std::string error,text;if(!ReadManifest(folder,m,error)||!ReadFile(folder+L"\\manifest.json",text,1u<<20))return;
     const auto* b=m.json.Get("background");if(!b||!b->IsObject())return;const std::string worker=Str(b->Get("service_worker")),clean=Clean(worker);std::wstring rel;
@@ -272,14 +305,14 @@ inline void WrapWorker(const std::wstring& folder){
     const std::wstring base=folder+L"\\"+rel.substr(0,rel.size()-Widen(name).size());
     auto write=[](const std::wstring& p,const std::string& s){std::ofstream out(std::filesystem::path(p),std::ios::binary|std::ios::trunc);out<<s;out.close();return (bool)out;};
     const bool module=Str(b->Get("type"))=="module";
-    if(write(base+L"fae-tabs.js",WorkerTabs)&&write(base+L"fae-worker.js",module?"import './fae-tabs.js';\nimport './"+name+"';\n":"importScripts('fae-tabs.js','"+name+"');\n"))write(folder+L"\\manifest.json",text);
+    if(write(base+L"fae-tabs.js",WorkerTabs)&&write(base+L"fae-worker.js",module?"import './fae-tabs.js';\nimport './"+name+"';\n":"importScripts('fae-tabs.js','"+name+"');\n")&&write(folder+L"\\manifest.json",text))WorkerLoaded(folder);   // a new copy: the engine reads it as it is
 }
 // An extension the person already has: wrapped if an older Fae installed it, Fae's worker file up to date, marked known.
 inline void WorkerKnown(const std::wstring& folder){
     if(GetFileAttributesW((folder+L"\\fae-known.txt").c_str())==INVALID_FILE_ATTRIBUTES)std::ofstream(std::filesystem::path(folder+L"\\fae-known.txt"),std::ios::binary)<<"1";
     auto worker=[&]{Manifest m;std::string error;if(!ReadManifest(folder,m,error))return std::string();const auto* b=m.json.Get("background");return b&&b->IsObject()?Str(b->Get("service_worker")):std::string();};
     auto wrapped=[](const std::string& w){const std::string n="fae-worker.js";return w.size()>=n.size()&&w.compare(w.size()-n.size(),n.size(),n)==0;};
-    std::string w=worker();if(w.empty())return;if(!wrapped(w)){WrapWorker(folder);w=worker();if(!wrapped(w))return;}
+    std::string w=worker();if(w.empty())return;if(!wrapped(w)){WrapWorker(folder);DeleteFileW(WorkerTagFile(folder).c_str());w=worker();if(!wrapped(w))return;}
     std::wstring rel;if(!SafeRelative(w,rel))return;const std::wstring tabs=folder+L"\\"+rel.substr(0,rel.size()-13)+L"fae-tabs.js";
     auto put=[](const std::wstring& p,const std::string& want){std::string has;if(ReadFile(p,has,1u<<20)&&has==want)return;std::ofstream(std::filesystem::path(p),std::ios::binary|std::ios::trunc)<<want;};
     put(tabs,WorkerTabs);

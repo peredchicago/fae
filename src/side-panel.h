@@ -60,6 +60,7 @@ void Open(const std::wstring& url,const std::wstring& title){
         if(FAILED(hr)||!c||FAILED(c->get_CoreWebView2(&p.view.p))||!p.view.p){Log(L"PANEL no WebView");Close();return S_OK;}
         p.controller.set(c);EventRegistrationToken token{};
         auto opening=Callback<ICoreWebView2NewWindowRequestedEventHandler,ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs*>([](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* a)->HRESULT{
+            if(panel.url.rfind(L"chrome-extension://",0)==0)return ExtensionOpens(a,panel.jar);
             LPWSTR u=nullptr;std::wstring uri;if(SUCCEEDED(a->get_Uri(&u))&&u){uri=u;CoTaskMemFree(u);}a->put_Handled(TRUE);if(!uri.empty())Defer([uri]{NewTab(uri);Select(OwnCount()-1);});return S_OK;});
         p.view->add_NewWindowRequested(opening,&token);opening->Release();
         auto closing=Callback<ICoreWebView2WindowCloseRequestedEventHandler,ICoreWebView2*,IUnknown*>([](ICoreWebView2*,IUnknown*)->HRESULT{Defer([]{Close();});return S_OK;});
