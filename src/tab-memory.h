@@ -8,7 +8,8 @@
 //    is low (every preset). The tab left last always stays, and none goes before its grace has passed.
 //  - Never unloaded: a tab in use (TabInUse), pinned, « Ne pas décharger » (Tab::keepLoaded), in fullscreen, still starting, the sandbox. A page holding typed
 //    text only sleeps, as one its address alone does not bring back (TabCannotReload); one that would ask « leave this
-//    page? » (an upload, an unsaved document) or holds a call, is left alone.
+//    page? » (an upload, an unsaved document) or holds a call, is left alone. So is one its site may notify from (a mail, a
+//    chat): only a page that runs can tell. Restored at the start, it loads by itself (TabsThatNotify).
 // Logs name tabs by serial, never by address. The « PLUME » of the log lines is what the benches read.
 constexpr UINT_PTR TabMemoryTimerId=0x504D; constexpr UINT LowMemoryMessage=WM_APP+113;
 constexpr ULONGLONG PlumeGraceMs=1500,GraceMs=60*1000,BudgetAgeMs=5*60*1000,LowMemoryAgeMs=10*1000,PlumeSleepAfterMs=5*60*1000,RefusedAgainMs=5*60*1000,BudgetPollMs=60*1000,BudgetStepMs=3000;
@@ -88,7 +89,10 @@ Object.defineProperty(window,K,{value:()=>doubt||list.some(r=>{const f=r.deref()
 // Only once the person has touched the page, as the engine itself asks (else the handler's own effects would show for nothing).
 // « O »: a window its opener's site named or sized, that site still open: they may talk to each other.
 // Else « S » and its sessionStorage, given back when it loads again. Anything else is no answer.
-const wchar_t* const TabAskScript=LR"JS((sized=>{const text=['','text','email','search','url','tel','number','password'];
+// « N » (`rests` only): the person lets this site notify. YouTube's notices come from its server to the engine's service
+// worker, never from the page: its tabs would stay for nothing.
+const wchar_t* const TabAskScript=LR"JS(((sized,rests)=>{try{if(rests&&window.Notification&&Notification.permission==='granted'&&!/(^|\.)youtube\.com$/.test(location.hostname))return 'N'}catch(_){}
+const text=['','text','email','search','url','tel','number','password'];
 const held=w=>{try{const f=w&&w[Symbol.for('fae.typed')];return !!f&&f()}catch(_){return false}};
 const typed=d=>{if(held(d.defaultView))return true;for(const e of d.querySelectorAll('input,textarea')){if(e.disabled||e.readOnly)continue;
 if(e.tagName==='INPUT'&&!text.includes((e.getAttribute('type')||'').toLowerCase()))continue;
@@ -147,11 +151,12 @@ bool TabAsk(const std::shared_ptr<Tab>& t,std::function<void(const std::shared_p
         const std::wstring said=SUCCEEDED(hr)&&json?json:L"";   // a JSON string literal: a JavaScript one too
         if(said.rfind(L"\"S[",0)==0&&said.size()>SessionStorageLimit){Log(L"PLUME tab "+std::to_wstring(tab->serial)+L" session too big to keep: tab kept");end(TabAnswer::Guarded);return S_OK;}
         tab->sessionLiteral=said.rfind(L"\"S[",0)==0?said:L"";
+        if(said==L"\"N\"")Log(L"PLUME tab "+std::to_wstring(tab->serial)+L" may notify");   // Guarded, below
         TabAnswer answer=said==L"\"T\""?TabAnswer::Typed:said==L"\"O\""||said.rfind(L"\"S",0)==0?TabAnswer::Free:TabAnswer::Guarded;
         if(!resting||answer==TabAnswer::Guarded){end(answer);return S_OK;}
         if(said==L"\"O\""||TabCannotReload(*tab))answer=TabAnswer::Typed;
         if(tab->home)end(answer);else TabCalls(tab,[end,answer](bool call){end(call?TabAnswer::Guarded:answer);});return S_OK;});
-    const HRESULT hr=t->view->ExecuteScript((std::wstring(TabAskScript)+(t->sizedPopup?L"(1)":L"(0)")).c_str(),done);done->Release();
+    const HRESULT hr=t->view->ExecuteScript((std::wstring(TabAskScript)+(t->sizedPopup?L"(1,":L"(0,")+(resting?L"1)":L"0)")).c_str(),done);done->Release();
     DeferAfter(AskMs,[end]{end(TabAnswer::Guarded);});
     if(FAILED(hr)){t->plumeChecking=false;t->askAt=0;Log(L"PLUME typed-text check failed: tab kept");return false;}
     return true;
@@ -209,6 +214,22 @@ void PlumeRevive(const std::shared_ptr<Tab>& t){
     t->unloaded=false;t->revivedAt=GetTickCount64();Log(L"PLUME tab "+std::to_wstring(t->serial)+L" reloading");
     StartTabEngine(t,t->home?L"":t->uri,nullptr);
     if(window)InvalidateRect(window,nullptr,FALSE);
+}
+// The tabs a session brings back without their page (Plume, Équilibré) stay silent until shown: those whose site may notify
+// load by themselves, once the start is over and one at a time. A container's permissions are its own, not read here.
+constexpr UINT NotifyStartMs=6000,NotifyStepMs=1500;
+struct EnginePermission;void QueryPermissions(std::function<void(std::vector<EnginePermission>)> done);std::wstring OriginOf(const std::wstring& uri);
+bool TabWaitsToNotify(const Tab& t){return t.unloaded&&!t.closed&&!t.home&&!t.settingsPage&&!t.container&&!t.hermesSpace&&t.uri.rfind(L"http",0)==0;}
+void TabsThatNotify(int tries){
+    DeferAfter(NotifyStartMs,[tries]{
+        if(halted||smoke||privateWindow||WorkspaceParked()||std::none_of(pages.begin(),pages.end(),[](const auto& t){return t&&TabWaitsToNotify(*t);}))return;
+        if(std::none_of(pages.begin(),pages.end(),[](const auto& t){return t&&!t->closed&&t->view.p&&!t->container;})){if(tries>1)TabsThatNotify(tries-1);return;}   // no page yet to read the permissions through
+        QueryPermissions([](std::vector<EnginePermission> list){
+            std::set<std::wstring> sites;for(auto& e:list)if(e.kind==COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS&&e.state==COREWEBVIEW2_PERMISSION_STATE_ALLOW)sites.insert(OriginOf(e.origin+L"/"));
+            UINT wait=10;for(auto& t:pages){if(!t||!TabWaitsToNotify(*t))continue;const auto site=OriginOf(t->uri);if(!sites.count(site)||site==L"https://www.youtube.com"||site==L"https://m.youtube.com")continue;
+                DeferAfter(wait,[weak=std::weak_ptr<Tab>(t)]{auto tab=weak.lock();if(!tab||halted||WorkspaceParked()||!TabWaitsToNotify(*tab))return;
+                    Log(L"PLUME tab "+std::to_wstring(tab->serial)+L" may notify: loaded out of sight");tab->hiddenAt=tab->quietAt=GetTickCount64();PlumeRevive(tab);TabMemorySchedule();});
+                wait+=NotifyStepMs;}});});
 }
 // Its WebView did not start (memory short, the engine going away): that tab waits and tries again, then says so; the other
 // tabs go on. false: nothing in this window works yet, it is the engine that fails (Fail).

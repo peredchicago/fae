@@ -1,10 +1,11 @@
-"""An unloaded tab always comes back: py -3.12 tests/ui/tab_revive_e2e.py <app folder> <work folder> [stop|down|none|lost|group|engine|kept]
+"""An unloaded tab always comes back: py -3.12 tests/ui/tab_revive_e2e.py <app folder> <work folder> [stop|down|none|lost|group|engine|kept|notify]
 <app folder> holds a preview build (portable) and is WIPED of its profile files. Local server, DevTools on a local port,
 posted messages to this run's own window only; only the processes this script starts are ever ended.
 stop: the first load of a tab that comes back is stopped, then « Reload ». down: the site cannot be reached then, « Reload »
 once it can. none: an address without a page is asked once. lost: the engine never answers the tab's start.
 group: every page of the window goes with its folded group, « Settings » in front. engine: the engine's process dies.
-kept: « Keep loaded » in the tab's menu, over a selection, a folded group and a restart."""
+kept: « Keep loaded » in the tab's menu, over a selection, a folded group and a restart.
+notify: a site that may notify keeps its page out of sight, notifies from there, and loads by itself after a restart."""
 import http.server, os, shutil, sys, threading, time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ src = (Path(__file__).parent / 'containers_e2e.py').read_text(encoding='utf-8')
 exec(src[:src.index('def state(fae, target):')].replace("'twitch.tv' in t['url']", "'127.0.0.1' in t['url']").replace('PORT = 9333', 'PORT = 9371'))
 exec(src[src.index('def clean():'):src.index('OUT.mkdir(')])
 OUT.mkdir(parents=True, exist_ok=True)
-STEPS = sys.argv[3:] or ['stop', 'down', 'none', 'lost', 'group', 'engine', 'kept']
+STEPS = sys.argv[3:] or ['stop', 'down', 'none', 'lost', 'group', 'engine', 'kept', 'notify']
 flowing = threading.Event(); flowing.set(); dropping = threading.Event(); live = []; asked = []
 
 
@@ -110,6 +111,24 @@ def step_kept():
     menu(fae, 'Keep loaded'); names['elements'] = every; check(kept() == ['kept 3 1 2 3'], f'over the selection: {kept()}'); fae.close()
     fae = start(['a', 'b', 'c'], extra='tabgroup 1 0 "G" 2 0 1\nkept 1 0\n', settings='unload-collapsed=1\n'); until(lambda: seen(fae, 'a'), 20); tab(fae, 1, 3); tab(fae, 2, 3); key(fae, 6000, 1)
     check(until(lambda: here(fae) == ['a', 'c'], 25), f'folded group: a stays, b goes: {here(fae)}'); fae.close()
+
+
+def step_notify():
+    """The permission is written in the engine's own profile, as the person's « Allow » leaves it."""
+    import json
+    prefs = APP / 'profile' / 'EBWebView' / 'Default' / 'Preferences'
+    def allow(on):
+        d = json.loads(prefs.read_text(encoding='utf-8')); rules = d.setdefault('profile', {}).setdefault('content_settings', {}).setdefault('exceptions', {}).setdefault('notifications', {})
+        rules.clear(); rules.update({SITE[:-1] + ',*': {'last_modified': '13400000000000000', 'setting': 1}} if on else {}); prefs.write_text(json.dumps(d), encoding='utf-8')
+    fae = start(['a', 'b', 'c']); check(until(lambda: seen(fae, 'a'), 20), 'a is on screen'); check(leave(fae, 'a', (1, 2)), 'nothing allowed: a goes'); fae.close(); time.sleep(3)
+    allow(True); asked.clear(); fae = start([], fresh=False); print('     asked at once:', asked, flush=True)
+    check(until(lambda: here(fae) == ['a', 'b', 'c'], 30), f'allowed: every tab of the site loads by itself: {here(fae)}'); check('may notify: loaded out of sight' in log(), 'and says so')
+    check(sum(fae.js(t['targetId'], 'document.visibilityState') == 'visible' for t in fae.pages()) == 1, 'one page on screen, the others stay behind')
+    for i in (0, 1, 2, 0): tab(fae, i, 3)
+    time.sleep(12); check(here(fae) == ['a', 'b', 'c'], f'left in turn, none goes: {here(fae)}'); check('TABS sleeping' not in log().split('may notify: loaded')[-1], 'none sleeps')
+    b = next(t['targetId'] for t in fae.pages() if t['url'] == SITE + 'b'); before = log().count('NOTIFICATION'); fae.js(b, "void new Notification('b', {silent: true})")
+    check(until(lambda: log().count('NOTIFICATION') > before, 10), 'its notification reaches Fae from out of sight'); print('    ', [x[-60:] for x in log().splitlines() if 'NOTIFICATION' in x], flush=True)
+    fae.close(); time.sleep(3); allow(False); asked.clear(); fae = start([], fresh=False); time.sleep(14); check(len(here(fae)) == 1, f'no longer allowed: only the tab shown loads: {here(fae)}'); fae.close()
 
 
 def step_stop():

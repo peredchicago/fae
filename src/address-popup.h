@@ -51,7 +51,8 @@ class Suggestions {
     bool hoverRemove_ = false, pressRemove_ = false, tracking_ = false, visible_ = false;
     UINT dpi_ = 96;
     float width_ = 0; // DIP width of the last paint (hit tests use the same geometry)
-    AddressBar::Suggestion leaving_; int leavingAt_ = -1; Motion::Time leftAt_{}, clock_{}; int left_ = 0, top_ = 0, right_ = 0;
+    AddressBar::Suggestion leaving_; int leavingAt_ = -1; Motion::Time leftAt_{}, clock_{}; int left_ = 0, top_ = 0, right_ = 0; bool above_ = false;
+    int Y(int tall) const { return above_ ? top_ - tall : top_; }
     static constexpr UINT_PTR DepartTimer = 1;
     Motion::Time Clock() const { return clock_ == Motion::Time{} ? Motion::Now() : clock_; }
     float Since(Motion::Time now) const { return static_cast<float>(std::chrono::duration<double, std::milli>(now - leftAt_).count()); }
@@ -67,7 +68,7 @@ class Suggestions {
     int Px(float dip) const { return static_cast<int>(std::lround(dip * dpi_ / 96.f)); }
     float Width() const { RECT r{}; if (hwnd_ && GetClientRect(hwnd_, &r) && r.right > 0) return r.right * 96.f / dpi_; return width_; }
     D2D1_RECT_F Row(int i) const { const float top = Top(i) + Below(i, Clock()); return {Layout::pad, top, Width() - Layout::pad, top + Layout::row}; }
-    bool Removable(int i) const { return i >= 0 && i < static_cast<int>(data_.rows.size()) && data_.rows[i].kind == AddressBar::Kind::Site && !data_.rows[i].popular; }
+    bool Removable(int i) const { return i >= 0 && i < static_cast<int>(data_.rows.size()) && data_.rows[i].kind == AddressBar::Kind::Site && !data_.rows[i].popular && !data_.rows[i].unvisited; }
     D2D1_RECT_F RemoveBox(int i) const { auto r = Row(i); return {r.right - Layout::removeInset - Layout::remove, (r.top + r.bottom - Layout::remove) / 2, r.right - Layout::removeInset, (r.top + r.bottom + Layout::remove) / 2}; }
     int HitRow(float y) const { if (leavingAt_ >= 0) return -1;   /* 160 ms: the rows are moving */
         for (int i = 0; i < static_cast<int>(data_.rows.size()); ++i) if (y >= Top(i) && y < Top(i) + Layout::row) return i;
@@ -75,10 +76,10 @@ class Suggestions {
     static bool Inside(D2D1_RECT_F r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
 
 public:
-    static const wchar_t* IconFor(const AddressBar::Suggestion& row) { return row.kind == AddressBar::Kind::Search ? L"search" : L"favicon"; }
+    static const wchar_t* IconFor(const AddressBar::Suggestion& row) { return row.kind == AddressBar::Kind::Search ? L"search" : row.kind == AddressBar::Kind::Action && row.icon ? row.icon : L"favicon"; }
     // A visited page reads by its name: the title first, in full ink, then its address, dimmed (it was the
     // other way round). A host row keeps the host, which is its name.
-    static bool TitleFirst(const AddressBar::Suggestion& row) { return row.kind == AddressBar::Kind::Site && !row.host && !row.title.empty(); }
+    static bool TitleFirst(const AddressBar::Suggestion& row) { return (row.kind == AddressBar::Kind::Site || row.kind == AddressBar::Kind::Tab) && !row.host && !row.title.empty(); }
     static const std::wstring& Main(const AddressBar::Suggestion& row) { return TitleFirst(row) ? row.title : row.text; }
     // Without its query, unless that is what was typed.
     static std::wstring ShortAddress(const AddressBar::Suggestion& row) {
@@ -88,15 +89,23 @@ public:
     std::wstring Note(const AddressBar::Suggestion& row) const {
         switch (row.kind) {
         case AddressBar::Kind::Site: return row.host && row.pages > 0 ? TRP(history_pages_count, row.pages) : TitleFirst(row) ? ShortAddress(row) : row.title;   // QA Adresse 3: « gitlab.com · 12 pages »
+        case AddressBar::Kind::Tab: return TitleFirst(row) ? ShortAddress(row) : L"";
+        case AddressBar::Kind::Action: return L"";
         case AddressBar::Kind::Address: return TR(suggest_open_address);
         default: return TRF(suggest_search_with, engine_);
         }
     }
+    // What kind of row it is, at its right edge: an open tab, a bookmark, an action's shortcut.
+    static std::wstring Tag(const AddressBar::Suggestion& row) {
+        if (row.kind == AddressBar::Kind::Tab) return TR(suggest_go_to_tab);
+        if (row.kind == AddressBar::Kind::Action) return row.keys;
+        return row.favorite && !row.host ? TR(suggest_favorite) : L"";
+    }
     // Spoken form of a row for UI Automation.
     std::wstring Spoken(int i) const {
         if (i < 0 || i >= static_cast<int>(data_.rows.size())) return L"";
-        const auto& row = data_.rows[i]; const auto note = Note(row);
-        return Main(row) + (note.empty() ? L"" : L", " + note);
+        const auto& row = data_.rows[i]; const auto note = Note(row), tag = Tag(row);
+        return Main(row) + (note.empty() ? L"" : L", " + note) + (tag.empty() ? L"" : L", " + tag);
     }
 
     bool Create(HINSTANCE instance, HWND owner, const std::wstring& root, Hooks hooks) {
@@ -124,8 +133,8 @@ public:
     }
     RECT Bounds() const { RECT r{}; if (hwnd_) GetWindowRect(hwnd_, &r); return r; }
 
-    // `left`, `right`: screen pixels of the address field; `top`: its bottom edge.
-    void Show(AddressBar::Suggestions data, int active, std::wstring engine, int left, int top, int right, UINT dpi) {
+    // `left`, `right`: screen pixels of the address field; `top`: its bottom edge (`above`: its top edge, the list stands on it).
+    void Show(AddressBar::Suggestions data, int active, std::wstring engine, int left, int top, int right, UINT dpi, bool above = false) {
         if (!hwnd_) return;
         if (data.rows.empty()) { Hide(); return; }
         const bool same = visible_ && data.rows.size() == data_.rows.size();
@@ -133,8 +142,8 @@ public:
         active_ = std::clamp(active, 0, static_cast<int>(data_.rows.size()) - 1);
         if (!same) { hover_ = -1; hoverRemove_ = false; }
         if (hover_ >= static_cast<int>(data_.rows.size())) hover_ = -1;
-        left_ = left; top_ = top + Px(Layout::anchorGap); right_ = right;
-        SetWindowPos(hwnd_, HWND_TOP, left_, top_, right_ - left_, Px(Tall() + Gone(Clock())), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        left_ = left; above_ = above; top_ = top + (above ? -1 : 1) * Px(Layout::anchorGap); right_ = right; const int tall = Px(Tall() + Gone(Clock()));
+        SetWindowPos(hwnd_, HWND_TOP, left_, Y(tall), right_ - left_, tall, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         // Painted now, at its new size, before the keystroke that changed it returns: a list shown or
         // grown and left for a later WM_PAINT shows its previous rows (or nothing) meanwhile.
         visible_ = true; RefreshTip(); InvalidateRect(hwnd_, nullptr, FALSE); UpdateWindow(hwnd_);
@@ -181,6 +190,10 @@ public:
             const auto& type = Design::Type::address;
             const bool search = row.kind == AddressBar::Kind::Search, aside = search || (row.host && row.pages > 0);   // on the right: the engine, a site's pages
             const auto note = search ? engine_ : Note(row);
+            if (const auto tag = Tag(row); !tag.empty()) {
+                const float w = c.TextWidth(tag, Layout::noteSize, false, false, 0);
+                c.Text(tag, {right - w, r.top, right + 1, r.bottom}, Layout::noteSize, row.kind == AddressBar::Kind::Tab ? Design::Text::label : Design::Text::muted); right -= w + Layout::noteGap;
+            }
             if (aside && !note.empty()) {
                 const float w = c.TextWidth(note, Layout::noteSize, false, false, 0);
                 c.Text(note, {right - w, r.top, right + 1, r.bottom}, Layout::noteSize, Design::Text::muted); right -= w + Layout::noteGap;
@@ -259,7 +272,7 @@ private:
         const auto now = Clock();
         if (leavingAt_ >= 0 && Since(now) >= static_cast<float>(Downloads::DrawerMotion::scroll.count())) { leavingAt_ = -1; if (hwnd_) KillTimer(hwnd_, DepartTimer); }
         if (!hwnd_ || !visible_) return;
-        SetWindowPos(hwnd_, nullptr, left_, top_, right_ - left_, Px(Tall() + Gone(now)), SWP_NOACTIVATE | SWP_NOZORDER);
+        SetWindowPos(hwnd_, nullptr, left_, Y(Px(Tall() + Gone(now))), right_ - left_, Px(Tall() + Gone(now)), SWP_NOACTIVATE | SWP_NOZORDER);
         InvalidateRect(hwnd_, nullptr, FALSE); UpdateWindow(hwnd_);
     }
     void Pointer(float x, float y) {

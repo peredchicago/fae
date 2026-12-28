@@ -37,6 +37,7 @@
 #include "history-sheet.h"
 #include "settings.h"
 #include "address.h"
+#include "omni.h"
 #include "address-popup.h"
 #include "modal.h"
 #include "settings-panel.h"
@@ -355,7 +356,7 @@ struct SeparatorDrag { bool active=false; int handle=-1,slot=-1; float grab=0; s
 namespace CM=NativeChrome::ContextMenu; std::vector<CM::Item> ContainerMenuRows(const std::shared_ptr<Tab>& tab);bool RunContainerMenu(const std::shared_ptr<Tab>& tab,int chosen);void NewTabContainerMenu(int anchor);std::wstring ContainerName(int id);CM::Item LinkContainerRow();bool RunLinkContainerMenu(int chosen,const std::wstring& link); extern NativeUI::InlineRename tabGroupRename;std::vector<CM::Item> TabGroupMenuRows(const std::shared_ptr<Tab>& tab);bool RunTabGroupMenu(const std::shared_ptr<Tab>& tab,int chosen);std::wstring TabGroupName(int id); extern std::vector<CM::Item> lastSplitMenu; void TabContextMenu(int tabIndex,int anchor); bool ResizePlaceholdersUp(); extern std::vector<HWND> splitGrips; void SyncGripLooks(); bool PointerOnGrip(); bool GripsAnimating(); void GripFrame(NativeChrome::Motion::Time now); void Select(int n); void EndSplitDrag(bool restore); void SyncSplitDecor(); void ApplyPages(); bool SplitDragMove(POINT point); bool SplitAnimating(); void SplitFrame(NativeChrome::Motion::Time now);
 // Address bar (issue #20): visited-sites history, the suggestion list and the text the
 // user typed (the field may also show an inline completion or an arrowed row).
-AddressBar::History history; std::vector<AddressBar::PopularSite> popularSites; NativeChrome::AddressUI::Suggestions suggestions; std::wstring addressTyped; bool addressSetting=false,addressDeleting=false;
+AddressBar::History history; std::vector<AddressBar::PopularSite> popularSites; NativeChrome::AddressUI::Suggestions suggestions; std::wstring addressTyped; bool addressSetting=false,addressDeleting=false; struct{unsigned serial=0;RECT field{};}omniHome; /* the home tab whose own search field the list hangs under (screen px); 0: the address field (src/omni-integration.h) */
 // Browsing history (src/history-sheet.h): the toolbar History button (or Ctrl+H) opens it docked on the right.
 // The sheet under the bookmarks (src/sheet.h) and its pages: one window, one page at a time.
 NativeChrome::Sheet::Window sheet; NativeChrome::SoundsUI::Page soundsPage; NativeChrome::Sheet::Door audioPanel{sheet,soundsPage};
@@ -639,7 +640,7 @@ void Layout(){if(WorkspaceParked())return; /* a hidden profile's event: the wind
     RefreshTools();InvalidateRect(window,nullptr,FALSE);
 }
 bool CrashPageOn(const std::shared_ptr<Tab>& t);   // src/elements-integration.h (crashed tab page, #121)
-void LowMemoryArm();bool TabPast(const Tab& t,bool engineBack);bool TabAhead(const Tab& t,bool engineBack,bool engineForward);bool TabTravel(const std::shared_ptr<Tab>& t,bool back);   // src/tab-memory.h
+void LowMemoryArm();void TabsThatNotify(int tries=3);bool TabPast(const Tab& t,bool engineBack);bool TabAhead(const Tab& t,bool engineBack,bool engineForward);bool TabTravel(const std::shared_ptr<Tab>& t,bool back);   // src/tab-memory.h
 void OfferStoreInstall();   // src/extensions.h
 void ScriptOfferFollow();   // src/user-scripts-host.h
 void ExtensionIconsFollow();   // src/extension-icons.h
@@ -665,7 +666,8 @@ void BeginContentTransition(ContentTransition::Kind kind);void RevealContentTran
 // Internal selections that complete a profile switch (its session restored when its engine is ready, the tab chosen
 // in another profile's preview) keep the profile transition; only another selection cancels it.
 int keepContentTransition=0; unsigned selectedSerial=0; /* the tab Select showed last (indices shift on close / move) */ struct KeepContentTransition{KeepContentTransition(){++keepContentTransition;}~KeepContentTransition(){--keepContentTransition;}};
-void Select(int n){if(n<0||n>=(int)pages.size()||halted)return;if(WorkspaceParked()){current=n;pages[n]->usedAt=++useClock;return;}if(n!=current&&current>=0&&current<(int)pages.size())PlumeLeft(pages[current]); /* « Mode Plume »: its picture, if a recent one was taken (PlumeAim) */if(pages[n]->serial!=selectedSerial&&!keepContentTransition)CancelContentTransition(L"tab selected");selectedSerial=pages[n]->serial; /* a tab switch is immediate: no blur, no capture; a profile transition still on screen never covers the chosen tab */KeepAddressDraft(true); /* QA Adresse 2: the text typed in the tab we leave stays with it */const bool other=n!=current;ClearPicked();pickAnchor=pages[n]->serial;editing=false;ShowWindow(address,SW_HIDE);current=n;ClearChromeMotion();motion.SelectTab((int)pages[n]->serial,NativeChrome::Motion::Now());ScheduleMotion(NativeChrome::Motion::Now());pages[n]->usedAt=++useClock;pages[n]->hermesUnseen=false;ApplyPages();Update();auto t=Active();TabShown(t);const bool draft=other&&t->addressDraft.kept&&t->addressDraft.refocus&&!InFullscreen(); /* back to a tab left while typing: the field and its text, not the page */if(!draft&&t->settingsPage)settingsDrawer.Focus();else if(!draft&&t->controller.p&&PageShown(*t))FocusView(t);ElementsTabChanged();if(draft)RestoreAddressDraft();}
+void HideSuggestions();
+void Select(int n){if(n<0||n>=(int)pages.size()||halted)return;if(WorkspaceParked()){current=n;pages[n]->usedAt=++useClock;return;}if(n!=current&&current>=0&&current<(int)pages.size())PlumeLeft(pages[current]); /* « Mode Plume »: its picture, if a recent one was taken (PlumeAim) */if(pages[n]->serial!=selectedSerial&&!keepContentTransition)CancelContentTransition(L"tab selected");selectedSerial=pages[n]->serial; /* a tab switch is immediate: no blur, no capture; a profile transition still on screen never covers the chosen tab */if(omniHome.serial)HideSuggestions();KeepAddressDraft(true); /* QA Adresse 2: the text typed in the tab we leave stays with it */const bool other=n!=current;ClearPicked();pickAnchor=pages[n]->serial;editing=false;ShowWindow(address,SW_HIDE);current=n;ClearChromeMotion();motion.SelectTab((int)pages[n]->serial,NativeChrome::Motion::Now());ScheduleMotion(NativeChrome::Motion::Now());pages[n]->usedAt=++useClock;pages[n]->hermesUnseen=false;ApplyPages();Update();auto t=Active();TabShown(t);const bool draft=other&&t->addressDraft.kept&&t->addressDraft.refocus&&!InFullscreen(); /* back to a tab left while typing: the field and its text, not the page */if(!draft&&t->settingsPage)settingsDrawer.Focus();else if(!draft&&t->controller.p&&PageShown(*t))FocusView(t);ElementsTabChanged();if(draft)RestoreAddressDraft();}
 // Move shared pointers, preserving the active WebView and its asynchronous callbacks.
 void MoveTab(int from,int to){
     if(halted||from<0||to<0||from>=(int)pages.size()||to>=(int)pages.size())return;
@@ -1459,18 +1461,24 @@ void Navigate(std::shared_ptr<Tab> t,const std::wstring& uri){if(halted||Setting
 void SyncAccessibility();void AnnounceSuggestion();void SuggestionsStructureChanged();void SaveHistory();void ForgetSiteIcon(const std::wstring& site);
 // Profiles (src/profiles-integration.h, included later).
 WindowSessions::Adoption AdoptThisWindow();extern bool profilesEnabled;void ProfileMenuOpen(bool keyboard);void PublishProfileWindow(bool cached=false);void SchedulePublishProfileWindow();std::wstring ProfileArgument();bool FocusContextToast();
-void HideSuggestions(){if(!suggestions.Visible())return;suggestions.Hide();chrome.editIcon=nullptr;InvalidateChrome();SuggestionsStructureChanged();}
+AddressBar::Suggestions OmniSuggest(const std::wstring& typed,bool inlineAllowed);void OmniRun(const AddressBar::Suggestion& row);bool OmniHomeMessage(const std::shared_ptr<Tab>& t,const std::wstring& payload);   // src/omni-integration.h
+void HideSuggestions(){omniHome.serial=0;if(!suggestions.Visible())return;suggestions.Hide();chrome.editIcon=nullptr;InvalidateChrome();SuggestionsStructureChanged();}
 std::wstring AddressText(){int n=GetWindowTextLengthW(address);std::wstring s(n+1,0);GetWindowTextW(address,s.data(),n+1);s.resize(n);return s;}
 void SetAddressText(const std::wstring& s,int from,int to){addressSetting=true;SetWindowTextW(address,s.c_str());SendMessageW(address,EM_SETSEL,from,to);addressSetting=false;}
 bool HistoryArchived();   // with the history file, below
 void PlaceSuggestions(AddressBar::Suggestions data,int active){
     // SETTINGS(privacy): "Suggestions de recherche" off keeps the list closed (inline completion stays).
     if(!settings.searchSuggestions){HideSuggestions();return;}
-    RECT r=ChromePx(chrome.bar);if(chrome.sidebar&&chrome.SideColumn().addressInColumn)r.right=S(chrome.bar.left+430);MapWindowPoints(window,nullptr,(POINT*)&r,2);
+    RECT r=ChromePx(chrome.bar);if(chrome.sidebar&&chrome.SideColumn().addressInColumn)r.right=S(chrome.bar.left+430);MapWindowPoints(window,nullptr,(POINT*)&r,2);if(omniHome.serial)r=omniHome.field;
+    // Never past the foot of the screen; under a home page's field, not past the window's either: with no room for six rows there, the list stands on the field.
+    bool above=false;{const float scale=GetDpiForWindow(window)/96.f;MONITORINFO m{sizeof m};if(GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&m)){
+        int room=m.rcWork.bottom-r.bottom;if(omniHome.serial){RECT w{};GetClientRect(window,&w);MapWindowPoints(window,nullptr,(POINT*)&w,2);room=std::min<int>(room,w.bottom-r.bottom);const int over=r.top-std::max(w.top,m.rcWork.top);if(over>room&&room<NativeChrome::AddressUI::Layout::Height(6,true)*scale){above=true;room=over;}}
+        Omni::Fit(data,(size_t)std::max(0.f,(room/scale-NativeChrome::AddressUI::Layout::Height(0,true))/NativeChrome::AddressUI::Layout::row));}}
+    active=std::min(active,(int)data.rows.size()-1);
     // « gitlab.com · 412 pages »: what its × takes away, the whole history included.
     for(auto& row:data.rows)if(row.host&&row.pages>0&&HistoryArchived())row.pages=std::max(row.pages,(int)HistoryArchive::HostPages(dataDir,row.text));
     const bool was=suggestions.Visible();
-    suggestions.Show(std::move(data),active,BrowserSettings::Info(settings.engine).name,r.left,r.bottom,r.right,GetDpiForWindow(window));
+    suggestions.Show(std::move(data),active,BrowserSettings::Info(settings.engine).name,r.left,above?r.top:r.bottom,r.right,GetDpiForWindow(window),above);
     InvalidateChrome();if(suggestions.Visible()!=was)SuggestionsStructureChanged();
 }
 // EN_CHANGE from the user (never from SetAddressText): recompute, then inline-complete
@@ -1479,7 +1487,7 @@ void AddressEdited(){
     if(addressSetting||!editing||halted)return;
     const auto text=AddressText();DWORD from=0,to=0;SendMessageW(address,EM_GETSEL,(WPARAM)&from,(LPARAM)&to);
     const bool atEnd=from==to&&to==text.size();
-    addressTyped=text;auto data=AddressBar::Suggest(text,history,atEnd&&!addressDeleting,&popularSites);addressDeleting=false;
+    omniHome.serial=0;addressTyped=text;auto data=OmniSuggest(text,atEnd&&!addressDeleting);addressDeleting=false;
     if(!data.completion.empty())SetAddressText(text+data.completion,(int)text.size(),-1);
     if(data.rows.empty()){HideSuggestions();return;}
     PlaceSuggestions(std::move(data),0);AnnounceSuggestion();
@@ -1507,8 +1515,8 @@ std::wstring SuggestionTarget(const AddressBar::Suggestion& row){
 }
 void OpenSuggestion(int index){
     const auto rows=suggestions.Data().rows;if(index<0||index>=(int)rows.size()||halted)return;
-    const auto target=SuggestionTarget(rows[index]);
-    HideSuggestions();if(auto a=Active())a->addressDraft={}; /* sent: nothing kept */editing=false;ShowWindow(address,SW_HIDE);Navigate(Active(),target);FocusPage();
+    const auto row=rows[index];const bool runs=row.kind==AddressBar::Kind::Tab||row.kind==AddressBar::Kind::Action;const auto target=runs?L"":SuggestionTarget(row);
+    HideSuggestions();if(auto a=Active())a->addressDraft={}; /* sent: nothing kept */editing=false;ShowWindow(address,SW_HIDE);if(runs){SetFocus(window); /* not the page: it would say it has the keyboard once another tab is shown, and take the window back */Update();OmniRun(row);return;}Navigate(Active(),target);FocusPage();
 }
 // QA Adresse 3 (Designer 17/12): a page or a whole site taken out of history (the suggestions' ×, Maj+Suppr, the History
 // panel) comes with « Annuler » for 6 s, a card of the page's stack: undo puts back the pages, visits, dates and the icon.
@@ -1535,8 +1543,8 @@ void UndoHistoryRemoval(unsigned gen){
 void TookFromHistory(std::vector<AddressBar::Visit> pages,std::vector<AddressBar::Visit> archived,const std::wstring& host);   // after the page's toasts (elements-integration.h)
 // Recompute from what was typed, without completing it again.
 void RefreshSuggestionsFromTyped(int active,bool announce){
-    SetAddressText(addressTyped,(int)addressTyped.size(),(int)addressTyped.size());
-    auto data=AddressBar::Suggest(addressTyped,history,false,&popularSites);
+    if(!omniHome.serial)SetAddressText(addressTyped,(int)addressTyped.size(),(int)addressTyped.size());
+    auto data=OmniSuggest(addressTyped,false);
     if(data.rows.empty()){HideSuggestions();return;}
     active=std::min(active,(int)data.rows.size()-1);PlaceSuggestions(std::move(data),active);if(announce)AnnounceSuggestion();
 }
@@ -2007,12 +2015,15 @@ const std::wstring& HomeToken(){static const std::wstring token=HomeNonce();retu
 void HomeExtrasCommand(const std::shared_ptr<Tab>& t,const std::wstring& payload);
 bool HomePageMessage(const std::shared_ptr<Tab>& t,const std::wstring& source,const std::wstring& message){
     if(HomeToken().empty())return false;
-    if(std::wstring payload;HomeExtras::Gate(HomeToken(),t&&t->home,source,message,payload)){HomeExtrasCommand(t,payload);return true;}
+    if(std::wstring payload;HomeExtras::Gate(HomeToken(),t&&t->home,source,message,payload)){if(!OmniHomeMessage(t,payload))HomeExtrasCommand(t,payload);return true;}
     const std::wstring head=L"fae-home:"+HomeToken()+L":search:";
     if(message.compare(0,head.size(),head)!=0)return false;
     if(!t||!t->home||source!=L"about:blank")return true; // not from a « Calme » page: dropped
     const std::wstring text=AddressBar::Trim(message.substr(head.size()));
     if(text.empty()||text.size()>2048)return true;
+    // Enter on a row of the list under the field; after this event, which belongs to a page the row may close.
+    if(omniHome.serial==t->serial&&suggestions.Visible()&&suggestions.Active()>0){Defer([serial=t->serial,row=suggestions.Active()]{if(omniHome.serial==serial&&suggestions.Visible())OpenSuggestion(row);});return true;}
+    if(omniHome.serial==t->serial)HideSuggestions();
     const std::wstring url=LaunchUrl(text); // what the address field opens for the same text (never the QA sandbox)
     if(!url.empty())Navigate(t,url);
     return true;
@@ -2238,7 +2249,7 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
 #endif
     {wchar_t u[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_PRIVATE_JAR",u,512);if(n&&n<512)OpenInContainer(u,Containers::PrivateId,-1);}
     OpenHeldTabs(fresh); // the new tabs asked for while the engine started, after the restored ones
-    LowMemoryArm();   // src/tab-memory.h
+    LowMemoryArm();TabsThatNotify();   // src/tab-memory.h
     // Restored (or first) tabs are the initial state: no entrance cascade, no selection fade.
     BuildChrome();chrome.SettleTabs();motion.selection.Settle();BuildChrome();InvalidateChrome();ScheduleMotion(NativeChrome::Motion::Now());
     sessionReady=true;if(splitTest)SetTimer(window,SplitTestTimer,1500,nullptr);
@@ -6656,7 +6667,7 @@ std::vector<Accessibility::Node> AccessibleNodes(){
     }
     // Suggestion list while the EDIT is open: focus stays in the EDIT, the active row
     // is the selected list item (combobox / aria-activedescendant model).
-    if(AddressOpen()&&suggestions.Visible()){
+    if((AddressOpen()||omniHome.serial)&&suggestions.Visible()){
         Node list;list.key=AccessibleSuggestions;list.parent=AccessibleToolbar;list.role=Role::List;list.name=TR(suggest_window_name);list.automationId=L"AddressSuggestions";list.focusable=false;list.bounds=suggestions.Bounds();nodes.push_back(list);
         const int n=(int)suggestions.Data().rows.size();
         for(int i=0;i<n;++i){Node item;item.key=AccessibleSuggestionKey(i);item.parent=AccessibleSuggestions;item.role=Role::ListItem;item.name=suggestions.Spoken(i);item.selected=i==suggestions.Active();item.position=i+1;item.count=n;item.focusable=false;item.bounds=suggestions.RowScreen(i);nodes.push_back(std::move(item));}
@@ -8404,6 +8415,7 @@ void CancelContentTransitionIfMoved(){if(contentTransition.Active())contentTrans
 #include "hermes-space.h"   // « Pont Hermès »
 #include "site-data.h"      // The padlock's menu
 #include "main-menu.h"      // The logo's menu
+#include "omni-integration.h"   // One field for everything
 // The window carries the identity and relaunches through the stable launcher; our Start Menu and desktop
 // shortcuts to that launcher get the same identity once (setups before 0.3.379 wrote them without it).
 // Setups before the « Fae » name wrote « browser.lnk »: ours is renamed in place first (same file, so whatever

@@ -26,6 +26,23 @@ T => {
   for (const k of ["pointerdown", "keydown"]) root.addEventListener(k, e => e.stopPropagation());
   addEventListener("keydown", e => { if (e.key === "Escape" && open) { e.preventDefault(); show(false); cog.focus(); } }, true);
   document.body.append(root);
+  // The page's search field opens the address field's own list (tabs, bookmarks, history, actions): Fae draws it under
+  // the field, which keeps the keyboard. Enter is the form's own submit: Fae knows which row is lit.
+  const q = document.getElementById("q"), box = q && (q.form || q); let listed = false;
+  const unlist = () => { if (listed) { listed = false; post("unlist"); } };
+  if (q) {
+    q.addEventListener("input", () => {
+      if (!q.value.trim() || q.value.length > 2048) return unlist();
+      const r = box.getBoundingClientRect(), k = devicePixelRatio; listed = true;
+      post("list:" + [r.left, r.top, r.right, r.bottom].map(v => Math.round(v * k)).join(",") + ":" + q.value);
+    });
+    q.addEventListener("keydown", e => {
+      if (!listed || e.isComposing) return;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); post("move:" + (e.key === "ArrowDown" ? 1 : -1)); }
+      else if (e.key === "Escape") { e.preventDefault(); unlist(); }
+    });
+    q.addEventListener("blur", unlist); addEventListener("resize", unlist);
+  }
 
   // The slab keeps to the right of what the page centres (search field, clock, dock). No room there: a strip under it,
   // whose height the page leaves free (--fx-reserve: extras.css for « Calme », layout() for the ASCII drawing).

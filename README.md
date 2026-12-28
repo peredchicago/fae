@@ -35,7 +35,7 @@ Each one can be checked in the code or comes with its measurement.
 | 15 sites | 562–915 | 1692–1697 | 1826–1846 |
 | 15 sites + YouTube | 948–1006 | 2163–2176 | 2430–2433 |
 
-**Fae wins here because it closes pages you left.** By default it keeps up to six hidden tabs loaded and unloads those left longest ago. The tab stays in the strip and its page loads again when you come back: the first image took about 0.2 s in our tests, the full page up to 0.6 s, or 1.6 s with three extensions. With 15 sites, 3 to 8 pages were still loaded in Fae, all of them in Edge and Brave. A pinned tab, typed text, a call or a download prevents unloading. In Settings › Performance, Smooth unloads nothing unless Windows runs low on memory.
+**Fae wins here because it closes pages you left.** By default it keeps up to six hidden tabs loaded and unloads those left longest ago. The tab stays in the strip and its page loads again when you come back: the first image took about 0.2 s in our tests, the full page up to 0.6 s, or 1.6 s with three extensions. With 15 sites, 3 to 8 pages were still loaded in Fae, all of them in Edge and Brave. A pinned tab, typed text, a call, a download or a site allowed to notify you (YouTube aside) prevents unloading. In Settings › Performance, Smooth unloads nothing unless Windows runs low on memory.
 
 Private memory, new profiles with default settings, one PC, December 2026. With one to five sites, the gap is small or goes the other way. Your numbers will differ.
 
@@ -43,7 +43,8 @@ Private memory, new profiles with default settings, one PC, December 2026. With 
 
 | | |
 |---|---|
-| **Tabs** | At the top or on the side. At the top, titles are cut short when there are many, then the strip scrolls; on the side, they keep their full width. Split view with up to three pages. Inactive tabs are put to sleep or unloaded. |
+| **Tabs** | At the top or on the side. At the top, titles are cut short when there are many, then the strip scrolls; on the side, they keep their full width. Split view with up to three pages. Inactive tabs are put to sleep or unloaded, except those of a site you allowed to notify you. |
+| **Search** | One field for addresses, the web, open tabs, bookmarks, history and Fae's own actions, in the address bar and on the home page. |
 | **Privacy** | Built-in ad blocker, private window, separate profiles. No Fae account, no Fae server. |
 | **Passwords** | A vault encrypted by Windows, import from another browser. |
 | **Extensions** | Those of the Chrome Web Store, and user scripts. |
