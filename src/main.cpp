@@ -640,7 +640,7 @@ void Layout(){if(WorkspaceParked())return; /* a hidden profile's event: the wind
     RefreshTools();InvalidateRect(window,nullptr,FALSE);
 }
 bool CrashPageOn(const std::shared_ptr<Tab>& t);   // src/elements-integration.h (crashed tab page, #121)
-void LowMemoryArm();bool TabPast(const Tab& t,bool engineBack);bool TabAhead(const Tab& t,bool engineBack,bool engineForward);bool TabTravel(const std::shared_ptr<Tab>& t,bool back);   // src/tab-memory.h
+void LowMemoryArm();void TabsThatNotify(int tries=3);bool TabPast(const Tab& t,bool engineBack);bool TabAhead(const Tab& t,bool engineBack,bool engineForward);bool TabTravel(const std::shared_ptr<Tab>& t,bool back);   // src/tab-memory.h
 void OfferStoreInstall();   // src/extensions.h
 void ScriptOfferFollow();   // src/user-scripts-host.h
 void ExtensionIconsFollow();   // src/extension-icons.h
@@ -2249,7 +2249,7 @@ void RestoreSession(){KeepContentTransition keep; // a cold profile's tabs come 
 #endif
     {wchar_t u[512]{};const DWORD n=GetEnvironmentVariableW(L"BROWSER_TEST_PRIVATE_JAR",u,512);if(n&&n<512)OpenInContainer(u,Containers::PrivateId,-1);}
     OpenHeldTabs(fresh); // the new tabs asked for while the engine started, after the restored ones
-    LowMemoryArm();   // src/tab-memory.h
+    LowMemoryArm();TabsThatNotify();   // src/tab-memory.h
     // Restored (or first) tabs are the initial state: no entrance cascade, no selection fade.
     BuildChrome();chrome.SettleTabs();motion.selection.Settle();BuildChrome();InvalidateChrome();ScheduleMotion(NativeChrome::Motion::Now());
     sessionReady=true;if(splitTest)SetTimer(window,SplitTestTimer,1500,nullptr);
