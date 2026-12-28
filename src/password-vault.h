@@ -133,6 +133,34 @@ inline bool Unprotect(const std::wstring& origin, const std::string& blob, std::
 // 0 when the system RNG fails: the caller refuses to save rather than reuse an id.
 inline std::uint64_t RandomId() { std::uint64_t v = 0; if (!Sys::Random() || !BCRYPT_SUCCESS(Sys::Random()(nullptr, reinterpret_cast<PUCHAR>(&v), sizeof(v), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return 0; return v; }
 
+// ---- A strong password for a sign-up (the list under the field, src/forms-integration.h) ----------------------------
+// Letters and digits without the ones read for another (l I o O 0 1), drawn evenly from the system RNG; never twice the
+// same in a row, always a capital, a small letter and a digit. Twenty characters by default, in groups of six that can
+// be typed from a screen. The page's own limits win. "" when the RNG fails or the page allows fewer than 8: no offer.
+enum class Shape { Hyphens, Plain, Marks };   // Plain: a page that takes letters and digits only; Marks: « ! », for one that wants a sign but refuses « - »
+inline constexpr int GeneratedLength = 20, GeneratedShortest = 8, GeneratedLongest = 64;
+inline std::wstring Generate(Shape shape, int minLength = 0, int maxLength = 0) {
+    static constexpr wchar_t set[] = L"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; constexpr int count = static_cast<int>(std::size(set)) - 1;
+    static_assert(count == 56, "224 is four times 56: every character as likely");
+    if (maxLength > 0 && maxLength < GeneratedShortest) return {};
+    int n = std::min(std::max(GeneratedLength, minLength), GeneratedLongest); if (maxLength > 0) n = std::min(n, maxLength);
+    if (!Sys::Random()) return {};
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        std::wstring s; s.reserve(static_cast<std::size_t>(n)); bool lower = false, upper = false, digit = false;
+        while (static_cast<int>(s.size()) < n) {
+            const int at = static_cast<int>(s.size());
+            if (shape != Shape::Plain && at % 7 == 6 && at != n - 1) { s += shape == Shape::Hyphens ? L'-' : L'!'; continue; }
+            unsigned char b = 0; if (!BCRYPT_SUCCESS(Sys::Random()(nullptr, &b, 1, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
+            if (b >= 224) continue;
+            const wchar_t c = set[b % count]; if (!s.empty() && s.back() == c) continue;
+            s += c; (c <= L'9' ? digit : c <= L'Z' ? upper : lower) = true;
+        }
+        if (lower && upper && digit) return s;
+        SecureZeroMemory(s.data(), s.size() * sizeof(wchar_t));
+    }
+    return {};
+}
+
 struct Entry {
     std::uint64_t id = 0; std::wstring origin, user; std::string blob; std::int64_t created = 0, updated = 0;
     bool operator==(const Entry& o) const { return id == o.id && origin == o.origin && user == o.user && blob == o.blob && created == o.created && updated == o.updated; }
@@ -176,6 +204,13 @@ public:
         e.blob = Protect(origin, secret);
         if (e.blob.empty()) return Saved::Refused;
         entries_.push_back(std::move(e)); return Saved::Added;
+    }
+    // A password Fae made is kept BEFORE it reaches the page, so that it is never lost; it never replaces one already
+    // there (a sign-up or a change can fail): a name already taken gets « (2) ». 0 = not kept.
+    std::uint64_t Keep(const std::wstring& origin, const std::wstring& user, const std::wstring& secret, std::int64_t now) {
+        auto taken = [&](const std::wstring& u) { return std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.origin == origin && e.user == u; }); };
+        std::wstring name = user; for (int i = 2; taken(name); ++i) name = user + (user.empty() ? L"(" : L" (") + std::to_wstring(i) + L")";
+        return Save(origin, name, secret, now) == Saved::Added ? entries_.back().id : 0;
     }
     bool Remove(std::uint64_t id) { const auto n = entries_.size(); entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.id == id; }), entries_.end()); return n != entries_.size(); }
     // The secret of `id`, only for the origin it was saved for.
@@ -606,7 +641,7 @@ inline std::wstring CaptureScript() {
         L"function visiblePw(r){return list(r,'input[type=password]').filter(shown).length>0;}"
         L"function scope(el){var f=el&&(el.form||(el.closest&&el.closest('form')));return f||document;}"
         L"function userField(r){var c=list(r,'input').filter(function(e){var t=(e.type||'text').toLowerCase();return (t==='text'||t==='email'||t==='tel')&&e.value;});"
-        L"var h=c.filter(function(e){return ac(e).indexOf('username')>=0;});if(h.length)return h[0];var v=c.filter(shown);return v.length?v[0]:null;}"
+        L"var h=c.filter(function(e){return ac(e).indexOf('username')>=0;});if(h.length)return h[0];var v=c.filter(shown),l=v.filter(looksUser);return l.length?l[0]:v.length?v[0]:null;}"   // a sign-up: its e-mail before its first name
         L"function looksUser(e){return ac(e).indexOf('username')>=0||e.type==='email'||/user|login|mail|ident|account|compte/i.test((e.name||'')+' '+(e.id||''));}"
         L"function snap(r){var pw=list(r,'input[type=password]').filter(shown),f=pw.filter(function(e){return e.value;}),u=userField(r);"
         L"if(!f.length)return (!pw.length&&u&&looksUser(u))?{k:'user',u:u.value}:null;"

@@ -253,7 +253,7 @@ struct Report {
     enum class Kind { Type, Select, Pick, Remove, Close, Save, Invalid, Unbubble } kind = Kind::Close;
     std::wstring origin, value, field, message, argA, argB;
     std::vector<std::wstring> values;   // Save
-    int seq = 0, index = -1; bool acOff = false, password = false, focus = false;   // focus: opened by a click / Tab, not typing
+    int seq = 0, index = -1; bool acOff = false, password = false, focus = false, guess = false; int minLength = 0, maxLength = 0, shape = 0;   // focus: opened by a click / Tab, not typing; guess … shape: a field « new »
     double x = 0, y = 0, w = 0, h = 0, dpr = 1, vw = 0, vh = 0;
 };
 // A short decimal number written by the world (String(n)); finite and bounded, else refused.
@@ -284,9 +284,13 @@ inline bool ParseReport(const std::wstring& event, Report& out, long long& conte
     auto geometry = [&]() { return num(L"x", out.x, -1e5, 1e5) && num(L"y", out.y, -1e5, 1e5) && num(L"w", out.w, 0, 1e5) && num(L"h", out.h, 0, 1e5) && num(L"d", out.dpr, .25, 16) && num(L"vw", out.vw, 1, 1e5) && num(L"vh", out.vh, 1, 1e5); };
     if (k == L"type") {
         out.kind = Report::Kind::Type; std::wstring ac, pw;
-        if (!seq() || !str(L"v", out.value) || out.value.size() > 256 || !str(L"f", out.field) || (out.field != L"email" && out.field != L"id" && out.field != L"pw") || !geometry()) return false;
+        if (!seq() || !str(L"v", out.value) || out.value.size() > 256 || !str(L"f", out.field) || (out.field != L"email" && out.field != L"id" && out.field != L"pw" && out.field != L"new") || !geometry()) return false;
         std::wstring by; str(L"ac", ac); str(L"pw", pw); str(L"by", by); out.acOff = ac == L"off"; out.focus = by == L"focus";
-        if (out.field == L"pw") { if (!out.value.empty()) return false; out.password = true; } else out.password = pw == L"1";   // a password field never sends a value
+        if (out.field == L"new") {   // a sign-up's password field: what the page accepts, so that ours fits
+            double lo = 0, hi = 0, shape = 0; std::wstring g; if (!num(L"mn", lo, 0, 1e6) || !num(L"mx", hi, 0, 1e6) || !num(L"sh", shape, 0, 2) || !str(L"g", g)) return false;
+            out.minLength = static_cast<int>(lo); out.maxLength = static_cast<int>(hi); out.shape = static_cast<int>(shape); out.guess = g == L"1";
+        }
+        if (out.field == L"pw" || out.field == L"new") { if (!out.value.empty()) return false; out.password = true; } else out.password = pw == L"1";   // a password field never sends a value
         return true;
     }
     if (k == L"sel" || k == L"pick" || k == L"del") {
@@ -429,9 +433,21 @@ inline std::wstring Script() {
         L"function low(v){return String(v||'').toLowerCase();}function ac(e){return low(e.getAttribute('autocomplete'));}"
         L"function p0(e){var p=e.composedPath?e.composedPath():null;return p&&p.length?p[0]:e.target;}"
         // P5: a login field: e-mail, text / tel with an identifier hint or a visible password field next to it (its
-        // form, else its 5 nearest ancestors), or a password field ('pw', never autocomplete=new-password: a sign-up).
+        // form, else its 5 nearest ancestors), or a password field: 'pw' (a login), 'new' (a sign-up or a change, still
+        // empty: Fae offers a strong one).
+        // fresh: 'a' the page says it (autocomplete=new-password, its first field), 'g' guessed from the fields' own words.
+        L"function pws(e){return Array.prototype.filter.call((e.form||document).querySelectorAll('input[type=password]'),function(x){return x===e||(!x.disabled&&x.getClientRects().length>0);});}"
+        L"function words(x){return [x.name,x.id,x.placeholder,x.getAttribute('aria-label')].join(' ');}"
+        L"var OLD=/current|old|actuel|ancien/i,AGAIN=/conf|repeat|retype|re-?enter|again|verif|v\u00E9rif|repet|r\u00E9p\u00E9t/i,SIGN=/sign[-_]?up|regist|inscri|creer|create|join/i;"
+        L"function fresh(e){var a=ac(e);if(a.indexOf('current-password')>=0||a.indexOf('one-time-code')>=0)return '';var l=pws(e),nw=l.filter(function(x){return ac(x).indexOf('new-password')>=0;});"
+        L"if(nw.length)return nw[0]===e?'a':'';var i=l.indexOf(e),n=l.length;"
+        L"if(n===3)return i===1?'g':'';if(n===2)return (i===0?AGAIN.test(words(l[1]))&&!OLD.test(words(e)):OLD.test(words(l[0]))&&!AGAIN.test(words(e)))?'g':'';"
+        L"var f=e.form;return n===1&&SIGN.test((f?[f.id,f.getAttribute('name'),f.getAttribute('action'),f.className].join(' '):'')+' '+location.pathname)?'g':'';}"
+        // The first shape the page's own pattern takes (Vault::Shape), tried on a sample of ours.
+        L"function shape(e){var p=e.getAttribute('pattern');if(!p)return 0;var r;try{r=new RegExp('^(?:'+p+')$','v');}catch(x){try{r=new RegExp('^(?:'+p+')$','u');}catch(y){return 0;}}"
+        L"var n=e.maxLength>0?Math.min(20,e.maxLength):20,s=['aB3dEf-gH7jKm-nP4rSt','aB3dEf5gH7jKm6nP4rSt','aB3dEf!gH7jKm!nP4rSt'];for(var i=0;i<3;i++)if(r.test(s[i].slice(0,n)))return i;return 0;}"
         L"function kind(e){if(!e||e.tagName!=='INPUT')return '';var t=low(e.type||'text');"
-        L"if(t==='password')return ac(e).indexOf('new-password')>=0?'':'pw';if(t==='email')return 'email';if(t!=='text'&&t!=='tel')return '';"
+        L"if(t==='password'){var fr=fresh(e);if(fr&&!e.value&&!(e.maxLength>0&&e.maxLength<8))return 'new';return ac(e).indexOf('new-password')>=0?'':'pw';}if(t==='email')return 'email';if(t!=='text'&&t!=='tel')return '';"
         L"if(/(^|\\s)(username|email)(\\s|$)/.test(ac(e))||/mail|login|user|ident|account|compte/i.test(String(e.name||'')+' '+String(e.id||'')))return 'id';return pwNear(e)?'id':'';}"
         L"function deep(){var a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;return a;}"
         L"function opac(e){var o=1;for(var n=e;n&&n.nodeType===1;n=n.parentElement||(n.parentNode&&n.parentNode.host)||null){var v=parseFloat(getComputedStyle(n).opacity);if(v>=0)o*=v;}return o;}"
@@ -463,7 +479,7 @@ inline std::wstring Script() {
         L"if(!r||!same(r,cr,1)){watching=false;close();return;}requestAnimationFrame(tick);})();}"
         L"function unbubble(t){if(bub&&(!t||t===bub)){bub=null;send({k:'unbubble'});}}"
         // P12: e-mails the person typed (the value is still the last one typed), visible, not autocomplete=off / one-time-code.
-        L"function emails(scope){var out=[];Array.prototype.forEach.call(scope.querySelectorAll('input'),function(e){var k=kind(e);if(!k||k==='pw'||!e.value||typed.get(e)!==e.value)return;"
+        L"function emails(scope){var out=[];Array.prototype.forEach.call(scope.querySelectorAll('input'),function(e){var k=kind(e);if(!k||k==='pw'||k==='new'||!e.value||typed.get(e)!==e.value)return;"
         L"var a=ac(e);if(a.indexOf('off')===0||a.indexOf('one-time-code')>=0||!e.isConnected||e.getClientRects().length===0)return;"
         L"var v=String(e.value).slice(0,256);if(out.indexOf(v)<0&&out.length<5)out.push(v);});return out;}"
         L"function save(scope){if(!scope||!scope.querySelectorAll||performance.now()-act>10000)return;var v=emails(scope);if(v.length)send({k:'save',v:v.join('\\n')});}"
@@ -479,13 +495,15 @@ inline std::wstring Script() {
         L"lastKey=performance.now();keyEl=t;},true);"
         // P3: a trusted key on this very field, then its trusted input, within 1 s (execCommand has no key).
         L"window.addEventListener('input',function(e){if(!e.isTrusted)return;var t=p0(e);if(!t||t.tagName!=='INPUT')return;typed.set(t,t.value);unbubble(t);"
-        L"var k=kind(t);if(!k||k==='pw'){if(cur)close();return;}if(t!==keyEl||performance.now()-lastKey>1000)return;report(t,k,'type');},true);"
+        L"var k=kind(t);if(!k||k==='pw'||k==='new'){if(cur)close();return;}if(t!==keyEl||performance.now()-lastKey>1000)return;report(t,k,'type');},true);"
         // The list also opens when the person CLICKS a login field, or reaches it with Tab (a trusted Tab within
         // 1 s): the accounts only (the host shows no e-mail then). Autofocus, script focus and synthetic clicks never open it.
         // A password field gets no value sent, ever; `pw` tells the host whether the account's password goes with it.
         L"function report(t,k,by){var r=rectOf(t),a=r&&abs(r);if(!a||t!==deep()){if(cur)close();return;}"
         L"cur=t;cr=a;seq++;open=0;sel=-1;"
-        L"send(geo({k:'type',s:String(seq),v:k==='pw'?'':String(t.value).slice(0,256),f:k,ac:ac(t).indexOf('off')===0?'off':'',pw:(k==='pw'||pwNear(t))?'1':'0',by:by},r));watch();}"
+        L"var m={k:'type',s:String(seq),v:k==='pw'||k==='new'?'':String(t.value).slice(0,256),f:k,ac:ac(t).indexOf('off')===0?'off':'',pw:(k==='pw'||k==='new'||pwNear(t))?'1':'0',by:by};"
+        L"if(k==='new'){m.mn=String(Math.max(0,Math.min(1e6,t.minLength)));m.mx=String(Math.max(0,Math.min(1e6,t.maxLength)));m.sh=String(shape(t));m.g=fresh(t)==='g'?'1':'0';}"
+        L"send(geo(m,r));watch();}"
         L"window.addEventListener('focusin',function(e){if(!e.isTrusted||performance.now()-tabAt>1000)return;var t=p0(e),k=kind(t);if(k&&t===deep())report(t,k,'focus');},true);"
         L"window.addEventListener('focusout',function(e){var t=p0(e);if(cur&&t===cur)close();if(bub&&t===bub)unbubble();},true);"
         L"window.addEventListener('scroll',function(){if(cur)close();if(bub&&performance.now()-bubAt>300)unbubble();},true);"
@@ -516,7 +534,16 @@ inline std::wstring Script() {
         L"bub=t;bubAt=performance.now();send(geo({k:'invalid',m:k[0],a:k[1]||'',b:k[2]||''},r));};"
         L"t.addEventListener('invalid',last);},true);"
         // The host's calls (Runtime.evaluate in this context only). fill: P9, the SAME element, still focused, P5, not moved.
-        L"window.__bf={shown:function(s,n){if(s===seq&&cur){open=Math.max(0,Math.min(40,n|0));sel=-1;}return 'ok';},"
+        // A strong password goes in two steps around the engine's own typing (Input.insertText: a trusted input, which the
+        // page and the vault's capture take as the person's). ready: the same field, still empty, and the form's username;
+        // twin: the confirmation next to it gets the same (never a field that asks for the old one).
+        L"var gen=null;function who(e){var c=Array.prototype.filter.call((e.form||document).querySelectorAll('input'),function(x){var t=low(x.type||'text');return (t==='text'||t==='email'||t==='tel')&&x.value&&x.getClientRects().length>0;});"
+        L"var u=c.filter(function(x){return ac(x).indexOf('username')>=0;})[0]||c.filter(function(x){return low(x.type)==='email'||ac(x).indexOf('email')>=0;})[0]||c.filter(function(x){return /mail|login|user|ident|account|compte/i.test(String(x.name||'')+' '+String(x.id||''));})[0];return u?String(u.value).slice(0,256):'';}"
+        L"function put(e,v){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}"
+        L"window.__bf={ready:function(s){if(s!==seq||!cur||cur!==deep()||cur.value)return 'stale';var r=abs(rectOf(cur));if(!r||!same(r,cr,2))return 'moved';gen=cur;return 'ok:'+who(cur);},"
+        L"twin:function(v){var e=gen;gen=null;if(!e||!e.isConnected)return 'stale';var l=pws(e),i=l.indexOf(e);if(e.value!==v)put(e,v);"
+        L"l.slice(i+1).forEach(function(x){if(!x.value&&!x.readOnly&&ac(x).indexOf('current-password')<0&&!OLD.test(words(x)))put(x,v);});return e.value===v?'filled':'moved';},"
+        L"shown:function(s,n){if(s===seq&&cur){open=Math.max(0,Math.min(40,n|0));sel=-1;}return 'ok';},"
         L"closed:function(s){if(s===seq){open=0;sel=-1;}return 'ok';},"
         L"fill:function(s,v){if(s!==seq||!cur)return 'stale';var e=cur;if(e!==deep())return 'stale';var r=abs(rectOf(e));if(!r||!same(r,cr,2))return 'moved';"
         L"var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');d.set.call(e,String(v));"
@@ -529,6 +556,18 @@ inline std::wstring BindingParams() { return std::wstring(L"{\"name\":\"") + Bin
 inline std::wstring ShownCall(int seq, std::size_t rows) { return L"__bf.shown(" + std::to_wstring(seq) + L"," + std::to_wstring(rows) + L")"; }
 inline std::wstring ClosedCall(int seq) { return L"__bf.closed(" + std::to_wstring(seq) + L")"; }
 inline std::wstring FillCall(int seq, const std::wstring& value) { return L"__bf.fill(" + std::to_wstring(seq) + L"," + Vault::JsonString(value) + L")"; }
+inline std::wstring ReadyCall(int seq) { return L"__bf.ready(" + std::to_wstring(seq) + L")"; }
+inline std::wstring TwinCall(const std::wstring& value) { return L"__bf.twin(" + Vault::JsonString(value) + L")"; }
+inline std::wstring InsertTextParams(const std::wstring& value) { return L"{\"text\":" + Vault::JsonString(value) + L"}"; }
+// ready()'s answer: true for « ok: », then the form's username (« » when it has none fit to be shown).
+inline bool ParseReadyAnswer(long hr, const wchar_t* json, std::wstring& user) {
+    user.clear(); if (hr < 0 || !json) return false;
+    const std::wstring j = json; const auto root = Vault::JsonRoot(j);
+    if (root == std::wstring::npos || Vault::JsonMemberAt(j, root, L"exceptionDetails") != std::wstring::npos) return false;
+    std::wstring v; if (!Vault::JsonStringAt(j, Vault::JsonMemberAt(j, Vault::JsonMemberAt(j, root, L"result"), L"value"), v) || v.rfind(L"ok:", 0) != 0) return false;
+    user = v.substr(3); if (!Vault::UsernameAcceptable(user)) user.clear();
+    return true;
+}
 inline std::wstring EvaluateParams(long long context, const std::wstring& expression) { return Vault::IsolatedEvaluateParams(context, expression); }
 // Runtime.evaluate's answer to fill(): « filled » only from a string result holding exactly that word.
 enum class FillAnswer { Filled, Stale, Moved, Failed };

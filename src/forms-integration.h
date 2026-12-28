@@ -126,7 +126,7 @@ void FormsEvaluate(const std::shared_ptr<Tab>& t, long long context, const std::
 // ---- The list under the field ---------------------------------------------------------------------------------------
 struct FieldListState {
     bool open = false; unsigned serial = 0; std::uint64_t nav = 0; long long context = 0; int seq = 0;
-    std::wstring origin, typed; bool password = false, acOff = false; Forms::Rows rows; RECT at{}, view{}, field{}; ULONGLONG shownAt = 0; Vault::Target atAction;
+    std::wstring origin, typed; bool password = false, acOff = false; Forms::Rows rows; std::wstring generated; RECT at{}, view{}, field{}; ULONGLONG shownAt = 0; Vault::Target atAction;
 } fieldState;
 RECT TabScreenRect(const std::shared_ptr<Tab>& t) { RECT r = t ? t->placed : RECT{}; if (window) MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&r), 2); return r; }
 bool FormsForeground() {
@@ -139,7 +139,7 @@ bool FormsForeground() {
 bool FormsArmed() { return fieldState.open && Forms::Armed(fieldState.shownAt, GetTickCount64(), FormsForeground()); }
 void FormsHideList(bool tellWorld) {
     if (!fieldState.open) return;
-    fieldState.open = false; fieldList.Hide();
+    fieldState.open = false; fieldList.Hide(); Wipe(fieldState.generated);
     if (tellWorld) { auto t = Active(); if (t && t->serial == fieldState.serial && t->navStamp == fieldState.nav) FormsEvaluate(t, fieldState.context, Forms::ClosedCall(fieldState.seq)); }
 }
 struct BubbleState { bool open = false; unsigned serial = 0; std::uint64_t nav = 0; RECT view{}; } bubbleState;
@@ -153,16 +153,16 @@ void FormsSync() {
     if (bubbleState.open && (WorkspaceParked() || !t || t->serial != bubbleState.serial || t->navStamp != bubbleState.nav || !EqualRect(&bubbleState.view, &view))) FormsHideBubble();
 }
 // The list has no title (2026-11-27): the rows, then the footer.
-NativeChrome::FieldList::Content FormsContent(const Forms::Rows& rows) {
-    NativeChrome::FieldList::Content c;
+NativeChrome::FieldList::Content FormsContent(const Forms::Rows& rows, const std::wstring& generated) {
+    NativeChrome::FieldList::Content c; c.generated = generated;
     for (const auto& a : rows.accounts) c.accounts.push_back(a.user);
     if (!rows.infos.empty()) { c.infos = rows.infos; c.typed = rows.typed; }
-    c.footer = !rows.accounts.empty() && !rows.infos.empty() ? TR(forms_manage_both) : !rows.accounts.empty() ? TR(settings_manage_passwords) : TR(forms_manage_autofill);
+    c.footer = !rows.accounts.empty() && !rows.infos.empty() ? TR(forms_manage_both) : !rows.accounts.empty() || !generated.empty() ? TR(settings_manage_passwords) : TR(forms_manage_autofill);
     return c;
 }
 // Shows (or refreshes) the list for the current field state; false when it fits nowhere (P2).
 bool FormsPlaceList(const std::shared_ptr<Tab>& t, const RECT& field) {
-    const auto content = FormsContent(fieldState.rows);
+    const auto content = FormsContent(fieldState.rows, fieldState.generated);
     const UINT dpi = GetDpiForWindow(window); const SIZE size = NativeChrome::FieldList::List::SizeFor(content, dpi);
     const RECT view = TabScreenRect(t); RECT at{};
     if (!Forms::Place(field, view, size.cx, size.cy, static_cast<int>(std::lround(NativeChrome::FieldList::Layout::anchorGap * dpi / 96.f)), at)) return false;
@@ -181,22 +181,25 @@ void FormsTyped(const std::shared_ptr<Tab>& t, const Forms::Report& r, long long
     if (origin.empty() || r.origin != origin) return refuse(nullptr);   // P4: a top-level https document of the tab's engine source
     std::vector<Forms::AccountRow> site; const bool passwords = settings.passwords && Vault::Active();
     if (passwords && VaultCached().first) for (const auto& e : vault.ForSite(origin)) site.push_back({e.id, e.user});   // P11: no secret, the exact origin (and its www twin)
-    const bool infosOn = settings.autofill && !r.acOff && !r.focus && r.field != L"pw";
-    const auto rows = r.focus ? Forms::FocusRows(site, r.value, passwords) : Forms::BuildRows(site, infosOn && FormsCached() ? &formEntries : nullptr, r.value, passwords, infosOn);
-    if (rows.Empty()) return refuse(nullptr);
+    const bool infosOn = settings.autofill && !r.acOff && !r.focus && r.field != L"pw" && r.field != L"new";
+    // A sign-up (or the new password of a change): a strong one. Only guessed so, on a site that already has accounts: the accounts.
+    const bool fresh = r.field == L"new" && r.focus && passwords && vaultLoaded && (!r.guess || site.empty());
+    std::wstring generated = fresh ? Vault::Generate(static_cast<Vault::Shape>(r.shape), r.minLength, r.maxLength) : std::wstring();
+    const auto rows = !generated.empty() ? Forms::Rows{} : r.focus ? Forms::FocusRows(site, r.value, passwords) : Forms::BuildRows(site, infosOn && FormsCached() ? &formEntries : nullptr, r.value, passwords, infosOn);
+    if (rows.Empty() && generated.empty()) return refuse(nullptr);
     const bool sameDocument = fieldState.open && fieldState.serial == t->serial && fieldState.nav == t->navStamp && fieldState.context == context;
     fieldState.serial = t->serial; fieldState.nav = t->navStamp; fieldState.context = context; fieldState.seq = r.seq; fieldState.origin = origin; fieldState.typed = r.value;
-    fieldState.password = r.password; fieldState.acOff = r.acOff; fieldState.rows = rows;
+    fieldState.password = r.password; fieldState.acOff = r.acOff; fieldState.rows = rows; Wipe(fieldState.generated); fieldState.generated = std::move(generated);
     if (!sameDocument) fieldState.atAction = VaultTargetNow(t, true);   // typing is the person's action; checked again at the pick (Vault::CanFill)
     if (!FormsPlaceList(t, Forms::FieldScreen(r, TabScreenRect(t)))) return refuse(L"no room inside the page");   // i18n-exempt: log line only
     Log(L"FORMS list shown: " + std::to_wstring(rows.accounts.size()) + L" accounts, " + std::to_wstring(rows.infos.size()) + L" e-mails ("   // counts only, never a value
-        + (r.focus ? L"click" : L"typing") + (r.field == L"pw" ? L", password field)" : L")"));
+        + (r.focus ? L"click" : L"typing") + (r.field == L"pw" ? L", password field)" : fieldState.generated.empty() ? L")" : L", a strong password offered)"));
 }
 void ShowSettingsAt(NativeChrome::SettingsUI::View v);
 void ShowSettingsEmails();
 // The footer: « Gérer la saisie automatique » / « … et la saisie » → Réglages › Confidentialité; accounts only → B05.
 void FormsManage(bool keyboard) {
-    const bool accountsOnly = !fieldState.rows.accounts.empty() && fieldState.rows.infos.empty();
+    const bool accountsOnly = !fieldState.generated.empty() || (!fieldState.rows.accounts.empty() && fieldState.rows.infos.empty());
     FormsHideList(true);
     if (accountsOnly) ShowVaultManager(keyboard); else ShowSettingsEmails();   // QC Réglages 3: straight on « Adresses e‑mail »
 }
@@ -211,11 +214,43 @@ void FormsFillValue(const std::shared_ptr<Tab>& t, const std::wstring& value, bo
         if (info && !WorkspaceDead(owner)) { WorkspaceScope scope(owner); FormsChange([&](Forms::Store& s) { return s.Touch(value, NativeChrome::DownloadsUI::UnixNowMs()); }); }
     });
 }
+// The strong password the person chose: kept in the vault first (never lost, whatever the page does next), then typed by
+// the engine in the SAME field, then copied to its confirmation. The capture of the form's submission gives it its
+// final username (VaultOffer, vaultMade). Not kept: not typed either, and said.
+void FormsGenerate(const std::shared_ptr<Tab>& t) {
+    struct Job { std::wstring secret, origin; std::uint64_t nav = 0; long long context = 0; std::weak_ptr<Tab> tab; Workspace* owner = nullptr; ~Job() { Wipe(secret); } };
+    auto job = std::make_shared<Job>(); job->secret = fieldState.generated; job->origin = fieldState.origin; job->nav = t->navStamp; job->context = fieldState.context; job->tab = t; job->owner = WorkspaceNow();
+    const int seq = fieldState.seq; fieldState.open = false; fieldList.Hide(); Wipe(fieldState.generated);
+    FormsEvaluate(t, job->context, Forms::ReadyCall(seq), [job, seq](HRESULT hr, const std::wstring& json) {
+        auto tab = job->tab.lock(); std::wstring user;
+        if (halted || !tab || tab->closed || !tab->view.p || tab != Active() || WorkspaceDead(job->owner) || tab->navStamp != job->nav || Vault::CanonicalOrigin(EngineSource(tab)) != job->origin || !Forms::ParseReadyAnswer(hr, json.c_str(), user)) {
+            Log(L"FORMS strong password not used: the field changed or moved"); if (tab) FormsEvaluate(tab, job->context, Forms::ClosedCall(seq)); return; }
+        WorkspaceScope scope(job->owner);
+        if (!LoadVault(TR(vault_not_saved))) return;
+        const auto id = vault.Keep(job->origin, user, job->secret, NativeChrome::DownloadsUI::UnixNowMs());
+        const auto kept = id ? Vault::Commit(VaultDir(), VaultFile(), vaultBase, vault) : ProfileStore::Result::Failed;
+        if (kept != ProfileStore::Result::Written) { vault = vaultBase; Log(L"VAULT strong password NOT kept: not typed"); VaultNotice(TR(vault_not_saved), kept == ProfileStore::Result::Busy ? TR(vault_busy) : TR(vault_write_failed)); return; }
+        vaultMade[tab->serial] = {id, job->origin};
+        auto typed = Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, HRESULT, LPCWSTR>([job](HRESULT, LPCWSTR) -> HRESULT {
+            auto now = job->tab.lock(); if (halted || !now || now->closed || now->navStamp != job->nav) return S_OK;
+            std::wstring call = Forms::TwinCall(job->secret);
+            FormsEvaluate(now, job->context, call, [](HRESULT hr2, const std::wstring& answer) {
+                const bool ok = Forms::ParseFillAnswer(hr2, answer.c_str()) == Forms::FillAnswer::Filled;
+                Log(ok ? L"FORMS strong password kept, then typed" : L"FORMS strong password kept, but the page did not take it");
+                if (ok) contextToast.Show(NativeChrome::ContextToast::BriefSpec(TR(forms_generate_done), NativeChrome::ContextToast::Icon::Success), PageScreenRect(), [](bool) {});
+                else VaultNotice(TR(vault_fill_not_done), TR(forms_generate_refused)); });
+            Wipe(call); return S_OK; });
+        std::wstring params = Forms::InsertTextParams(job->secret);
+        if (FAILED(tab->view->CallDevToolsProtocolMethod(L"Input.insertText", params.c_str(), typed))) VaultNotice(TR(vault_fill_not_done), TR(forms_generate_refused));
+        typed->Release(); Wipe(params);
+    });
+}
 void FormsPick(int row, bool keyboard) {
     auto t = Active();
     if (!FormsArmed()) { Log(L"FORMS pick ignored: the list is not armed (P7)"); return; }
     if (!t || t->closed || !t->view.p || t->serial != fieldState.serial || t->navStamp != fieldState.nav || !t->errorPage.shown.empty() || !t->https.shown.empty()
         || Vault::CanonicalOrigin(EngineSource(t)) != fieldState.origin) { Log(L"FORMS pick refused: the page changed (P9)"); FormsHideList(false); return; }
+    if (!fieldState.generated.empty()) { if (row == 0) FormsGenerate(t); else if (row == 1) FormsManage(keyboard); return; }
     const int accounts = static_cast<int>(fieldState.rows.accounts.size()), infos = static_cast<int>(fieldState.rows.infos.size());
     if (row < 0 || row > accounts + infos) return;
     if (row == accounts + infos) { FormsManage(keyboard); return; }
@@ -381,7 +416,7 @@ void FormsEvent(const std::shared_ptr<Tab>& t, std::wstring json, const std::wst
     case Forms::Report::Kind::Unbubble: if (bubbleState.open && t->serial == bubbleState.serial) FormsHideBubble(); break;
     }
 }
-void FormsTabClosed(const std::shared_ptr<Tab>& t) { if (!t) return; formsInstalled.erase(t->serial); if (fieldState.open && fieldState.serial == t->serial) FormsHideList(false); if (bubbleState.open && bubbleState.serial == t->serial) FormsHideBubble(); }
+void FormsTabClosed(const std::shared_ptr<Tab>& t) { if (!t) return; formsInstalled.erase(t->serial); vaultMade.erase(t->serial); if (fieldState.open && fieldState.serial == t->serial) FormsHideList(false); if (bubbleState.open && bubbleState.serial == t->serial) FormsHideBubble(); }
 void CreateFormsSurfaces() {
     NativeChrome::FieldList::Hooks h;
     h.armed = [] { return FormsArmed(); };

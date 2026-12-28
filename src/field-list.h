@@ -60,16 +60,18 @@ struct Content {
     std::vector<std::wstring> accounts;                                 // the vault's usernames for the exact origin
     std::vector<std::wstring> infos;                                    // the e-mails the person typed before
     std::size_t typed = 0;                                              // letters shown SemiBold in the infos
+    std::wstring generated;                                             // a strong password for a sign-up: the only row above the footer
     std::wstring footer;                                                // « Gérer la saisie automatique » …
-    std::size_t Count() const { return accounts.size() + infos.size() + 1; }
-    bool operator==(const Content& o) const { return accounts == o.accounts && infos == o.infos && typed == o.typed && footer == o.footer; }
+    std::size_t Count() const { return (generated.empty() ? 0 : 1) + accounts.size() + infos.size() + 1; }
+    bool operator==(const Content& o) const { return accounts == o.accounts && infos == o.infos && typed == o.typed && generated == o.generated && footer == o.footer; }
 };
-struct Item { enum class Kind { Account, Info, Separator, Footer } kind; float top = 0, height = 0; int row = -1; std::size_t index = 0; };
+struct Item { enum class Kind { Generated, Account, Info, Separator, Footer } kind; float top = 0, height = 0; int row = -1; std::size_t index = 0; };
 // The vertical layout in DIP (y from the window's top edge, the border included): no title, the first row right
 // under the padding.
 inline std::vector<Item> Items(const Content& c) {
     using namespace Layout; std::vector<Item> out; float y = border + pad; int row = 0;
     auto add = [&](Item::Kind k, float h, int r = -1, std::size_t i = 0) { if (!out.empty()) y += gap; out.push_back({k, y, h, r, i}); y += h; };
+    if (!c.generated.empty()) add(Item::Kind::Generated, accountRow, row++);
     for (std::size_t i = 0; i < c.accounts.size(); ++i) add(Item::Kind::Account, accountRow, row++, i);
     for (std::size_t i = 0; i < c.infos.size(); ++i) add(Item::Kind::Info, infoRow, row++, i);
     add(Item::Kind::Separator, 1); add(Item::Kind::Footer, footerRow, row++);
@@ -83,8 +85,9 @@ inline D2D1_RECT_F RemoveRect(const Item& it) { using namespace Layout; const au
 // the page), so the list says itself: its arrival with the number of saved suggestions, then the row chosen with the
 // arrows (« van@exemple.fr, 1 sur 3 », the address bar's suggestion_position). The vault's account rows are
 // neither read nor counted here: their words belong to the vault (left as they are).
-inline std::wstring ArrivalSpoken(const Content& c) { return c.infos.empty() ? std::wstring() : TRP(forms_list_shown, c.infos.size()); }
+inline std::wstring ArrivalSpoken(const Content& c) { return !c.generated.empty() ? std::wstring(TR(forms_generate_shown)) : c.infos.empty() ? std::wstring() : TRP(forms_list_shown, c.infos.size()); }
 inline std::wstring RowSpoken(const Content& c, int row) {
+    if (!c.generated.empty()) return row < 0 || row > 1 ? std::wstring() : TRF(suggestion_position, row ? c.footer : std::wstring(TR(forms_generate)), std::to_wstring(row + 1), L"2");   // its letters are never read aloud
     const int accounts = static_cast<int>(c.accounts.size()), infos = static_cast<int>(c.infos.size());
     if (row < accounts || row > accounts + infos) return {};   // none, or a vault account
     const std::wstring& name = row < accounts + infos ? c.infos[static_cast<std::size_t>(row - accounts)] : c.footer;
@@ -153,14 +156,16 @@ class List {
             const bool lit = it.row >= 0 && (it.row == hover_ || it.row == selected_);
             if (lit && it.kind != Item::Kind::Separator) c.Round(r, rowRadius, Design::Surface::hover);
             switch (it.kind) {
-            case Item::Kind::Account: {
-                const std::wstring& user = content_.accounts[it.index];
+            case Item::Kind::Generated: case Item::Kind::Account: {
+                const bool made = it.kind == Item::Kind::Generated; const std::wstring user = made ? std::wstring(TR(forms_generate)) : content_.accounts[it.index];
                 const float cy = (r.top + r.bottom) / 2;
                 glyphs_.Draw(c, Glyph::key, {r.left + rowLeft, cy - icon / 2, r.left + rowLeft + slot, cy + icon / 2}, icon, PopupKit::White(iconAlpha));
                 const float textRight = it.row == selected_ ? Cap(c, r.right - rowLeft, cy) - rowGap : r.right - rowLeft;
                 const float left = r.left + rowLeft + slot + rowGap, top = cy - (textLine + columnGap + dotsLine) / 2;
                 Run(c, user, 0, {left, top, textRight, top + textLine}, text, PopupKit::White(1), PopupKit::White(1), false);
-                Run(c, std::wstring(12, L'\x2022'), 0, {left, top + textLine + columnGap, textRight, top + textLine + columnGap + dotsLine}, dots, PopupKit::White(dotsAlpha), PopupKit::White(dotsAlpha), false);
+                const D2D1_RECT_F under{left, top + textLine + columnGap, textRight, top + textLine + columnGap + dotsLine};
+                if (made) Run(c, content_.generated, 0, under, {dotsSize, dotsLine, 0}, PopupKit::White(restAlpha), PopupKit::White(restAlpha), false);   // in clear: it is new, the person may want to note it
+                else Run(c, std::wstring(12, L'\x2022'), 0, under, dots, PopupKit::White(dotsAlpha), PopupKit::White(dotsAlpha), false);
                 break; }
             case Item::Kind::Info: {
                 const float cy = (r.top + r.bottom) / 2;
@@ -255,7 +260,7 @@ public:
             if (it.row < 0 || it.kind == Item::Kind::Account) continue;   // the vault's rows: not read here
             const auto r = RowRect(it);
             Accessibility::Node n; n.key = RowKeyBase + it.row; n.parent = ListKey; n.role = Accessibility::Role::ListItem;
-            n.name = it.kind == Item::Kind::Info ? content_.infos[it.index] : content_.footer; n.automationId = it.kind == Item::Kind::Info ? L"FieldListInfo" : L"FieldListManage";
+            n.name = it.kind == Item::Kind::Info ? content_.infos[it.index] : it.kind == Item::Kind::Generated ? std::wstring(TR(forms_generate)) : content_.footer; n.automationId = it.kind == Item::Kind::Info ? L"FieldListInfo" : it.kind == Item::Kind::Generated ? L"FieldListGenerate" : L"FieldListManage";
             n.position = it.row + 1; n.count = count; n.selected = it.row == selected_; n.focusable = false;
             n.bounds = {w.left + std::lround(r.left * k), w.top + std::lround(r.top * k), w.left + std::lround(r.right * k), w.top + std::lround(r.bottom * k)};
             out.push_back(n);
@@ -267,7 +272,7 @@ public:
     void Show(Content c, const RECT& at, UINT dpi) {
         if (!hwnd_) return;
         const bool same = visible_ && c.Count() == content_.Count();
-        const bool arrival = !visible_ || c.infos.size() != content_.infos.size();   // shown, or fewer / more e-mails: said again
+        const bool arrival = !visible_ || c.infos.size() != content_.infos.size() || c.generated.empty() != content_.generated.empty();   // shown, or fewer / more e-mails: said again
         content_ = std::move(c); dpi_ = dpi ? dpi : 96;
         if (!same) { hover_ = selected_ = -1; hoverRemove_ = false; }
         SetWindowPos(hwnd_, HWND_TOP, at.left, at.top, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -277,6 +282,7 @@ public:
     }
     void Hide() {
         if (!hwnd_ || !visible_) return;
+        if (!content_.generated.empty()) { SecureZeroMemory(content_.generated.data(), content_.generated.size() * sizeof(wchar_t)); content_.generated.clear(); }
         visible_ = false; hover_ = selected_ = pressed_ = -1; hoverRemove_ = pressRemove_ = pressArmed_ = false;
         if (GetCapture() == hwnd_) ReleaseCapture();
         ShowWindow(hwnd_, SW_HIDE);
