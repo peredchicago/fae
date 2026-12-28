@@ -46,7 +46,7 @@ Mémoire privée, profils neufs aux réglages d'origine, un seul PC, décembre 2
 | **Onglets** | En haut ou sur le côté. En haut, les titres se coupent quand il y en a beaucoup, puis la rangée défile ; sur le côté, ils gardent toute leur largeur. Vue partagée jusqu'à trois pages. Les onglets inactifs sont mis en veille ou déchargés, sauf ceux d'un site que vous avez autorisé à vous notifier. |
 | **Recherche** | Un seul champ pour les adresses, le web, les onglets ouverts, les favoris, l'historique et les actions de Fae, dans la barre d'adresse et sur la page d'accueil. |
 | **Vie privée** | Bloqueur de publicités intégré, fenêtre privée, profils séparés. Ni compte ni serveur Fae. |
-| **Mots de passe** | Coffre chiffré par Windows, import depuis un autre navigateur. |
+| **Mots de passe** | Coffre chiffré par Windows, mots de passe solides proposés à l'inscription, import depuis un autre navigateur. |
 | **Extensions** | Celles du Chrome Web Store, et les scripts utilisateur. |
 | **Accueil** | Trois styles : ASCII, Calme et Plume. Interface en français et en anglais. |
 | **Pont vers un agent** | Pour l'agent Hermès. Coupé au départ, il n'écoute que sur cet ordinateur et utilise vos sessions connectées. |

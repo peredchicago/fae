@@ -46,7 +46,7 @@ Private memory, new profiles with default settings, one PC, December 2026. With 
 | **Tabs** | At the top or on the side. At the top, titles are cut short when there are many, then the strip scrolls; on the side, they keep their full width. Split view with up to three pages. Inactive tabs are put to sleep or unloaded, except those of a site you allowed to notify you. |
 | **Search** | One field for addresses, the web, open tabs, bookmarks, history and Fae's own actions, in the address bar and on the home page. |
 | **Privacy** | Built-in ad blocker, private window, separate profiles. No Fae account, no Fae server. |
-| **Passwords** | A vault encrypted by Windows, import from another browser. |
+| **Passwords** | A vault encrypted by Windows, strong passwords offered when you sign up, import from another browser. |
 | **Extensions** | Those of the Chrome Web Store, and user scripts. |
 | **Home page** | Three styles: ASCII, Calme and Plume. Interface in French and English. |
 | **Bridge for an agent** | For the Hermès agent. Off by default, it listens on this computer only and uses your signed-in sessions. |
