@@ -1121,6 +1121,11 @@ I18N(password_accounts, L"Comptes enregistrés pour {0}", L"Saved accounts for {
 // ---- #121 lists under a page field and validation bubble (src/field-list.h, src/validation-bubble.h, src/form-memory.h) --
 I18N(forms_manage_autofill, L"Gérer la saisie automatique", L"Manage autofill")
 I18N(forms_manage_both, L"Gérer les mots de passe et la saisie", L"Manage passwords and autofill")
+I18N(vault_no_username, L"Sans identifiant", L"No username")
+I18N(forms_generate, L"Mot de passe solide", L"Strong password")
+I18N(forms_generate_shown, L"Mot de passe solide proposé, flèche bas puis Entrée pour l’utiliser", L"Strong password suggested, press Down Arrow then Enter to use it")
+I18N(forms_generate_done, L"Mot de passe rempli et enregistré", L"Password filled in and saved")
+I18N(forms_generate_refused, L"La page ne l’a pas accepté. Il reste enregistré dans vos mots de passe.", L"The page did not accept it. It is still saved in your passwords.")
 I18N(forms_window_name, L"Suggestions du champ", L"Field suggestions")
 I18N(forms_bubble_window_name, L"Vérification du champ", L"Field check")
 I18N(forms_list_shown_one, L"{0} suggestion enregistrée, choisissez avec les flèches haut et bas", L"{0} saved suggestion, use the Up and Down arrow keys to choose")

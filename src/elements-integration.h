@@ -1514,6 +1514,8 @@ void VaultHoldTimeout(unsigned serial,std::uint64_t seq,std::weak_ptr<Tab> weak)
     DeferAfter(15000,[serial,seq,weak]{auto it=vaultAwait.find(serial);if(it==vaultAwait.end()||it->second.seq!=seq)return;vaultAwait.erase(it);Log(L"VAULT capture dropped: no answer page within 15 s");if(auto tab=weak.lock())VaultCaptureDrop(tab);});
 }
 void After(UINT ms,std::function<void()> f);
+// Tab serial -> the password Fae made there and already kept (FormsGenerate), until its form is sent.
+struct VaultMade{std::uint64_t id=0;std::wstring origin;};std::map<unsigned,VaultMade> vaultMade;
 void VaultOffer(const std::shared_ptr<Tab>& t,Vault::CaptureMessage& m,const std::wstring& top);
 // Runtime.bindingCalled of the capture binding, from the tab's own DevTools session or one of its frames' sessions.
 // Runs in the scope of the profile that owns the tab (the receiver's callback), also while that profile is hidden.
@@ -1563,7 +1565,23 @@ void VaultOffer(const std::shared_ptr<Tab>& t,Vault::CaptureMessage& m,const std
      if(load!=VaultLoad::Ok){if(load==VaultLoad::Unavailable){vaultCaptureFailed=true;vaultCaptureFailedAt=VaultStampNow();}   // review R2: only a really unreadable file is remembered; busy is retried
       VaultCaptureDrop(t);VaultNotice(TR(vault_not_saved),VaultUnavailableText(load));return;}}   // F5/F11
     vaultCaptureFailed=false;
-    const Vault::Offer offer=Vault::DecideOffer(vault,m.origin,m.user,m.secret,m.current,m.autofilled);
+    // The form of a password Fae made is sent: its entry takes the form's username, without a question (the person chose
+    // it in the list). Replacing the password of an account already there is still asked.
+    std::uint64_t made=0;
+    if(const auto it=vaultMade.find(t->serial);it!=vaultMade.end()){std::wstring s;if(it->second.origin==m.origin&&vault.Reveal(it->second.id,m.origin,s)&&s==m.secret)made=it->second.id;Wipe(s);if(made)vaultMade.erase(it);}
+    Vault::Store rest=vault;   // what the offer is decided from: the vault without that entry
+    if(made){
+        const std::wstring kept=vault.Find(made)->user;rest.Remove(made);const auto o=Vault::DecideOffer(rest,m.origin,m.user,m.secret,m.current,false);
+        const bool named=o.kind==Vault::Offer::Kind::Save&&(!o.user.empty()||!kept.empty());
+        if(named||o.kind==Vault::Offer::Kind::None){
+            if(o.kind==Vault::Offer::Kind::None||(!o.user.empty()&&o.user!=kept)){
+                if(o.kind==Vault::Offer::Kind::Save)rest.Save(m.origin,o.user,m.secret,NativeChrome::DownloadsUI::UnixNowMs());
+                vault=std::move(rest);const auto r=Vault::Commit(VaultDir(),VaultFile(),vaultBase,vault);
+                if(r!=ProfileStore::Result::Written&&r!=ProfileStore::Result::Unchanged){vault=vaultBase;Log(L"VAULT strong password: username NOT written (the entry stays as it was kept)");}
+            }
+            Log(L"VAULT strong password: its form was sent, entry complete");VaultCaptureDrop(t);return;}
+    }
+    const Vault::Offer offer=Vault::DecideOffer(rest,m.origin,m.user,m.secret,m.current,m.autofilled);
     if(offer.kind==Vault::Offer::Kind::None){Log(L"VAULT capture: nothing to offer (the vault already holds this password)");VaultCaptureDrop(t);return;}
     const std::wstring origin=m.origin;
     OP::Spec s;s.demo=false;s.origin=origin;s.topOrigin=top;s.inFrame=!m.top;s.user=offer.user;s.secret=m.secret;Wipe(m.secret);Wipe(m.current);s.migration=offer.migration;
@@ -1574,13 +1592,14 @@ void VaultOffer(const std::shared_ptr<Tab>& t,Vault::CaptureMessage& m,const std
     // (PumpPrompt), answered and saved in ITS scope, into ITS vault.
     Workspace* owner=WorkspaceNow();
     Log(std::wstring(L"VAULT capture: B04 prompt (")+(m.top?L"page":L"frame")+L", "+(m.via.size()<=8?m.via:std::wstring(L"?"))+(offer.migration?L", migration of an engine password":L"")+L")");   // no origin in the log
-    AskPrompt(std::move(s),t,[origin,top,serial,weak,owner](OP::Result& r){
+    AskPrompt(std::move(s),t,[origin,top,serial,weak,owner,made](OP::Result& r){
         if(WorkspaceDead(owner)){Wipe(r.password);return;}   // that profile left this window: nothing saved anywhere
         WorkspaceScope scope(owner);
         vaultPromptOpen.erase(serial);vaultCapture.erase(serial);Log(L"VAULT B04 answer action="+std::to_wstring((int)r.action)+(r.password.empty()?L" (no password)":L""));
         if(r.action==OP::Action::Save&&!r.password.empty()&&!VaultOfferStillValid(weak.lock(),top)){Log(L"VAULT capture dropped at the answer: the tab is no longer on its origin");Wipe(r.password);return;}   // N13
         if(r.action==OP::Action::Save&&!r.password.empty()&&LoadVault(TR(vault_not_saved))){   // F11: fresh file at the answer
             const auto saved=vault.Save(origin,r.user,r.password,NativeChrome::DownloadsUI::UnixNowMs());
+            if(const auto* e=made?vault.Find(made):nullptr;e&&e->user!=r.user&&saved!=Vault::Store::Saved::Refused)vault.Remove(made);   // now under its account
             const auto res=saved==Vault::Store::Saved::Refused?ProfileStore::Result::Failed:Vault::Commit(VaultDir(),VaultFile(),vaultBase,vault);
             const bool ok=res==ProfileStore::Result::Written||res==ProfileStore::Result::Unchanged;
             Log(std::wstring(L"VAULT ")+(ok?L"saved":L"NOT saved (refused, busy, damaged or unknown file)"));
@@ -1869,7 +1888,7 @@ void OfferVaultFill(const std::shared_ptr<Tab>& t){
     Log(L"VAULT fill: B03 prompt");
     if(origin.empty()){VaultNotice(TR(vault_unavailable),Vault::RefusalText(Vault::Refusal::NotHttps));return;}   // D2: short state on explicit request only
     const auto accounts=vault.ForSite(origin);
-    OP::Spec s;s.kind=OP::Kind::PasswordFill;s.demo=false;s.origin=origin;for(const auto& e:accounts)s.accounts.push_back({e.user,L"••••••••"});
+    OP::Spec s;s.kind=OP::Kind::PasswordFill;s.demo=false;s.origin=origin;for(const auto& e:accounts)s.accounts.push_back({e.user.empty()?std::wstring(TR(vault_no_username)):e.user,L"••••••••"});
     std::vector<std::uint64_t> ids;for(const auto& e:accounts)ids.push_back(e.id);
     std::weak_ptr<Tab> weak=t;
     AskPrompt(std::move(s),t,[weak,ids,atAction,origin](OP::Result& r){
@@ -1930,7 +1949,7 @@ void ShowVaultManager(bool keyboard){
     // toast gives is told by ReadVault's own result (busy, or unreadable: rien n'est écrit en lisant); saving and filling keep theirs.
     if(const auto load=ReadVault(1000);load!=VaultLoad::Ok){VaultNotice(TR(vault_unavailable),load==VaultLoad::Busy?TR(vault_file_busy):TR(vault_file_unreadable));return;}
     keyboardModality=keyboard;std::vector<NativeChrome::PasswordDemo::Account> rows;std::vector<std::uint64_t> ids;
-    for(const auto& e:vault.Entries()){std::wstring host=e.origin.substr(e.origin.find(L"://")+3);NativeChrome::PasswordDemo::Account a{host,e.user,L"",L"",VaultModified(e.updated)};a.id=e.id;rows.push_back(a);ids.push_back(e.id);}
+    for(const auto& e:vault.Entries()){std::wstring host=e.origin.substr(e.origin.find(L"://")+3);NativeChrome::PasswordDemo::Account a{host,e.user.empty()?std::wstring(TR(vault_no_username)):e.user,L"",L"",VaultModified(e.updated)};a.id=e.id;rows.push_back(a);ids.push_back(e.id);}
     using Removal=NativeChrome::PasswordDemo::Demo::Removal;   // QC Réglages 16: the results below, passed up as they are (display only)
     passwordDemo.SetReal(std::move(rows),[](std::uint64_t id)->NativeChrome::PasswordDemo::Demo::RemoveResult{   // the row's own vault id, never a shifting index
         if(!vault.Remove(id))return Removal::Gone;   // no longer in this window's copy: deleted meanwhile in another window

@@ -42,6 +42,21 @@ int main() {
     Store gone = s; gone.Remove(id); Check(Store::Merge(s, s, gone).Entries().empty(), "merge: a removal in another window is never undone");
     { Store edited = s; edited.Save(origin, L"camille@exemple.test", L"Plus-recent-fictif", 9); Check(Store::Merge(s, edited, gone).Entries().size() == 1, "merge: a password changed here outlives its deletion elsewhere"); }
     { Store a2 = Store{}, b2 = Store{}; a2.Save(origin, L"u", L"un-fictif", 10); b2.Save(origin, L"u", L"deux-fictif", 11); const Store mm = Store::Merge(Store{}, a2, b2); std::wstring v; Check(mm.Entries().size() == 1 && mm.Reveal(mm.Entries()[0].id, origin, v) && v == L"deux-fictif", "merge: the same account saved in two windows keeps the newest"); }
+    // The strong password offered in a sign-up, and how it is kept.
+    { auto has = [](const std::wstring& v, wchar_t lo, wchar_t hi) { return std::any_of(v.begin(), v.end(), [&](wchar_t c) { return c >= lo && c <= hi; }); };
+      bool shapes = true, clear = true, repeats = false; std::unordered_set<std::wstring> seen;
+      for (int i = 0; i < 2000; ++i) { const auto g = Generate(Shape::Hyphens); seen.insert(g);
+          shapes = shapes && g.size() == 20 && g[6] == L'-' && g[13] == L'-' && has(g, L'a', L'z') && has(g, L'A', L'Z') && has(g, L'0', L'9');
+          clear = clear && g.find_first_of(L"lIoO01") == std::wstring::npos; for (std::size_t k = 1; k < g.size(); ++k) repeats = repeats || g[k] == g[k - 1]; }
+      Check(shapes && clear && !repeats, "generate: 20 characters in groups of six, all three kinds, none read for another, none twice in a row");
+      Check(seen.size() == 2000, "generate: never the same twice");
+      const auto plain = Generate(Shape::Plain), marks = Generate(Shape::Marks), s12 = Generate(Shape::Hyphens, 0, 12), s8 = Generate(Shape::Hyphens, 0, 8), l30 = Generate(Shape::Hyphens, 30), both = Generate(Shape::Plain, 16, 16);
+      Check(std::all_of(plain.begin(), plain.end(), [](wchar_t c) { return iswalnum(c); }) && plain.size() == 20 && marks.find(L'!') != std::wstring::npos && marks.find(L'-') == std::wstring::npos, "generate: letters and digits only, or with « ! »");
+      Check(s12.size() == 12 && s8.size() == 8 && l30.size() == 30 && both.size() == 16 && Generate(Shape::Hyphens, 0, 6).empty() && Generate(Shape::Hyphens, 5000).size() == 64, "generate: the page's limits win; nothing under 8");
+      Store k; const std::wstring o = L"https://compte.exemple.test"; std::wstring v;
+      const auto a = k.Keep(o, L"camille", L"Un-fictif", 1), b2 = k.Keep(o, L"camille", L"Deux-fictif", 2), c = k.Keep(o, L"", L"Trois-fictif", 3), d = k.Keep(o, L"", L"Quatre-fictif", 4);
+      Check(a && b2 && c && d && k.Entries().size() == 4 && k.Reveal(a, o, v) && v == L"Un-fictif" && k.Find(b2)->user == L"camille (2)" && k.Find(d)->user == L"(2)", "keep: a password made by Fae never replaces one already there");
+      Check(!k.Keep(L"http://exemple.test", L"x", L"y", 5), "keep: https only"); }
     // The capture survives only its own submission.
     { const std::wstring o = L"https://compte.exemple.test";
       CaptureBinding b; b.Start(o, 0);
