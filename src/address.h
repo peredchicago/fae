@@ -500,7 +500,7 @@ private:
 };
 
 // ---- Suggestions -----------------------------------------------------------
-enum class Kind { Site, Address, Search };
+enum class Kind { Site, Address, Search, Tab, Action };   // Tab, Action: src/omni.h
 struct Suggestion {
     Kind kind = Kind::Search;
     std::wstring url;   // Site: the page; Address/Search: empty (the host resolves them)
@@ -512,6 +512,9 @@ struct Suggestion {
     std::wstring site;  // Site/Address: the site whose remembered favicon the row shows
     bool popular = false; // from the bundled list (never visited): not removable
     std::wstring alias;   // popular row matched by this alias ("gmail" -> mail.google.com)
+    bool favorite = false, unvisited = false; // a bookmark; one the history does not hold (nothing to take out of it)
+    unsigned tab = 0;     // Tab: the serial of the open tab to go to
+    int action = 0; const wchar_t* icon = nullptr; std::wstring keys; // Action: its command, its glyph (a literal), its shortcut
 };
 struct Suggestions {
     std::vector<Suggestion> rows;
