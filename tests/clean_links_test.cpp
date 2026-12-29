@@ -18,7 +18,15 @@ int wmain() {
         {L"https://example.com?fbclid=1", L"https://example.com"},
         {L"https://www.facebook.com/p?id=3&__cft__%5B0%5D=a&__tn__=b", L"https://www.facebook.com/p?id=3"},
         {L"file:///C:/a?utm_source=x", L"file:///C:/a?utm_source=x"},
-        {L"https://example.com/a?&b&fbclid=1", L"https://example.com/a?&b"}};
+        {L"https://example.com/a?&b&fbclid=1", L"https://example.com/a?&b"},
+        // A sign-in step keeps its address whole
+        {L"https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F&feature=__FEATURE__", L"https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F&feature=__FEATURE__"},
+        {L"https://www.youtube.com/signin?action_handle_signin=true&authuser=1&next=%2F&feature=masthead_switcher&skip_identity_prompt=true", L"https://www.youtube.com/signin?action_handle_signin=true&authuser=1&next=%2F&feature=masthead_switcher&skip_identity_prompt=true"},
+        {L"https://accounts.youtube.com/accounts/SetSID?ssdc=1&feature=x", L"https://accounts.youtube.com/accounts/SetSID?ssdc=1&feature=x"},
+        {L"https://example.com/OAuth2/callback?code=1&utm_source=x", L"https://example.com/OAuth2/callback?code=1&utm_source=x"},
+        {L"https://login.example.com/?gclid=1", L"https://login.example.com/?gclid=1"},
+        {L"https://example.com/authors?utm_source=x", L"https://example.com/authors"},
+        {L"https://www.youtube.com/redirect?q=a&feature=x", L"https://www.youtube.com/redirect?q=a"}};
     int bad = 0;
     for (auto& [in, want] : cases) {
         const auto got = CleanLinks::Clean(in);
