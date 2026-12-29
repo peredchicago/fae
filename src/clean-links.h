@@ -30,6 +30,17 @@ inline bool Tracks(const std::wstring& host, const std::wstring& path, const std
     if (host.find(L"amazon.") != std::wstring::npos) return StartsWith(name, L"pd_rd_") || StartsWith(name, L"pf_rd_") || In(name, {L"ref_", L"content-id"});
     return false;
 }
+// A step of a sign-in: never touched. Changing the address means asking for the page a second time, as if typed (no
+// referrer, « Sec-Fetch-Site: none »): YouTube's « /signin?…&feature=… », on every sign-in and every change of account,
+// was asked twice, the second time without the referrer. Suspected, not proven, behind an account menu without its top.
+inline bool SignIn(const std::wstring& host, const std::wstring& path) {
+    if (In(host.substr(0, host.find(L'.')), {L"accounts", L"login", L"signin", L"auth", L"sso"})) return true;
+    const std::wstring p = Lower(path) + L'/';
+    for (size_t at = 0, end; (end = p.find(L'/', at)) != std::wstring::npos; at = end + 1)
+        if (In(p.substr(at, end - at), {L"signin", L"sign-in", L"sign_in", L"login", L"log-in", L"log_in", L"signout", L"sign-out", L"logout", L"sso", L"saml", L"saml2",
+                                        L"oauth", L"oauth2", L"openid", L"auth", L"authorize"})) return true;
+    return false;
+}
 // The address as it should be; the same string when nothing tracks (the usual case: one pass over the query).
 inline std::wstring Clean(const std::wstring& uri) {
     if (!StartsWith(uri, L"https://") && !StartsWith(uri, L"http://")) return uri;
@@ -40,6 +51,7 @@ inline std::wstring Clean(const std::wstring& uri) {
     if (const size_t at = host.rfind(L'@'); at != std::wstring::npos) host.erase(0, at + 1);
     if (const size_t port = host.rfind(L':'); port != std::wstring::npos && host.back() != L']') host.resize(port);
     const std::wstring path = uri.substr(slash, question - slash);
+    if (SignIn(host, path)) return uri;
     std::wstring kept; bool changed = false, any = false;
     for (size_t at = question + 1; at <= end;) {
         size_t amp = uri.find(L'&', at); if (amp == std::wstring::npos || amp > end) amp = end;
