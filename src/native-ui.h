@@ -440,6 +440,13 @@ inline WindowEdge EdgeOf(bool fullscreen,int corner,bool dark){return {fullscree
 // Its system frame being off (ConfigureFullClientFrame), the old visual style cuts the two top corners out of the window
 // (measured), square ones and their line included. Once, before it shows: without that style, no cut.
 inline void DropOldStyle(HWND window){using Set=HRESULT(WINAPI*)(HWND,LPCWSTR,LPCWSTR);static const Set set=[]{const HMODULE m=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);return m?reinterpret_cast<Set>(reinterpret_cast<void*>(GetProcAddress(m,"SetWindowTheme"))):nullptr;}();if(set&&window)set(window,L"",L"");}
+// That style also hid what a maximized window has outside its monitor (its frame, 8 px each side: over the taskbar, on the
+// next monitor). Fae does it, on WM_SIZE: maximized, the window is cut to its client; otherwise it is whole.
+inline void CutOverhang(HWND window){
+    RECT outer{},client{},now{};if(!window||IsIconic(window)||!GetWindowRect(window,&outer)||!GetClientRect(window,&client))return;
+    POINT at{0,0};ClientToScreen(window,&at);OffsetRect(&client,at.x-outer.left,at.y-outer.top);
+    const bool cut=GetWindowRgnBox(window,&now)!=ERROR,want=IsZoomed(window)&&!IsRectEmpty(&client);
+    if(want?!cut||!EqualRect(&now,&client):cut){HRGN region=want?CreateRectRgnIndirect(&client):nullptr;if(!SetWindowRgn(window,region,TRUE)&&region)DeleteObject(region);}}
 inline void EdgeNatively(HWND window,bool fullscreen){
     if(!window)return;const auto c=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::canvas);
     const WindowEdge e=EdgeOf(fullscreen,WindowCorner(),.299f*c.r+.587f*c.g+.114f*c.b<.5f);

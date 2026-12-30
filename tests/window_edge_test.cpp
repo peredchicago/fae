@@ -2,7 +2,7 @@
 #include "../src/native-ui.h"
 #include "../src/resize-border.h"
 #include <cstdio>
-static int failed=0;
+static int failed=0,inset=0;
 static void Check(bool ok,const char* what){std::printf("%s %s\n",ok?"OK  ":"FAIL",what);if(!ok)++failed;}
 int main(){
     using namespace NativeUI;constexpr COLORREF byWindows=0xFFFFFFFF,none=0xFFFFFFFE;
@@ -19,8 +19,13 @@ int main(){
         bool whole=true;for(int x=0;x<W;++x)whole=whole&&seen[x]==1&&seen[(H-1)*W+x]==1;for(int y=0;y<H;++y)whole=whole&&seen[y*W]==1&&seen[y*W+W-1]==1;
         Check(line&&whole,"square: one line, all the way round, one pixel wide");Check(plain,"rounded: the grips stay invisible");}
     // The old visual style's cut: a window like Fae's, never shown on screen (placed far outside), keeps its whole rectangle.
-    WNDCLASSW wc{};wc.lpfnWndProc=[](HWND h,UINT m,WPARAM w,LPARAM l)->LRESULT{return m==WM_NCCALCSIZE||m==WM_NCPAINT?0:DefWindowProcW(h,m,w,l);};wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"WindowEdgeTest";RegisterClassW(&wc);
+    WNDCLASSW wc{};wc.lpfnWndProc=[](HWND h,UINT m,WPARAM w,LPARAM l)->LRESULT{if(m==WM_NCCALCSIZE&&w&&inset)InflateRect(&reinterpret_cast<NCCALCSIZE_PARAMS*>(l)->rgrc[0],-inset,-inset);return m==WM_NCCALCSIZE||m==WM_NCPAINT?0:DefWindowProcW(h,m,w,l);};wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"WindowEdgeTest";RegisterClassW(&wc);
     HWND h=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,wc.lpszClassName,L"",WS_POPUP|WS_CAPTION|WS_THICKFRAME|WS_SYSMENU,-20000,-20000,300,200,nullptr,nullptr,wc.hInstance,nullptr);
     ConfigureFullClientFrame(h);DropOldStyle(h);EdgeNatively(h,false);ShowWindow(h,SW_SHOWNOACTIVATE);SetWindowPos(h,nullptr,0,0,320,220,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
-    HRGN cut=CreateRectRgn(0,0,0,0);const int kind=GetWindowRgn(h,cut);Check(kind==0/*ERROR: no region*/||(PtInRegion(cut,0,0)&&PtInRegion(cut,319,0)),"no corner cut out of the window");DeleteObject(cut);DestroyWindow(h);
+    HRGN cut=CreateRectRgn(0,0,0,0);const int kind=GetWindowRgn(h,cut);Check(kind==0/*ERROR: no region*/||(PtInRegion(cut,0,0)&&PtInRegion(cut,319,0)),"no corner cut out of the window");DeleteObject(cut);
+    // Maximized: cut to its client, as the old style did; whole again once restored. Hidden, so that nothing shows on screen.
+    ShowWindow(h,SW_HIDE);SetWindowLongPtrW(h,GWL_STYLE,GetWindowLongPtrW(h,GWL_STYLE)|WS_MAXIMIZE);inset=8;SetWindowPos(h,nullptr,0,0,336,236,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);CutOverhang(h);
+    RECT box{};int cutKind=GetWindowRgnBox(h,&box);Check(IsZoomed(h)&&cutKind==SIMPLEREGION&&box.left==8&&box.top==8&&box.right==328&&box.bottom==228,"maximized: nothing shows outside the client");
+    SetWindowLongPtrW(h,GWL_STYLE,GetWindowLongPtrW(h,GWL_STYLE)&~WS_MAXIMIZE);inset=0;SetWindowPos(h,nullptr,0,0,300,200,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED);CutOverhang(h);
+    Check(GetWindowRgnBox(h,&box)==ERROR,"restored: the window is whole");DestroyWindow(h);
     std::printf("%d failed\n",failed);return failed?1:0;}
