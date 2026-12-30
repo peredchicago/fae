@@ -110,8 +110,16 @@ inline bool Claim(HWND h, UINT msg, WPARAM w, LPARAM l, LRESULT& result) {
 }
 
 // ---- Grips: the band over the children of another process ----
+// A square window's border (Windows 11 shows none there, native-ui.h EdgeNatively): the outermost pixel, in the shade
+// Windows gives the others (#757575 at 40 %, premultiplied). On the grips, so above the pages and the chat too.
+inline constexpr std::uint32_t gripPixel = 0x01000000u, linePixel = 0x662F2F2Fu;
+// The pixel (x, y) of strip `i` (Strips' order), w x h.
+inline std::uint32_t Pixel(int i, int x, int y, int w, int h, bool line) {
+    const bool outer = i == 0 ? y == 0 || x == 0 || x == w - 1 : i == 1 ? y == h - 1 || x == 0 || x == w - 1 : i == 2 ? x == 0 : x == w - 1;
+    return line && outer ? linePixel : gripPixel;
+}
 class Grips {
-    HWND windows_[4]{}; RECT placed_[4]{}; SIZE drawn_[4]{}; bool shown_[4]{};
+    HWND windows_[4]{}; RECT placed_[4]{}; SIZE drawn_[4]{}; bool shown_[4]{}, line_ = false;
     static LRESULT CALLBACK Proc(HWND g, UINT msg, WPARAM w, LPARAM l) {
         LRESULT r = 0; if (Claim(g, msg, w, l, r)) return r;
         switch (msg) {
@@ -121,14 +129,14 @@ class Grips {
         }
         return DefWindowProcW(g, msg, w, l);   // WM_MOUSEACTIVATE: the parent's answer, as on its own border
     }
-    // The grip's pixels: black at alpha 1/255 everywhere (premultiplied). A layered window is hit-tested only where its
-    // alpha is not 0, and only once it has content.
+    // The grip's pixels: black at alpha 1/255 (premultiplied), but for a square window's line. A layered window is
+    // hit-tested only where its alpha is not 0, and only once it has content.
     bool Render(int i, int w, int h) {
         BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
         HDC screen = GetDC(nullptr); HDC mem = CreateCompatibleDC(screen); void* bits = nullptr; HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
         bool ok = false;
         if (bmp && bits) {
-            std::fill_n(static_cast<std::uint32_t*>(bits), static_cast<size_t>(w) * h, 0x01000000u);
+            for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) static_cast<std::uint32_t*>(bits)[static_cast<size_t>(y) * w + x] = Pixel(i, x, y, w, h, line_);
             HGDIOBJ old = SelectObject(mem, bmp); POINT src{0, 0}; SIZE size{w, h}; BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
             ok = UpdateLayeredWindow(windows_[i], screen, nullptr, &size, mem, &src, 0, &blend, ULW_ALPHA) != FALSE;
             SelectObject(mem, old);
@@ -161,9 +169,10 @@ public:
     }
     // On `parent`'s band, above all its other children; hidden while `on` is false (maximized, fullscreen, minimized: no
     // band). Cheap when nothing changed: it runs on every layout and every placement of the chat.
-    void Sync(HWND parent, bool on) {
+    void Sync(HWND parent, bool on, bool line = false) {
         RECT c{}; if (!parent || !GetClientRect(parent, &c) || !on || c.right <= 0 || c.bottom <= 0) { Hide(); return; }
         if (!Ensure(parent)) return;
+        if (line_ != line) { line_ = line; for (auto& d : drawn_) d = {}; }
         const auto strips = Strips(c.right, c.bottom, GetDpiForWindow(parent)); const bool top = OnTop(parent);
         for (int i = 0; i < 4; ++i) {
             const RECT& s = strips[i]; const int w = s.right - s.left, h = s.bottom - s.top;

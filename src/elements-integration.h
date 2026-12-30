@@ -1089,8 +1089,8 @@ bool ErrorPageMessage(const std::shared_ptr<Tab>& t,const std::wstring& source,c
 struct FullscreenState { bool page=false,browser=false; RECT rect{}; WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)}; bool saved=false,zoomed=false; } fullscreen;
 bool InFullscreen(){return fullscreen.page||fullscreen.browser;}
 RECT MonitorScreenRect(){MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&mi);return mi.rcMonitor;}
-// DWM rounds the window (RoundNatively) unless it is maximized: square while it covers its monitor.
-void FullscreenCorners(bool square){if(!window)return;const int corner=square?1/*DWMWCP_DONOTROUND*/:NativeUI::WindowCorner();DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&corner,sizeof(corner));}
+// DWM rounds and borders the window (EdgeNatively) unless it is maximized: square and bare while it covers its monitor.
+void FullscreenCorners(bool square){NativeUI::EdgeNatively(window,square);}
 // The taskbar steps below the window while it is fullscreen, said to the shell rather than left to its guess (a
 // maximized window now stays maximized in fullscreen); Chromium's FullscreenHandler does the same. Kept for the
 // process's life (never released: no COM call after CoUninitialize).

@@ -523,7 +523,8 @@ void ApplyLook(){
     if(Dz::FontFamily()!=look.fontFamily||Dz::FontScale()!=look.fontScale){Dz::FontFamily()=look.fontFamily;Dz::FontScale()=look.fontScale;++Dz::FontGeneration();}
     if(look.live.peach>=0){Dz::Accent::Set((unsigned long)look.live.peach);Dz::Accent::SetInk((unsigned long)look.live.peach);lookAccent=true;}
     else if(lookAccent){Dz::Accent::Set(settings.accent);Dz::Accent::SetInk(settings.accent);lookAccent=false;}
-    if(!std::equal(std::begin(before),std::end(before),std::begin(look.radius))){FullscreenCorners(InFullscreen());if(window&&!halted)Layout();}   // the window and the page keep corners of their own
+    if(!std::equal(std::begin(before),std::end(before),std::begin(look.radius))&&window&&!halted)Layout();   // the page keeps corners of its own
+    FullscreenCorners(InFullscreen());   // and so does the window; its border is light or dark with the theme
     chrome.DropFade();if(address)InvalidateRect(address,nullptr,TRUE);
     if(window){DeleteObject(paper);paper=CreateSolidBrush(BG());SetClassLongPtrW(window,GCLP_HBRBACKGROUND,(LONG_PTR)paper);}
     RefreshTools();InvalidateRect(window,nullptr,FALSE);settingsDrawer.ExtensionsChanged();

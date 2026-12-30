@@ -432,7 +432,17 @@ inline float PopupRadius(float r){return std::min(r,NativeChrome::Design::Radius
 inline int WindowCorner(){const float r=NativeChrome::Design::Radius::popup;return r<=0?1/*DWMWCP_DONOTROUND*/:r<6?3/*DWMWCP_ROUNDSMALL*/:2/*DWMWCP_ROUND*/;}
 // The radius Windows draws for each: what a picture of the window is cut with.
 inline float WindowRadius(){const float r=NativeChrome::Design::Radius::popup;return r<=0?0.f:r<6?4.f:windowCornerRadius;}
-// The browser window and the extensions' popups.
+// The browser window's edge: Windows' own border, the one every other window has (it follows « show accent colour on window
+// borders »). Windows 11 shows none on a square window whose client covers it, whatever the attributes (measured): Fae draws
+// that line itself (resize-border.h, Grips). Fullscreen: no border, no corner. Maximized, Windows leaves both out.
+struct WindowEdge{int corner;COLORREF border;BOOL dark;};
+inline WindowEdge EdgeOf(bool fullscreen,int corner,bool dark){return {fullscreen?1/*DWMWCP_DONOTROUND*/:corner,fullscreen?0xFFFFFFFE/*DWMWA_COLOR_NONE*/:0xFFFFFFFF/*DWMWA_COLOR_DEFAULT*/,dark};}
+inline void EdgeNatively(HWND window,bool fullscreen){
+    if(!window)return;const auto c=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::canvas);
+    const WindowEdge e=EdgeOf(fullscreen,WindowCorner(),.299f*c.r+.587f*c.g+.114f*c.b<.5f);
+    DwmSetWindowAttribute(window,20/*DWMWA_USE_IMMERSIVE_DARK_MODE*/,&e.dark,sizeof(e.dark));   // the shade of the border and of its shadow
+    DwmSetWindowAttribute(window,33/*DWMWA_WINDOW_CORNER_PREFERENCE*/,&e.corner,sizeof(e.corner));DwmSetWindowAttribute(window,34/*DWMWA_BORDER_COLOR*/,&e.border,sizeof(e.border));}
+// The extensions' popups.
 inline void RoundNatively(HWND window){if(!window)return;SetWindowRgn(window,nullptr,FALSE);const int round=WindowCorner();DwmSetWindowAttribute(window,33,&round,sizeof(round));const COLORREF none=0xFFFFFFFE;DwmSetWindowAttribute(window,34,&none,sizeof(none));}
 // Docked drawers (Réglages, Historique, Favoris, Téléchargements) slide without moving or re-cutting their window.
 // Moving a window and changing its region both reach the screen a composition after the frame presented with them

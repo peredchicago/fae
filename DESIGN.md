@@ -84,7 +84,7 @@ Six jeux de couleurs (`Palette::themes`) : Nuit violette, Prune, Aubergine, Lava
 - **Rond par nature, donc rond quel que soit le thème** : ce dont le cercle est le sens. Avatar et pastille de profil ou de conteneur, point d'état, bouton de lecture, roue d'attente, bout d'un trait ou d'une barre de progression. Leur rayon s'écrit en nombre, la moitié du côté.
 - **Un contrôle n'est pas rond par nature** : interrupteur, curseur, case, étiquette et compteur suivent `control`, et deviennent carrés à 0.
 - Un rayon ne dépasse jamais la moitié de la forme (`Radius::Cap`, `CornerBox`).
-- **La fenêtre, les popups et ceux des extensions** sont coupés par Windows, qui n'a que trois coins : carré (`popup` à 0), 4 (moins de 6), 8 (6 et plus). `NativeUI::WindowCorner()` choisit ; aucun nombre exact n'est possible sans perdre l'ombre et le bord de Windows. Sous Windows 10, une fenêtre reste carrée.
+- **La fenêtre, les popups et ceux des extensions** sont coupés par Windows, qui n'a que trois coins : carré (`popup` à 0), 4 (moins de 6), 8 (6 et plus). `NativeUI::WindowCorner()` choisit ; aucun nombre exact n'est possible sans perdre l'ombre et le bord de Windows. Sous Windows 10, une fenêtre reste carrée. La fenêtre porte la bordure de Windows (`NativeUI::EdgeNatively`) ; à coins carrés, Windows 11 n'en montre pas et Fae trace le même trait (`resize-border.h`). Rien en plein écran.
 
 **Onglets en veille.** Des marques qui s'ajoutent (`src/sleep-look.h`) : atténué, grisé, barré ; « Normal » seul. Atténué et grisé sont deux forces du même effet : ensemble, la plus forte.
 
