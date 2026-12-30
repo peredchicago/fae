@@ -437,6 +437,9 @@ inline float WindowRadius(){const float r=NativeChrome::Design::Radius::popup;re
 // that line itself (resize-border.h, Grips). Fullscreen: no border, no corner. Maximized, Windows leaves both out.
 struct WindowEdge{int corner;COLORREF border;BOOL dark;};
 inline WindowEdge EdgeOf(bool fullscreen,int corner,bool dark){return {fullscreen?1/*DWMWCP_DONOTROUND*/:corner,fullscreen?0xFFFFFFFE/*DWMWA_COLOR_NONE*/:0xFFFFFFFF/*DWMWA_COLOR_DEFAULT*/,dark};}
+// Its system frame being off (ConfigureFullClientFrame), the old visual style cuts the two top corners out of the window
+// (measured), square ones and their line included. Once, before it shows: without that style, no cut.
+inline void DropOldStyle(HWND window){using Set=HRESULT(WINAPI*)(HWND,LPCWSTR,LPCWSTR);static const Set set=[]{const HMODULE m=LoadLibraryExW(L"uxtheme.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);return m?reinterpret_cast<Set>(reinterpret_cast<void*>(GetProcAddress(m,"SetWindowTheme"))):nullptr;}();if(set&&window)set(window,L"",L"");}
 inline void EdgeNatively(HWND window,bool fullscreen){
     if(!window)return;const auto c=NativeChrome::Design::ToneRgb(NativeChrome::Design::Surface::canvas);
     const WindowEdge e=EdgeOf(fullscreen,WindowCorner(),.299f*c.r+.587f*c.g+.114f*c.b<.5f);
